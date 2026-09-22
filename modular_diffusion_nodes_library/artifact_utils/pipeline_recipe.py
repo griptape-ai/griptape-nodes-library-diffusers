@@ -15,15 +15,13 @@ from modular_diffusion_nodes_library.artifact_utils import (
 from modular_diffusion_nodes_library.artifact_utils import (
     tokenizer_component_artifact as _tokenizer_component_artifact,  # noqa: F401
 )
-from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentArtifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
-    ControlNetDiffusionPipelineArtifact,
-    DiffusionPipelineArtifact,
-)
+from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentArtifact, ComponentSourceType
+from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
 from modular_diffusion_nodes_library.artifact_utils.recipe_codec import (
     PIPELINE_RECIPE_SCHEMA_VERSION,
     require_dict,
 )
+from modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact import SchedulerComponentArtifact
 
 
 def serialize_pipeline_artifact(artifact: DiffusionPipelineArtifact) -> str:
@@ -56,37 +54,34 @@ def deserialize_pipeline_artifact(recipe_json: str) -> DiffusionPipelineArtifact
 
 def validate_pipeline_recipe_dependencies(artifact: DiffusionPipelineArtifact) -> list[str]:
     """Return local files and pinned Hugging Face revisions unavailable for an artifact."""
-    if isinstance(artifact, ControlNetDiffusionPipelineArtifact):
-        issues = []
-        for repo_id in artifact.controlnet_models:
-            if not _list_cached_repo_revisions(repo_id):
-                issues.append(f"ControlNet repository is unavailable locally: {repo_id}")
-        return [*issues, *validate_pipeline_recipe_dependencies(artifact.base_artifact)]
-
     issues = []
     for lora_path in artifact.loras:
         if not Path(lora_path).is_file():
             issues.append(f"LoRA file is unavailable: {lora_path}")
+    for lora_path in artifact.runtime_loras():
+        if not Path(lora_path).is_file():
+            issues.append(f"Runtime LoRA file is unavailable: {lora_path}")
 
     return [*issues, *_validate_build_data_repositories(artifact.build_data)]
 
 
 def format_pipeline_artifact_summary(artifact: DiffusionPipelineArtifact) -> str:
     """Format the persisted pipeline configuration for a Load Pipeline status message."""
-    base_artifact = artifact.base_artifact if isinstance(artifact, ControlNetDiffusionPipelineArtifact) else artifact
-    build_data = base_artifact.build_data
+    build_data = artifact.build_data
     repo_id = build_data.get("base_repo_id") or build_data.get("repo_id") or "Unknown"
     revision = build_data.get("base_revision") or build_data.get("revision") or "Unpinned"
-    lines = ["Pipeline", f"  Type: {base_artifact.pipeline_name}", f"  Model: {repo_id}", f"  Revision: {revision}"]
+    lines = ["Pipeline", f"  Type: {artifact.pipeline_name}", f"  Model: {repo_id}", f"  Revision: {revision}"]
 
-    if isinstance(artifact, ControlNetDiffusionPipelineArtifact):
-        lines.extend(["", "ControlNets"])
-        lines.extend(f"  {index}. {model}" for index, model in enumerate(artifact.controlnet_models, start=1))
-
-    if base_artifact.loras:
+    if artifact.loras:
         lines.extend(["", "LoRAs"])
-        for index, (path, weight) in enumerate(base_artifact.loras.items(), start=1):
+        for index, (path, weight) in enumerate(artifact.loras.items(), start=1):
             lines.extend([f"  {index}. {Path(path).name}", f"     Path: {path}", f"     Weight: {weight:g}"])
+
+    runtime_loras = artifact.runtime_loras()
+    if runtime_loras:
+        lines.extend(["", "Runtime LoRAs"])
+        for index, spec in enumerate(runtime_loras.values(), start=1):
+            lines.extend([f"  {index}. {Path(spec.path).name}", f"     Path: {spec.path}", f"     Weight: {spec.weight:g}"])
 
     component_overrides = build_data.get("_component_overrides", {})
     if isinstance(component_overrides, dict) and component_overrides:
@@ -96,14 +91,19 @@ def format_pipeline_artifact_summary(artifact: DiffusionPipelineArtifact) -> str
                 lines.append(f"  {slot}: Unsupported override configuration")
                 continue
             lines.extend([f"  {slot.title()}", f"    Type: {type(override).__name__}", f"    Source: {override.source_type.value}"])
+            if isinstance(override, SchedulerComponentArtifact):
+                lines.append(f"    Class: {override.scheduler_class or 'Unknown'}")
             if override.repo_ref is not None:
                 lines.append(f"    Model: {override.repo_ref.repo_id}")
                 if override.repo_ref.revision:
                     lines.append(f"    Revision: {override.repo_ref.revision}")
                 if override.repo_ref.subfolder:
                     lines.append(f"    Subfolder: {override.repo_ref.subfolder}")
+            elif override.source_type == ComponentSourceType.RAW_CONFIG:
+                lines.append("    Config: Inline")
             else:
-                lines.append(f"    Path: {override.file_path or override.config_source or 'Unknown'}")
+                path = getattr(override, "file_path", None) or getattr(override, "config_source", None)
+                lines.append(f"    Path: {path or 'Unknown'}")
             if override.torch_dtype:
                 lines.append(f"    Dtype: {override.torch_dtype}")
 
@@ -133,6 +133,11 @@ def _validate_build_data_repositories(build_data: dict[str, Any]) -> list[str]:
 
 
 def _list_cached_repo_revisions(repo_id: str) -> list[tuple[str, str]]:
+    # Use scan_cache_dir() so we get every cached revision for repo_id.
+    # list_repo_revisions_in_cache() / list_all_repo_revisions_in_cache() in
+    # griptape_nodes...huggingface_utils use quick_scan_diffuser_repos(), which
+    # returns one snapshot hash per repo — enough for presence checks, not for
+    # validating a specific pinned revision in _validate_build_data_repositories().
     cache_info = scan_cache_dir()
     for repo in cache_info.repos:
         if repo.repo_id == repo_id:
