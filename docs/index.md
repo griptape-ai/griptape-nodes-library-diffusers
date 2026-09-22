@@ -34,6 +34,7 @@ Learn the main nodes:
 - [Build Pipeline](nodes/LatentDiffusionPipelineBuilderNode.md) loads the model. [Generate Latent](nodes/DiffusionPipelineGenerateLatentNode.md) runs the diffusion. [Decode Media](nodes/VaeDecodeNode.md) turns the result into an image or video.
 - [Load ControlNet](nodes/ControlNetNode.md) and [Apply ControlNet](nodes/ControlNetDiffusionPipelineBuilderNode.md) steer a result with edges, depth or a pose.
 - [Load LoRA](nodes/LoadLora.md) adds a LoRA, a small add-on file that gives the model a particular style or subject.
+- [Save Pipeline](nodes/save_pipeline.md) writes a built pipeline to disk and [Load Pipeline](nodes/load_pipeline.md) loads it again.
 
 Check memory:
 
