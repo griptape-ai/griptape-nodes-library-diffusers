@@ -56,6 +56,7 @@ Build messages, including the pipeline's configuration hash.
 
 - When the base pipeline is already loaded in memory, it is reused and only the ControlNet weights are loaded for this step. Otherwise the base pipeline is built in full first.
 - Connect `controlnet_pipeline` to [Estimate Pipeline Memory](PipelineMemoryEstimateNode.md) to see the memory cost of each stacked ControlNet. This works before or after the pipeline is built.
+- This pipeline cannot be saved. Save Pipeline refuses a pipeline that has ControlNets applied. Save the base pipeline from Build Pipeline, then connect this node again after loading.
 
 ## See also
 
