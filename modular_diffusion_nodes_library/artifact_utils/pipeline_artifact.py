@@ -7,6 +7,7 @@ import logging
 from abc import ABC, abstractmethod
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from griptape_nodes.retained_mode.events.event_converter import converter
@@ -31,6 +32,7 @@ from modular_diffusion_nodes_library.artifact_utils.recipe_codec import (
     require_string,
     resolve_recipe_value,
 )
+from modular_diffusion_nodes_library.component_loading.component_slots import slot_component_kind
 from modular_diffusion_nodes_library.utils.lora_apply_utils import LoraPipelineRuntimeAdapterStep
 from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec
 from modular_diffusion_nodes_library.utils.pipeline_runtime_adapter_step import (
@@ -45,6 +47,8 @@ if TYPE_CHECKING:
     from griptape_nodes.exe_types.node_types import BaseNode
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
+
+DEFAULT_BAKED_DTYPE = "bfloat16"
 
 
 #: Marks a dict as an encoded artifact and names which class to rebuild. Present in the wire form only.
@@ -126,6 +130,23 @@ def structure_pipeline_artifact(data: dict[str, Any]) -> DiffusionPipelineArtifa
         )
         raise ValueError(msg)
     return artifact_cls._structure_fields(data)  # noqa: SLF001 - the inverse of this module's own encoding
+
+
+def _optimization_kwargs_for_baked(data: dict[str, Any]) -> dict[str, Any]:
+    """Never re-apply UI quant on load when the folder already holds packed tensors."""
+    kwargs = dict(data.get("optimization") or {})
+    if data.get("baked_quantization_mode") or data.get("packed_quant_slots"):
+        kwargs["quantization_mode"] = "None"
+    return kwargs
+
+
+def _baked_file_override_build_data(data: dict[str, Any], baked_path: Path) -> dict[str, Any]:
+    file_overrides = data.get("file_overrides") or {}
+    if not isinstance(file_overrides, dict) or not file_overrides:
+        return {}
+    from modular_diffusion_nodes_library.artifact_utils.baked_file_overrides import resolve_file_overrides
+
+    return {"_component_overrides": resolve_file_overrides(file_overrides, baked_path)}
 
 
 def _digest(parts: dict[str, Any]) -> str:
@@ -342,6 +363,80 @@ class DiffusionPipelineArtifact:
             "supports_layerwise_casting": self.supports_layerwise_casting,
             "requires_device_map": self.requires_device_map,
         }
+
+    def _gguf_override_slots(self) -> list[str]:
+        overrides = self.build_data.get("_component_overrides") or {}
+        if not isinstance(overrides, dict):
+            return []
+        return [str(slot) for slot, override in overrides.items() if getattr(override, "is_quantized", False)]
+
+    def check_full_pipeline_bake_policy(self) -> None:
+        """Raise if Full Pipeline save is unsupported for this config (artifact-only; no build)."""
+        gguf_slots = self._gguf_override_slots()
+        if self.is_prequantized and not gguf_slots:
+            msg = (
+                "Full Pipeline save does not yet support pre-quantised models "
+                "(e.g. bnb-4bit repos); their quantised weights are not verified to round-trip "
+                "through save_pretrained. Use Config Only instead."
+            )
+            raise ValueError(msg)
+        gguf_denoisers = [slot for slot in gguf_slots if slot_component_kind(slot) in {"unet", "transformer"}]
+        if self.loras and gguf_denoisers:
+            names = ", ".join(gguf_denoisers)
+            msg = (
+                f"Full Pipeline save cannot persist LoRAs together with a GGUF denoiser override "
+                f"({names}); the .gguf file is copied as-is and LoRAs usually fuse into that slot. "
+                "Use Config Only instead."
+            )
+            raise ValueError(msg)
+
+    def to_baked_config_dict(self) -> dict[str, Any]:
+        """Render the artifact-owned half of a baked folder's sidecar config.
+
+        Schema version, layout, dtype of the built pipe) are added by the caller, mirroring how
+        `serialize_pipeline_artifact` wraps `to_recipe_dict`. 
+        """
+        self.check_full_pipeline_bake_policy()
+        optimization_kwargs = dict(self.optimization_kwargs)
+        baked_quantization_mode = optimization_kwargs.get("quantization_mode", "None")
+        if baked_quantization_mode != "None":
+            optimization_kwargs["quantization_mode"] = "None"
+        return {
+            "pipeline_name": self.pipeline_name,
+            "builder_module": self.builder_module,
+            "builder_class_name": self.builder_class_name,
+            "optimization": optimization_kwargs,
+            "baked_quantization_mode": baked_quantization_mode if baked_quantization_mode != "None" else None,
+            "supports_layerwise_casting": self.supports_layerwise_casting,
+            "requires_device_map": self.requires_device_map,
+        }
+
+    @classmethod
+    def from_baked_config_dict(
+        cls, data: dict[str, Any], *, baked_path: Path, config_hash: str
+    ) -> DiffusionPipelineArtifact:
+        """Reconstruct an artifact that rebuilds from `baked_path` instead of a hub repo.
+
+        Rebuilding still goes through the pipeline type's own builder, so any
+        pipeline-specific load behavior is preserved.
+        """
+        return cls(
+            pipeline_name=data.get("pipeline_name", baked_path.name),
+            config_hash=config_hash,
+            builder_module=optional_string(data.get("builder_module"), "Baked pipeline builder module"),
+            builder_class_name=optional_string(data.get("builder_class_name"), "Baked pipeline builder class name"),
+            build_data={
+                "_baked_path": str(baked_path),
+                "_baked_dtype": data.get("torch_dtype", DEFAULT_BAKED_DTYPE),
+                "_baked_quantization_mode": data.get("baked_quantization_mode"),
+                "_packed_quant_slots": list(data.get("packed_quant_slots") or []),
+                **_baked_file_override_build_data(data, baked_path),
+            },
+            loras={},  # already fused into the saved weights
+            optimization_kwargs=_optimization_kwargs_for_baked(data),
+            supports_layerwise_casting=data.get("supports_layerwise_casting", True),
+            requires_device_map=data.get("requires_device_map", False),
+        )
 
     @classmethod
     def from_recipe_dict(cls, data: dict[str, Any]) -> DiffusionPipelineArtifact:
@@ -703,6 +798,11 @@ class ControlNetDiffusionPipelineArtifact(BaseDiffusionPipelineArtifact):
 
     def _ensure_recipe_serializable(self) -> None:
         msg = "ControlNet pipelines cannot be saved. Save the base pipeline and reconnect ControlNet after loading."
+        raise ValueError(msg)
+
+    def check_full_pipeline_bake_policy(self) -> None:
+        """Raise if Full Pipeline save is unsupported for this config (artifact-only; no build)."""
+        msg = "Full Pipeline save does not yet support ControlNet pipelines. Use Config Only instead."
         raise ValueError(msg)
 
     def _get_reuse_log_context(self) -> str:
