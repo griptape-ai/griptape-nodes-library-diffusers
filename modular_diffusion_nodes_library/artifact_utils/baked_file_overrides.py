@@ -13,6 +13,8 @@ from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type
 from diffusers.pipelines.pipeline_utils import DiffusionPipeline  # type: ignore[reportMissingImports]
 
 from modular_diffusion_nodes_library.artifact_utils.recipe_codec import resolve_recipe_value
+from modular_diffusion_nodes_library.component_loading.component_slots import component_config_filename
+from modular_diffusion_nodes_library.component_loading.config_resolver import HF_REPO_ID_PATTERN
 
 if TYPE_CHECKING:
     from modular_diffusion_nodes_library.artifact_utils.component_artifact import ModelComponentArtifact
@@ -129,7 +131,7 @@ def noop_official_saves(pipe: BuiltPipeline, slot_names: set[str]) -> Iterator[N
 
 
 def copy_gguf_override(override: ModelComponentArtifact, slot_dir: Path, baked_root: Path) -> dict[str, Any]:
-    """Copy the .gguf (and a sibling config.json) into `slot_dir`. Return a recipe dict."""
+    """Copy the .gguf (and its config) into `slot_dir`. Return a recipe dict."""
     raw_path = override.file_path
     if not raw_path:
         msg = (
@@ -154,27 +156,47 @@ def copy_gguf_override(override: ModelComponentArtifact, slot_dir: Path, baked_r
     copied_config = _copy_override_config(override, src, slot_dir)
     recipe = override.to_recipe_dict()
     recipe["file_path"] = dest.relative_to(baked_root).as_posix()
-    if copied_config:
-        recipe["config_source"] = slot_dir.relative_to(baked_root).as_posix()
+    if copied_config is not None:
+        recipe["config_source"] = copied_config.relative_to(baked_root).as_posix()
     return recipe
 
 
-def _copy_override_config(override: ModelComponentArtifact, src: Path, slot_dir: Path) -> bool:
-    sibling = src.parent / "config.json"
-    if sibling.is_file():
-        shutil.copy2(sibling, slot_dir / "config.json")
-        return True
+def _copy_override_config(override: ModelComponentArtifact, src: Path, slot_dir: Path) -> Path | None:
+    config_name = component_config_filename(override.component)
     config_source = override.config_source
-    if not config_source:
-        return False
-    cfg = Path(config_source)
-    if cfg.is_file():
-        shutil.copy2(cfg, slot_dir / cfg.name)
-        return True
-    if cfg.is_dir() and (cfg / "config.json").is_file():
-        shutil.copy2(cfg / "config.json", slot_dir / "config.json")
-        return True
-    return False
+    # An explicit config source is authoritative; only use a sibling config when none was supplied.
+    if config_source:
+        cfg = Path(config_source)
+        if cfg.is_file():
+            return _copy_config_file(cfg, slot_dir)
+        if cfg.is_dir():
+            config_file = cfg / config_name
+            if not config_file.is_file():
+                msg = (
+                    f"Attempted to copy config for '{override.component}'. "
+                    f"Failed because explicit config directory '{cfg}' does not contain '{config_name}'."
+                )
+                raise FileNotFoundError(msg)
+            return _copy_config_file(config_file, slot_dir)
+        if HF_REPO_ID_PATTERN.fullmatch(config_source):
+            # Preserve an explicit HF repo ID; do not replace it with a sibling config file.
+            return None
+        msg = (
+            f"Attempted to copy config for '{override.component}'. "
+            f"Failed because explicit config source '{config_source}' does not exist."
+        )
+        raise FileNotFoundError(msg)
+
+    sibling = src.parent / config_name
+    if sibling.is_file():
+        return _copy_config_file(sibling, slot_dir)
+    return None
+
+
+def _copy_config_file(config_file: Path, slot_dir: Path) -> Path:
+    dest = slot_dir / config_file.name
+    shutil.copy2(config_file, dest)
+    return dest
 
 
 def resolve_file_overrides(file_overrides: dict[str, Any], baked_path: Path) -> dict[str, ModelComponentArtifact]:
