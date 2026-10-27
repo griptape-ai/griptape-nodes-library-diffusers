@@ -11,10 +11,11 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import torch
-from torch import nn
+if TYPE_CHECKING:
+    import torch
+    from torch import nn
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
@@ -32,6 +33,8 @@ def _module_has_packed_weights(component: Any) -> bool:
 
 
 def component_quantization_map(component: Any) -> dict[str, dict[str, str]]:
+    from torch import nn
+
     try:
         from optimum.quanto import quantization_map
     except ImportError:
@@ -147,6 +150,8 @@ def _assert_qmodules_frozen(component: nn.Module, qmap: dict[str, dict[str, str]
 
 
 def _cast_unpacked_floats(model: nn.Module, dtype: torch.dtype) -> None:
+    from torch import nn
+
     for module in model.modules():
         for name, param in list(module.named_parameters(recurse=False)):
             if hasattr(param, "_data"):
@@ -162,8 +167,10 @@ def requantize_component(
     component: nn.Module,
     folder: Path,
     *,
+    state: dict[str, torch.Tensor] | None = None,
     unpacked_dtype: torch.dtype | None = None,
 ) -> None:
+    import torch
     from optimum.quanto import requantize
 
     folder = Path(folder)
@@ -171,7 +178,9 @@ def requantize_component(
     if not qmap:
         msg = f"Attempted to requantize {type(component).__name__} from {folder}. Failed because {QUANT_MAP_FILENAME} is missing."
         raise FileNotFoundError(msg)
-    state = _align_state_dict_to_qmap(load_slot_state_dict(folder), qmap)
+    if state is None:
+        state = load_slot_state_dict(folder)
+    state = _align_state_dict_to_qmap(state, qmap)
     # Not a second quantisation pass: requantize restores QModules from saved weight._data + map.
     requantize(component, state, qmap, device=torch.device("cpu"))
     _assert_qmodules_frozen(component, qmap, folder)
@@ -186,6 +195,8 @@ def apply_packed_quant_from_folder(
     unpacked_dtype: torch.dtype | None = None,
 ) -> list[str]:
     """Requantize every slot that has a map. Mutates `pipe` components in place."""
+    from torch import nn
+
     folder = Path(folder)
     applied: list[str] = []
     for name, component in _iter_components(pipe):
@@ -206,6 +217,6 @@ def apply_packed_quant_from_folder(
             )
             continue
         logger.info("Reloading packed quanto weights for %s from %s", name, slot_dir)
-        requantize_component(component, slot_dir, unpacked_dtype=unpacked_dtype)
+        requantize_component(component, slot_dir, state=state, unpacked_dtype=unpacked_dtype)
         applied.append(name)
     return sorted(applied)

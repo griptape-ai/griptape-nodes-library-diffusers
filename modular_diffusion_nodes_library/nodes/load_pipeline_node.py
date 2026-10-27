@@ -25,6 +25,7 @@ from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import (
 from modular_diffusion_nodes_library.mixins.success_failure_execution_mixin import SuccessFailureExecutionMixin
 from modular_diffusion_nodes_library.parameters.file_path_parameter import FilePathParameter
 from modular_diffusion_nodes_library.parameters.huggingface_pipeline_parameter import HuggingFacePipelineParameter
+from modular_diffusion_nodes_library.utils.config_utils import get_workspace_path
 from modular_diffusion_nodes_library.utils.path_macros import expand_path_macros
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
@@ -62,6 +63,8 @@ class LoadPipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         )
         self.huggingface_pipeline_params = HuggingFacePipelineParameter(self, include_quantization=False)
         self.huggingface_pipeline_params.add_input_parameters()
+        # Start tracking only after constructor defaults have been registered.
+        self._explicit_optimization_parameters: set[str] = set()
         self._create_status_parameters()
 
     def set_parameter_value(
@@ -73,13 +76,26 @@ class LoadPipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         emit_change: bool = True,
         skip_before_value_set: bool = False,
     ) -> None:
+        # Restored output-only values bypass this setter, so file_path is the reliable signal to reload the manifest.
+        restoring_pipeline_source = initial_setup and param_name == "file_path"
+        discard_restored_pipeline = initial_setup and param_name == "pipeline"
+        explicit_parameters = getattr(self, "_explicit_optimization_parameters", None)
+        track_explicit_value = (
+            explicit_parameters is not None
+            and param_name in self.huggingface_pipeline_params.parameter_names
+            and not self._setting_optimization_parameters
+        )
         super().set_parameter_value(
             param_name,
-            value,
+            None if discard_restored_pipeline else value,
             initial_setup=initial_setup,
             emit_change=emit_change,
             skip_before_value_set=skip_before_value_set,
         )
+        if restoring_pipeline_source or discard_restored_pipeline:
+            self.state = NodeResolutionState.UNRESOLVED
+        if track_explicit_value:
+            explicit_parameters.add(param_name)
         if (
             initial_setup
             and param_name == "memory_optimization_strategy"
@@ -103,17 +119,6 @@ class LoadPipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         if current != value:
             return
         self._publish_from_committed_path()
-
-    @property
-    def state(self) -> NodeResolutionState:
-        """Always reload the recipe instead of trusting a serialized output artifact."""
-        if self.get_parameter_value("pipeline") is not None:
-            return NodeResolutionState.UNRESOLVED
-        return super().state
-
-    @state.setter
-    def state(self, new_state: NodeResolutionState) -> None:
-        self._state = new_state
 
     def validate_before_node_run(self) -> list[Exception] | None:
         file_path = self.get_parameter_value("file_path")
@@ -146,7 +151,7 @@ class LoadPipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             raise ValueError(f"Parameter 'file_path' on node '{self.name}' must be a non-empty string.")
 
         expanded_path = expand_path_macros(file_path)
-        workspace_path = GriptapeNodes.ConfigManager().workspace_path
+        workspace_path = get_workspace_path()
         resolved_path = resolve_workspace_path(Path(expanded_path), workspace_path)
 
         if resolved_path.suffix.lower() != ".yaml":
@@ -170,11 +175,13 @@ class LoadPipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             raise RuntimeError(f"Pipeline recipe dependencies are unavailable:\n{details}")
         return pipeline
 
-    def _set_optimization_parameters_from_pipeline(self, pipeline: DiffusionPipelineArtifact) -> None:
+    def _initialize_untouched_optimization_parameters(self, pipeline: DiffusionPipelineArtifact) -> None:
         saved_parameters = pipeline.optimization_kwargs
         self._setting_optimization_parameters = True
         try:
             for parameter_name in self.huggingface_pipeline_params.parameter_names:
+                if parameter_name in self._explicit_optimization_parameters:
+                    continue
                 parameter = self.get_parameter_by_name(parameter_name)
                 if parameter is None:
                     raise RuntimeError(f"Load Pipeline optimization parameter is missing: {parameter_name}")
@@ -222,7 +229,7 @@ class LoadPipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             return
 
         try:
-            self._set_optimization_parameters_from_pipeline(pipeline)
+            self._initialize_untouched_optimization_parameters(pipeline)
             self._source_pipeline = pipeline
             pipeline = self._effective_pipeline()
             self._publish_pipeline(pipeline)
@@ -240,7 +247,9 @@ class LoadPipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
 
         def load() -> DiffusionPipelineArtifact:
             self._source_pipeline = None
-            self._source_pipeline = self._load_pipeline_from_path()
+            source_pipeline = self._load_pipeline_from_path()
+            self._initialize_untouched_optimization_parameters(source_pipeline)
+            self._source_pipeline = source_pipeline
             pipeline = self._effective_pipeline()
             self._publish_pipeline(pipeline)
             return pipeline
