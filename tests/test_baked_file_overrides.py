@@ -8,31 +8,42 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-import torch
 import yaml
-from diffusers import Flux2Transformer2DModel  # type: ignore[reportMissingImports]
-from torch import nn
-from transformers import AutoConfig, CLIPTextConfig  # type: ignore[reportMissingImports]
 
-from modular_diffusion_nodes_library.artifact_utils.baked_file_overrides import (
+torch = pytest.importorskip("torch", reason="Requires execution dependencies; run `make test/exec`.")
+diffusers = pytest.importorskip("diffusers", reason="Requires execution dependencies; run `make test/exec`.")
+transformers = pytest.importorskip("transformers", reason="Requires execution dependencies; run `make test/exec`.")
+nn = torch.nn
+Flux2Transformer2DModel = diffusers.Flux2Transformer2DModel
+AutoConfig = transformers.AutoConfig
+CLIPTextConfig = transformers.CLIPTextConfig
+
+from modular_diffusion_nodes_library.artifact_utils.baked_file_overrides import (  # noqa: E402
     component_refuses_official_save,
     is_gguf_quantizer_component,
     is_torchao_quantizer_component,
     skip_official_save_slots,
 )
-from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
+from modular_diffusion_nodes_library.artifact_utils.component_artifact import (  # noqa: E402
     ComponentSourceType,
     ModelComponentArtifact,
 )
-from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import make_baked_artifact, save_baked_pipeline
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import (
+from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (  # noqa: E402
+    DiffusionPipelineArtifact,
+)
+from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import (  # noqa: E402
+    make_baked_artifact,
+    save_baked_pipeline,
+)
+from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import (  # noqa: E402
     QuantizationStatus,
     collect_quantization_status,
 )
-from modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artifact import TextEncoderComponentArtifact
-from modular_diffusion_nodes_library.component_loading.config_resolver import resolve_config_path
-from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (
+from modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artifact import (  # noqa: E402
+    TextEncoderComponentArtifact,
+)
+from modular_diffusion_nodes_library.component_loading.config_resolver import resolve_config_path  # noqa: E402
+from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (  # noqa: E402
     ModularDiffusionPipelineTypePipelineParameters,
 )
 
@@ -148,7 +159,6 @@ class _IndexLastPipe:
 
 def _gguf_override(path: Path, slot: str = "transformer") -> ModelComponentArtifact:
     return ModelComponentArtifact(
-        load_id="gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component=slot,
         torch_dtype="bfloat16",
@@ -197,7 +207,6 @@ def test_bake_noops_gguf_save_copies_file_and_records_override(tmp_path: Path) -
 def test_bake_round_trips_gguf_text_encoder_override(tmp_path: Path) -> None:
     src = _write_dummy_gguf(tmp_path / "src", "text-encoder.gguf")
     override = TextEncoderComponentArtifact(
-        load_id="text-encoder-gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="text_encoder",
         torch_dtype="bfloat16",
@@ -233,7 +242,6 @@ def test_bake_preserves_explicit_text_encoder_config_filename(tmp_path: Path) ->
     custom_config = src.parent / "text_encoder.json"
     custom_config.write_text('{"marker": "explicit"}\n', encoding="utf-8")
     override = TextEncoderComponentArtifact(
-        load_id="text-encoder-gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="text_encoder",
         torch_dtype="bfloat16",
@@ -290,7 +298,6 @@ def test_text_encoder_single_file_loads_explicit_config_before_transformers(
         lambda pipeline_cls, slot: _TextEncoder,
     )
     override = TextEncoderComponentArtifact(
-        load_id="text-encoder-gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="text_encoder",
         torch_dtype="bfloat16",
@@ -307,9 +314,7 @@ def test_text_encoder_single_file_loads_explicit_config_before_transformers(
     assert captured["kwargs"]["config"].hidden_size == 32
 
 
-def test_text_encoder_fallback_loads_explicit_config_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_text_encoder_fallback_loads_explicit_config_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     src = _write_dummy_gguf(tmp_path / "src", "text-encoder.gguf")
     custom_config = src.parent / "text_encoder.json"
     CLIPTextConfig(
@@ -368,7 +373,6 @@ def test_text_encoder_fallback_loads_explicit_config_file(
         _align_state,
     )
     override = TextEncoderComponentArtifact(
-        load_id="text-encoder-gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="text_encoder",
         torch_dtype="bfloat16",
@@ -393,7 +397,6 @@ def test_text_encoder_fallback_loads_explicit_config_file(
 def test_bake_rejects_missing_explicit_config_instead_of_using_sibling(tmp_path: Path) -> None:
     src = _write_dummy_gguf(tmp_path / "src")
     override = ModelComponentArtifact(
-        load_id="gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="transformer",
         torch_dtype="bfloat16",
@@ -420,7 +423,6 @@ def test_bake_rejects_explicit_config_directory_without_component_config(tmp_pat
     config_dir = tmp_path / "configs"
     config_dir.mkdir()
     override = ModelComponentArtifact(
-        load_id="gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="transformer",
         torch_dtype="bfloat16",
@@ -445,7 +447,6 @@ def test_bake_rejects_explicit_config_directory_without_component_config(tmp_pat
 def test_bake_preserves_hf_repo_config_source_without_copying_sibling(tmp_path: Path) -> None:
     src = _write_dummy_gguf(tmp_path / "src")
     override = ModelComponentArtifact(
-        load_id="gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="transformer",
         torch_dtype="bfloat16",
@@ -479,7 +480,6 @@ def _bake_with_explicit_config_file(tmp_path: Path) -> Path:
     custom_config = weights_dir / "transformer.json"
     custom_config.write_text('{"marker": 1}\n', encoding="utf-8")
     override = ModelComponentArtifact(
-        load_id="gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="transformer",
         torch_dtype="bfloat16",
@@ -504,9 +504,7 @@ def test_bake_preserves_explicit_config_filename(tmp_path: Path) -> None:
     baked_config = dest / "transformer" / "transformer.json"
     assert json.loads(baked_config.read_text(encoding="utf-8")) == {"marker": 1}
     assert not (dest / "transformer" / "config.json").exists()
-    recorded = yaml.safe_load((dest / "baked-config.yaml").read_text(encoding="utf-8"))["file_overrides"][
-        "transformer"
-    ]
+    recorded = yaml.safe_load((dest / "baked-config.yaml").read_text(encoding="utf-8"))["file_overrides"]["transformer"]
     assert recorded["config_source"] == "transformer/transformer.json"
 
 
