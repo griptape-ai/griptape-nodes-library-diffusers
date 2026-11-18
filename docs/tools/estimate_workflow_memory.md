@@ -18,19 +18,21 @@ The model must already be downloaded, in your local Hugging Face cache. Download
 Run the command in a terminal, from the folder of this library's source code. The workflow is a Python (`.py`) file. The templates that ship with the library are in `workflows/templates/`.
 
 ```text
-uv run estimate-workflow-memory workflows/templates/Text2Image.py
+make estimate-workflow-memory WORKFLOW=workflows/templates/Text2Image.py
 ```
 
 To override the width and height set on the workflow's noise nodes:
 
 ```text
-uv run estimate-workflow-memory workflow.py --width 1024 --height 1024
+make estimate-workflow-memory WORKFLOW=workflow.py ARGS="--width 1024 --height 1024"
+nox -s estimate_workflow_memory -- workflow.py --width 1024 --height 1024
 ```
 
 For a video workflow, add the frame count:
 
 ```text
-uv run estimate-workflow-memory workflow.py --width 832 --height 480 --num-frames 25
+make estimate-workflow-memory WORKFLOW=workflow.py ARGS="--width 832 --height 480 --num-frames 25"
+nox -s estimate_workflow_memory -- workflow.py --width 832 --height 480 --num-frames 25
 ```
 
 ## Arguments
