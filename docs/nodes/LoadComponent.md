@@ -28,7 +28,7 @@ You have a particular model file or folder, such as a GGUF [transformer](../guid
 
 ### component
 
-Which pipeline slot this loader is for: [`Transformer`](../guides/what-is-a-transformer.md) (default), [`UNet`](../guides/what-is-a-transformer.md), [`VAE`](../guides/what-is-a-vae.md), [`Tokenizer`](../guides/what-is-a-text-encoder.md) or [`Text Encoder`](../guides/what-is-a-text-encoder.md). Changing it changes the output type and removes any connection from `output_component`, so reconnect it afterward.
+Which pipeline slot this loader is for: [`Transformer`](../guides/what-is-a-transformer.md) (default), [`UNet`](../guides/what-is-a-transformer.md), [`VAE`](../guides/what-is-a-vae.md), `Audio VAE`, [`Tokenizer`](../guides/what-is-a-text-encoder.md) or [`Text Encoder`](../guides/what-is-a-text-encoder.md). Changing it changes the output type and removes any connection from `output_component`, so reconnect it afterward.
 
 ### source_type
 
@@ -58,7 +58,7 @@ HuggingFace Repo only. A branch, tag or commit. The default is `main`.
 
 ### subfolder
 
-Shown as **Subfolder (Optional)**. HuggingFace Repo only, optional. The folder inside the repo that holds the component. Leave it empty and the node looks for a folder named after the Build Pipeline port it feeds, such as `transformer_2` or `text_encoder_2`. If there is none, it tries the component's own name (`transformer`, `unet`, `vae`, `tokenizer` or `text_encoder`), then the top of the repo. It uses the first one that has a config file. Type the folder name to choose it yourself.
+Shown as **Subfolder (Optional)**. HuggingFace Repo only, optional. The folder inside the repo that holds the component. Leave it empty and the node looks for a folder named after the Build Pipeline port it feeds, such as `transformer_2` or `text_encoder_2`. If there is none, it tries the component's own name (`transformer`, `unet`, `vae`, `audio_vae`, `tokenizer` or `text_encoder`), then the top of the repo. It uses the first one that has a config file. Type the folder name to choose it yourself.
 
 ### output_component
 
