@@ -14,7 +14,7 @@ MiniMax-H3 makes video together with a soundtrack. Pick the pipeline type for th
 - `MiniMaxH3ModularPipeline` makes a video from a text prompt, or from keyframes (images that set what the video should look like at chosen points). The soundtrack is generated with the video.
 - `MiniMaxH3Ref2VAModularPipeline` makes a video from reference material: up to 9 images and 3 videos. It loads its own transformer, which is stored in the same Hugging Face repo as the base model. See [Hugging Face and Diffusers](hugging-face-and-diffusers.md).
 
-This model manages its own memory, so it ignores the [Memory settings](how-pipelines-work.md#memory-settings). The transformer is held in your computer's main memory. It is moved onto the graphics card (GPU) when it is needed, and moved back to main memory when another part needs the room. The text encoder stays on disk and is loaded each time it is needed.
+This model manages its own memory, so of the [Memory settings](how-pipelines-work.md#memory-settings) only `vae_slicing` and `vae_tiling` apply. Each part comes from the selected repository unless you replace it with a [component override](how-pipelines-work.md#component-overrides). The transformer is held in your computer's main memory. It is moved onto the graphics card (GPU) when it is needed, and moved back to main memory when another part needs the room. The text encoder stays on disk and is loaded each time it is needed.
 
 - **Hardware:** the model's authors recommend one graphics card with 80 GB of memory. The transformer and the text encoder are each about 62 GB, so the computer also needs a large amount of main memory.
 - **Downloads:** do not delete the downloaded files from the cache after the first run. The text encoder is read from disk each time.
@@ -27,11 +27,11 @@ Flux3 makes images. Pick the pipeline type for the speed you want:
 - `Flux3Pipeline` is the base model.
 - `Flux3DistilledPipeline` is a distilled version, which means it was retrained to need fewer steps (rounds of clean-up). It needs 16.
 
-Like MiniMax-H3, Flux3 manages its own memory and ignores the [Memory settings](how-pipelines-work.md#memory-settings). Each part of the model moves onto the graphics card only while it works.
+Like MiniMax-H3, Flux3 manages its own memory, so of the [Memory settings](how-pipelines-work.md#memory-settings) only `vae_slicing` and `vae_tiling` apply. Each part of the model moves onto the graphics card only while it works.
 
 `prompt_upsampler_model` is for Flux3 only. A prompt upsampler rewrites your prompt in more detail before the image is made, so with one selected the prompt is expanded before generation. The option is `black-forest-labs/flux-3-image-klein-pup`. Choose `Disabled` to use your prompt as written.
 
-The model list first shows the standard Flux3 model. Once the compact versions are downloaded, two more rows appear: `fp8r` and `nvfp4`. Each is a smaller version of the transformer that uses less graphics card memory. Only the transformer changes.
+The model list first shows the standard Flux3 model. Once the compact versions are downloaded, two more rows appear: `fp8r` and `nvfp4`. Each is a smaller version of the transformer that uses less graphics card memory. Only the transformer changes. The VAE and text encoder come from the selected repository unless you replace them with a [component override](how-pipelines-work.md#component-overrides). A transformer override takes precedence over the selected `fp8r` or `nvfp4` row.
 
 `fp8r` runs on any device. It is faster only on NVIDIA cards with compute capability 8.9 or higher (RTX 40-series and newer, and data-center cards such as L40S and H100). On a Mac or an older card it saves space but not time, because the numbers are converted back to a larger format as they are used. If a run on a new RTX card stops with an fp8 error, choose the standard row or `nvfp4`.
 
