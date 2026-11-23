@@ -40,7 +40,7 @@ Single File only. The full path to one weight file. The file picker offers `.ggu
 
 ### config_source
 
-Shown as **Config (Optional)**. Single File only, optional. A `config.json` file, a folder that contains one, or a Hugging Face repo ID that is already downloaded. Leave it empty to find a config automatically from the downloaded models. The automatic search can fail, so set this when it does. For GGUF weights, point it at the component's folder or its `config.json`.
+Shown as **Config (Optional)**. Single File only. A config is a small file that tells the node how to read your model file. Leave this empty and the node looks for one in your downloaded models. If it can't find one, the matching port on Build Pipeline links to the right config on Hugging Face. Click **Download** there to save just that file, then choose it here.
 
 ### folder_path
 
