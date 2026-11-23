@@ -5,6 +5,7 @@ import inspect
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -16,9 +17,16 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     MaterializeContext,
     base_repo_ref,
 )
-from modular_diffusion_nodes_library.artifact_utils.packed_quant_io import apply_packed_quant_from_folder
+from modular_diffusion_nodes_library.artifact_utils.packed_quant_io import (
+    apply_packed_quant_from_folder,
+    load_packed_quant_components,
+    place_on_assigned_devices,
+)
 from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
-from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import model_types_for_pipeline
+from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
+    get_loadable_component_class,
+    model_types_for_pipeline,
+)
 
 if TYPE_CHECKING:
     from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type: ignore[reportMissingImports]
@@ -289,6 +297,7 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         baked_path = build_data["_baked_path"]
         dtype = getattr(torch, build_data.get("_baked_dtype") or "bfloat16", torch.bfloat16)
         overrides = cls._materialize_overrides(build_data, pipeline_cls=pipeline_cls)
+        prebuilt: dict[str, Any] = {}
         if issubclass(pipeline_cls, ModularPipeline):
             pipe = pipeline_cls.from_pretrained(baked_path)
             if overrides:
@@ -302,8 +311,18 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
             }
             if build_data["_baked_requires_device_map"] is True:
                 load_kwargs["device_map"] = "balanced"
+                # Packed slots cannot go through the device-mapped load: their quantized layers have
+                # no plain `weight` to dispatch. Restore them on CPU and pass them in ready-made.
+                prebuilt = load_packed_quant_components(
+                    Path(baked_path),
+                    partial(get_loadable_component_class, pipeline_cls),
+                    dtype=dtype,
+                    exclude=overrides,
+                )
+                load_kwargs.update(prebuilt)
             pipe = pipeline_cls.from_pretrained(baked_path, **load_kwargs)
-        apply_packed_quant_from_folder(pipe, Path(baked_path), unpacked_dtype=dtype)
+            place_on_assigned_devices(pipe, prebuilt)
+        apply_packed_quant_from_folder(pipe, Path(baked_path), unpacked_dtype=dtype, skip=prebuilt)
         return pipe
 
     @classmethod
