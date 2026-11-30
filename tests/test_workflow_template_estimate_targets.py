@@ -219,17 +219,17 @@ def _rows(kind: str) -> list[str]:
     return sorted(name for name, row in TEMPLATE_ROWS.items() if kinds[kind](row))
 
 
-def _observed_target(builder: workflow_extraction.WorkflowBuilder) -> EstimateTarget:
-    artifact = builder.artifact
+def _observed_target(target: workflow_extraction.WorkflowEstimateTarget) -> EstimateTarget:
+    artifact = target.artifact
     build_data = artifact.build_data
     optimization = artifact.optimization_kwargs
     controlnets = getattr(artifact, "controlnet_models", [])
     return EstimateTarget(
         pipeline_name=artifact.pipeline_name,
         model=build_data.get("base_repo_id") or build_data.get("repo_id") or "",
-        width=builder.dimensions.width,
-        height=builder.dimensions.height,
-        num_frames=builder.dimensions.num_frames,
+        width=target.dimensions.width,
+        height=target.dimensions.height,
+        num_frames=target.dimensions.num_frames,
         controlnets=tuple(controlnets),
         overrides=tuple(sorted(build_data.get("_component_overrides", {}))),
         fused_loras=len(artifact.loras),
@@ -248,7 +248,7 @@ def test_every_template_has_a_row() -> None:
 def test_template_estimate_targets(name: str) -> None:
     extracted = workflow_extraction.extract_workflow(TEMPLATE_PATHS[name])
 
-    observed = sorted(_observed_target(builder) for builder in extracted.builders)
+    observed = sorted(_observed_target(target) for target in extracted.targets)
     assert observed == sorted(TEMPLATE_ROWS[name].targets)
 
 

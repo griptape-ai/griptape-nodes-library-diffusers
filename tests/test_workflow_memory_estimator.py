@@ -172,8 +172,8 @@ def _extract(tmp_path: Path, *statements: str) -> workflow_extraction.WorkflowMe
     return workflow_extraction.extract_workflow(path)
 
 
-def _runtime_lora_counts(builder: workflow_extraction.WorkflowBuilder) -> list[int]:
-    return [len(step.metadata["loras"]) for step in builder.artifact.runtime_adapter_steps()]
+def _runtime_lora_counts(target: workflow_extraction.WorkflowEstimateTarget) -> list[int]:
+    return [len(step.metadata["loras"]) for step in target.artifact.runtime_adapter_steps()]
 
 
 def test_extract_workflow_does_not_execute_workflow(tmp_path: Path) -> None:
@@ -182,12 +182,12 @@ def test_extract_workflow_does_not_execute_workflow(tmp_path: Path) -> None:
 
     extracted = workflow_memory.extract_workflow(path)
 
-    assert len(extracted.builders) == 1
-    builder = extracted.builders[0]
-    assert builder.artifact.pipeline_name == SYNTHETIC_PIPELINE_NAME
-    assert builder.dimensions.width == SYNTHETIC_WIDTH
-    assert builder.dimensions.height == SYNTHETIC_HEIGHT
-    assert builder.dimensions.num_frames == SYNTHETIC_FRAME_COUNT
+    assert len(extracted.targets) == 1
+    target = extracted.targets[0]
+    assert target.artifact.pipeline_name == SYNTHETIC_PIPELINE_NAME
+    assert target.dimensions.width == SYNTHETIC_WIDTH
+    assert target.dimensions.height == SYNTHETIC_HEIGHT
+    assert target.dimensions.num_frames == SYNTHETIC_FRAME_COUNT
 
 
 def test_extract_repository_text_to_image_template() -> None:
@@ -195,11 +195,11 @@ def test_extract_repository_text_to_image_template() -> None:
 
     extracted = workflow_memory.extract_workflow(path)
 
-    assert extracted.builders
-    assert extracted.builders[0].artifact.pipeline_name == "ZImagePipeline"
-    assert extracted.builders[0].dimensions.width == TEMPLATE_SIZE
-    assert extracted.builders[0].dimensions.height == TEMPLATE_SIZE
-    assert extracted.builders[0].dimensions.num_frames == 41
+    assert extracted.targets
+    assert extracted.targets[0].artifact.pipeline_name == "ZImagePipeline"
+    assert extracted.targets[0].dimensions.width == TEMPLATE_SIZE
+    assert extracted.targets[0].dimensions.height == TEMPLATE_SIZE
+    assert extracted.targets[0].dimensions.num_frames == 41
 
 
 def _builder_class_for(canonical_name: str) -> type:
@@ -355,7 +355,7 @@ def test_untrusted_builder_identity_is_rejected_before_import(tmp_path: Path, mo
         "noise", SYNTHETIC_WIDTH, SYNTHETIC_HEIGHT, SYNTHETIC_FRAME_COUNT
     )
     workflow = workflow_extraction.WorkflowMemoryInput(
-        tmp_path / "workflow.py", [workflow_extraction.WorkflowBuilder(artifact, dimensions)]
+        tmp_path / "workflow.py", [workflow_extraction.WorkflowEstimateTarget(artifact, dimensions)]
     )
 
     with pytest.raises(ValueError, match="is not registered"):
@@ -495,7 +495,7 @@ def test_estimate_workflow_json_shape(monkeypatch: pytest.MonkeyPatch, tmp_path:
     received_latents: list[workflow_memory.LatentArtifact] = []
 
     def fake_estimator(artifact, latent, *, resident_pipe):
-        assert artifact is workflow.builders[0].artifact
+        assert artifact is workflow.targets[0].artifact
         assert resident_pipe is None
         received_latents.append(latent)
         return Estimate()
@@ -587,7 +587,7 @@ def test_saved_values_the_reader_does_not_use_are_never_decoded(tmp_path: Path) 
 
     extracted = _extract(tmp_path, *statements)
 
-    assert [builder.artifact.pipeline_name for builder in extracted.builders] == ["FluxPipeline"]
+    assert [target.artifact.pipeline_name for target in extracted.targets] == ["FluxPipeline"]
 
 
 def test_runtime_loras_keep_targets_with_the_same_pipeline_and_size_apart(tmp_path: Path) -> None:
@@ -608,14 +608,14 @@ def test_runtime_loras_keep_targets_with_the_same_pipeline_and_size_apart(tmp_pa
 
     extracted = _extract(tmp_path, *statements)
 
-    counts_by_node = {builder.dimensions.node_name: _runtime_lora_counts(builder) for builder in extracted.builders}
+    counts_by_node = {target.dimensions.node_name: _runtime_lora_counts(target) for target in extracted.targets}
     assert counts_by_node == {"first_stage": [], "second_stage": [1]}
 
 
-def _lora_weights(builder: workflow_extraction.WorkflowBuilder) -> list[dict[str, float]]:
+def _lora_weights(target: workflow_extraction.WorkflowEstimateTarget) -> list[dict[str, float]]:
     return [
         {path: lora["weight"] for path, lora in step.metadata["loras"].items()}
-        for step in builder.artifact.runtime_adapter_steps()
+        for step in target.artifact.runtime_adapter_steps()
     ]
 
 
@@ -641,7 +641,7 @@ def test_connected_lora_entry_reads_the_load_lora_node_not_saved_values(
 
     extracted = _extract(tmp_path, *statements)
 
-    assert [_lora_weights(builder) for builder in extracted.builders] == [
+    assert [_lora_weights(target) for target in extracted.targets] == [
         [{str(tmp_path / "loras" / "detail.safetensors"): 0.5}]
     ]
 
@@ -675,7 +675,7 @@ def test_empty_lora_entry_without_a_connection_is_ignored(tmp_path: Path, empty_
         *_generation("noise"),
     ]
 
-    artifact = _extract(tmp_path, *statements).builders[0].artifact
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
 
     assert artifact.loras == {}
 
@@ -709,7 +709,7 @@ def test_quantized_override_marks_the_pipeline_prequantized(tmp_path: Path) -> N
         *_generation("noise"),
     ]
 
-    artifact = _extract(tmp_path, *statements).builders[0].artifact
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
 
     assert artifact.is_prequantized is True
     assert artifact.supports_layerwise_casting is False
@@ -733,7 +733,7 @@ def test_builder_model_resolves_to_the_locally_cached_revision(
         *_generation("noise"),
     ]
 
-    artifact = _extract(tmp_path, *statements).builders[0].artifact
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
 
     assert artifact.build_data == {"base_repo_id": "black-forest-labs/FLUX.1-dev", "base_revision": expected_revision}
 
@@ -751,7 +751,7 @@ def test_scheduler_loaded_from_a_local_path_is_an_override(tmp_path: Path) -> No
         *_generation("noise"),
     ]
 
-    artifact = _extract(tmp_path, *statements).builders[0].artifact
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
 
     assert sorted(artifact.build_data["_component_overrides"]) == ["scheduler"]
 
@@ -819,7 +819,7 @@ def test_estimate_pipeline_memory_node_is_a_target(tmp_path: Path) -> None:
 
     extracted = _extract(tmp_path, *statements)
 
-    assert [(builder.artifact.pipeline_name, builder.dimensions.node_name) for builder in extracted.builders] == [
+    assert [(target.artifact.pipeline_name, target.dimensions.node_name) for target in extracted.targets] == [
         ("FluxPipeline", "noise")
     ]
 
@@ -840,10 +840,10 @@ def test_generation_runs_the_pipeline_wired_into_it(tmp_path: Path) -> None:
 
     extracted = _extract(tmp_path, *statements)
 
-    assert [builder.artifact.build_data["base_repo_id"] for builder in extracted.builders] == [
+    assert [target.artifact.build_data["base_repo_id"] for target in extracted.targets] == [
         "black-forest-labs/FLUX.1-schnell"
     ]
-    assert [builder.dimensions.node_name for builder in extracted.builders] == ["noise"]
+    assert [target.dimensions.node_name for target in extracted.targets] == ["noise"]
 
 
 def test_latent_is_traced_through_earlier_generations_and_reroutes(tmp_path: Path) -> None:
@@ -864,7 +864,7 @@ def test_latent_is_traced_through_earlier_generations_and_reroutes(tmp_path: Pat
     extracted = _extract(tmp_path, *statements)
 
     # Both generations run the same pipeline at the same size, so they are one estimate.
-    assert [builder.dimensions.node_name for builder in extracted.builders] == ["noise"]
+    assert [target.dimensions.node_name for target in extracted.targets] == ["noise"]
     assert extracted.warnings == []
 
 
@@ -883,7 +883,7 @@ def test_generation_from_an_encoded_latent_is_skipped_with_a_warning(tmp_path: P
 
     extracted = _extract(tmp_path, *statements)
 
-    assert [builder.dimensions.node_name for builder in extracted.builders] == ["noise"]
+    assert [target.dimensions.node_name for target in extracted.targets] == ["noise"]
     assert len(extracted.warnings) == 1
     assert extracted.warnings[0].startswith(
         "Skipped node 'Image To Image': its latent comes from node 'Encode Media' of type 'VaeEncodeNode'"
@@ -907,7 +907,7 @@ def test_wired_size_is_read_from_the_integer_input_node_not_the_saved_value(tmp_
         *_generation("noise"),
     ]
 
-    dimensions = _extract(tmp_path, *statements).builders[0].dimensions
+    dimensions = _extract(tmp_path, *statements).targets[0].dimensions
 
     assert (dimensions.width, dimensions.height, dimensions.missing_reason) == (1920, 1080, None)
 
@@ -923,7 +923,7 @@ def test_size_wired_from_start_flow_must_come_from_the_command_line(tmp_path: Pa
         *_generation("noise"),
     ]
 
-    dimensions = _extract(tmp_path, *statements).builders[0].dimensions
+    dimensions = _extract(tmp_path, *statements).targets[0].dimensions
 
     assert (dimensions.width, dimensions.height) == (None, None)
     with pytest.raises(workflow_extraction.WorkflowExtractionError, match="Supply --width and --height.*'Start Flow'"):
@@ -962,7 +962,7 @@ def test_model_wired_from_a_text_input_is_read_from_it(tmp_path: Path) -> None:
         *_generation("noise"),
     ]
 
-    artifact = _extract(tmp_path, *statements).builders[0].artifact
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
 
     assert artifact.build_data["base_repo_id"] == "black-forest-labs/FLUX.1-schnell"
 
@@ -978,7 +978,7 @@ def test_flux_fill_builder_uses_the_model_from_the_workflow(tmp_path: Path) -> N
         *_generation("noise"),
     ]
 
-    artifact = _extract(tmp_path, *statements).builders[0].artifact
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
 
     assert artifact.pipeline_name == "FluxFillPipeline"
     assert artifact.build_data["base_repo_id"] == "example-org/FLUX.1-Fill-finetune"
@@ -999,7 +999,7 @@ def test_override_through_a_reroute_is_applied(tmp_path: Path) -> None:
         *_generation("noise"),
     ]
 
-    artifact = _extract(tmp_path, *statements).builders[0].artifact
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
 
     assert sorted(artifact.build_data["_component_overrides"]) == ["transformer"]
 
