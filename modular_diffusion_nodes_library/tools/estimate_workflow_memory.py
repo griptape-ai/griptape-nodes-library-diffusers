@@ -14,6 +14,7 @@ import torch  # type: ignore[reportMissingImports]
 from modular_diffusion_nodes_library.artifact_utils.latent_artifact import LatentArtifact
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
 from modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact import SchedulerComponentArtifact
+from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import get_component_class
 from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_factory import create_driver, get_driver_class
 from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import GeneratorState
 from modular_diffusion_nodes_library.memory_estimation.meta_device_builder import (
@@ -93,7 +94,8 @@ def _pipeline_repository(artifact: DiffusionPipelineArtifact) -> tuple[str, str 
     return repo_id, revision
 
 
-_SHAPE_COMPONENT_SLOTS = {"vae", "transformer", "transformer_2", "unet", "scheduler"}
+_SHAPE_MODEL_SLOTS = {"vae", "transformer", "transformer_2", "unet"}
+_SHAPE_COMPONENT_SLOTS = _SHAPE_MODEL_SLOTS | {"scheduler"}
 
 
 def _shape_component_slots(pipe: Any, pipeline_cls: type) -> list[str]:
@@ -138,15 +140,21 @@ def _build_shape_only_pipe(artifact: DiffusionPipelineArtifact) -> Any:
     driver_shell = driver_class.__new__(driver_class)
     driver_shell._pipe = cast(Any, SimpleNamespace(transformer_2=None))  # noqa: SLF001
     driver_shell._modular_pipe = None  # noqa: SLF001
+    pipeline_cls = resolve_pipeline_cls(artifact)
     try:
         pipe = driver_class._create_modular_pipe(driver_shell)  # noqa: SLF001
-    except NotImplementedError as error:
+    except NotImplementedError:
+        # A driver without a modular pipeline (LTX2) works out the latent shape itself, from the
+        # configs of the pipeline's own components.
+        return _build_config_only_pipe(artifact, pipeline_cls)
+    if pipe is driver_shell._pipe:  # noqa: SLF001
+        # The pipeline is modular end to end (Flux3, WanAnimate2, MiniMax-H3): its driver hands back
+        # the loaded pipeline itself, and here there is only the placeholder.
         raise WorkflowExtractionError(
-            f"Could not resolve latent shape for pipeline '{artifact.pipeline_name}' because its driver "
-            "does not expose a modular prepare-latents pipeline."
-        ) from error
+            f"Could not resolve latent shape for pipeline '{artifact.pipeline_name}' because it is a fully "
+            "modular pipeline, which this command cannot describe without loading it."
+        )
 
-    pipeline_cls = resolve_pipeline_cls(artifact)
     components: dict[str, Any] = {}
     overrides = artifact.build_data.get("_component_overrides", {})
     for slot in _shape_component_slots(pipe, pipeline_cls):
@@ -160,20 +168,36 @@ def _build_shape_only_pipe(artifact: DiffusionPipelineArtifact) -> Any:
         if isinstance(override, SchedulerComponentArtifact):
             components[slot] = override.materialize(pipeline_cls=pipeline_cls, slot=slot)
             continue
-        if override is not None:
-            config_dict = override.try_read_config()
-        else:
-            repo_id, revision = _pipeline_repository(artifact)
-            config_dict = resolve_base_component_config(repo_id, slot, revision)
-        if config_dict is None:
-            raise ComponentConfigNotCachedError(
-                f"Attempted to resolve latent geometry for pipeline '{artifact.pipeline_name}'. "
-                f"Failed because the '{slot}' config is not available in the local cache."
-            )
-        components[slot] = _build_shape_component(spec, config_dict, torch.bfloat16)
+        components[slot] = _build_shape_component(spec, _shape_component_config(artifact, slot), torch.bfloat16)
 
     pipe.update_components(**components)
     return pipe
+
+
+def _shape_component_config(artifact: DiffusionPipelineArtifact, slot: str) -> dict[str, Any]:
+    overrides = artifact.build_data.get("_component_overrides", {})
+    override = overrides.get(slot) if isinstance(overrides, dict) else None
+    if override is not None:
+        config_dict = override.try_read_config()
+    else:
+        repo_id, revision = _pipeline_repository(artifact)
+        config_dict = resolve_base_component_config(repo_id, slot, revision)
+    if config_dict is None:
+        raise ComponentConfigNotCachedError(
+            f"Attempted to resolve latent geometry for pipeline '{artifact.pipeline_name}'. "
+            f"Failed because the '{slot}' config is not available in the local cache."
+        )
+    return config_dict
+
+
+def _build_config_only_pipe(artifact: DiffusionPipelineArtifact, pipeline_cls: type) -> Any:
+    declared_slots, _ = pipeline_cls._get_signature_keys(pipeline_cls)  # noqa: SLF001
+    components: dict[str, Any] = {}
+    for slot in sorted(_SHAPE_MODEL_SLOTS & set(declared_slots)):
+        component_cls = get_component_class(pipeline_cls, slot)
+        config_dict = _shape_component_config(artifact, slot)
+        components[slot] = build_component_on_meta_device(component_cls, config_dict, torch.bfloat16, cast_dtype=False)
+    return SimpleNamespace(device=torch.device("cpu"), **components)
 
 
 def resolve_noise_latent_shape(
