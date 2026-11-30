@@ -412,6 +412,36 @@ def test_resolve_noise_latent_shape_uses_driver_without_snapping(monkeypatch: py
     )
 
 
+def test_fully_modular_pipeline_is_reported_as_unsupported() -> None:
+    builder_class = _builder_class_for("WanAnimate2Pipeline")
+    artifact = DiffusionPipelineArtifact(
+        pipeline_name="WanAnimate2Pipeline",
+        builder_module=builder_class.__module__,
+        builder_class_name=builder_class.__name__,
+        build_data={"repo_id": "org/wan-animate-2", "revision": "main"},
+    )
+
+    with pytest.raises(workflow_extraction.WorkflowExtractionError, match="fully modular pipeline"):
+        workflow_memory.resolve_noise_latent_shape(artifact, width=432, height=768, num_frames=81)
+
+
+def test_latent_shape_for_a_driver_without_a_modular_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
+    builder_class = _builder_class_for("LTX2Pipeline")
+    artifact = DiffusionPipelineArtifact(
+        pipeline_name="LTX2Pipeline",
+        builder_module=builder_class.__module__,
+        builder_class_name=builder_class.__name__,
+        build_data={"base_repo_id": "org/ltx2", "revision": "main"},
+    )
+    # Empty configs build the real VAE and transformer with their class defaults:
+    # 64x spatial and 16x temporal compression, 128 latent channels.
+    monkeypatch.setattr(workflow_memory, "resolve_base_component_config", lambda repo_id, slot, revision: {})
+
+    shape = workflow_memory.resolve_noise_latent_shape(artifact, width=1536, height=1024, num_frames=121)
+
+    assert shape == (1, 128, 8, 16, 24)
+
+
 def test_resolved_image_latent_shape_is_separate_from_source_shape(monkeypatch: pytest.MonkeyPatch) -> None:
     artifact = DiffusionPipelineArtifact(pipeline_name=TEST_PIPELINE_NAME)
     monkeypatch.setattr(workflow_memory, "resolve_noise_latent_shape", lambda *args, **kwargs: IMAGE_LATENT_SHAPE)

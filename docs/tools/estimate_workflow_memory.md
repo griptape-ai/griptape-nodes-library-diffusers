@@ -66,6 +66,8 @@ The command uses the width and height it finds, or the ones you pass, exactly as
 
 If the width and height are wired in from a node whose value only exists while the workflow runs, the command stops, names that node, and asks for `--width` and `--height`.
 
+LTX-2 works out its latent size in its own way. For LTX-2 the command reads it from the model's VAE and transformer settings files, as the nodes do.
+
 ## Output
 
 The readable report starts with the workflow path and any warnings. Then, for each generation, it lists the pipeline name, the size, the estimated peak in GB, and one line per model part with its total, weights and working memory in GB. Weights are the model's stored numbers, which take the same space whatever the image size. Working memory is the extra space needed while the model runs, which grows with image size and video length. Any LoRAs are listed with their sizes. A LoRA is a small add-on file that changes a model's style or subject. Warnings for a pipeline follow it.
@@ -80,6 +82,7 @@ If the command cannot produce an estimate, it prints `Workflow memory estimation
 
 - **Overrides apply to every generation.** `--width`, `--height` and `--num-frames` are not set per generation. Use them only when all generations in the workflow share the same size.
 - **Treat the number as a guide.** It is calculated from model settings files and the latent size. Nothing is measured on a graphics card.
+- **Some models are not supported.** Flux 3, WAN Animate 2 and MiniMax-H3 put their pipeline together as they load, so the command cannot describe them without loading them. It stops and says so.
 
 ## For scripts
 
