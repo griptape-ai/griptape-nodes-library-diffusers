@@ -79,7 +79,7 @@ _READ_PARAMETERS: dict[str, frozenset[str]] = {
 # Each entry of the `loras` list on these nodes is its own parameter, named with this prefix.
 LORA_LIST_NODE_TYPES = frozenset({"LatentDiffusionPipelineBuilderNode", "LoraActivationPipelineNode"})
 LORA_ENTRY_PREFIX = "loras_ParameterListUniqueParamID_"
-DIMENSION_PARAMETER_NAMES = frozenset({"width", "height", "num_frames"})
+DIMENSION_PARAMETER_NAMES = ("width", "height", "num_frames")
 
 PIPELINE_BUILDER_NODE_TYPE = "LatentDiffusionPipelineBuilderNode"
 CONTROLNET_BUILDER_NODE_TYPE = "ControlNetDiffusionPipelineBuilderNode"
@@ -115,6 +115,10 @@ class WorkflowExtractionError(ValueError):
     """Raised when a workflow source does not contain supported static data."""
 
 
+class _UnreadableValueError(Exception):
+    """A saved value could not be decoded. The message completes "could not be read: ..."."""
+
+
 class _RestrictedUnpickler(pickle.Unpickler):
     """Unpickles plain values only: numbers, text, booleans and containers of them.
 
@@ -123,18 +127,16 @@ class _RestrictedUnpickler(pickle.Unpickler):
     """
 
     def find_class(self, module: str, name: str) -> Any:
-        msg = f"Unsupported pickle global '{module}.{name}' in workflow source."
-        raise WorkflowExtractionError(msg)
+        msg = f"its pickle names '{module}.{name}', and only plain values are unpickled"
+        raise _UnreadableValueError(msg)
 
 
 def _restricted_loads(payload: bytes) -> Any:
     try:
         return _RestrictedUnpickler(io.BytesIO(payload)).load()
-    except WorkflowExtractionError:
-        raise
     except (EOFError, pickle.PickleError, ValueError, TypeError, ImportError, AttributeError) as error:
-        msg = f"Could not decode a workflow pickle payload: {error}"
-        raise WorkflowExtractionError(msg) from error
+        msg = f"its pickle could not be decoded ({error})"
+        raise _UnreadableValueError(msg) from error
 
 
 def _literal_pickle_bytes(node: ast.AST) -> bytes | None:
@@ -261,11 +263,15 @@ class _LatentSizeUnknownError(Exception):
 
 
 @dataclass(frozen=True)
-class _RunTimeValue:
-    """A setting wired from a node whose value only exists when the workflow runs, such as Start Flow."""
+class _Setting:
+    """One setting of a node before the workflow runs: its value, or why it has none yet.
 
-    source_label: str
-    source_type: str
+    `unknown` completes the sentence "its '<setting>' ...", for example "is wired from node 'Start Flow'
+    of type 'StartFlow', whose value is only known when the workflow runs".
+    """
+
+    value: Any = None
+    unknown: str | None = None
 
 
 def _integer_value(value: Any) -> int | None:
@@ -283,7 +289,7 @@ def extract_workflow(path: Path) -> WorkflowMemoryInput:
         msg = f"Attempted to read workflow '{path}'. Failed because {error}."
         raise WorkflowExtractionError(msg) from error
 
-    _require_schema_version(source)
+    _require_schema_version(path, source)
     graph = _read_graph(path, tree)
 
     targets: list[WorkflowEstimateTarget] = []
@@ -317,9 +323,10 @@ def extract_workflow(path: Path) -> WorkflowMemoryInput:
 _SCHEMA_VERSION_PATTERN = re.compile(r'^# schema_version = "([0-9]+(?:\.[0-9]+){1,2})"$', re.MULTILINE)
 
 
-def _require_schema_version(source: str) -> None:
+def _require_schema_version(path: Path, source: str) -> None:
     if _SCHEMA_VERSION_PATTERN.search(source) is None:
-        raise WorkflowExtractionError("Workflow metadata is missing a valid schema_version.")
+        msg = f"Attempted to read workflow '{path}'. Failed because it has no valid '# schema_version' line."
+        raise WorkflowExtractionError(msg)
 
 
 @dataclass(frozen=True)
@@ -332,7 +339,7 @@ class _Connection:
 
 @dataclass(frozen=True)
 class _WorkflowGraph:
-    """What the workflow source states: its nodes, the settings read from them, and their connections."""
+    """What the workflow source states: its nodes, the values saved on them, and their connections."""
 
     # Source file named in errors, e.g. Path("workflows/templates/Text2Image.py").
     path: Path
@@ -343,8 +350,13 @@ class _WorkflowGraph:
     # Editor names used in messages, e.g. {"node0_name": "Create Noise Latents"}.
     node_labels: dict[str, str]
 
-    # Decoded inputs used to read dimensions and model settings, e.g. {"node0_name": {"width": 1024}}.
-    parameter_values: dict[str, dict[str, Any]]
+    # Decoded values saved on the nodes, e.g. {"node0_name": {"width": 1024}}. The saved value of a wired
+    # input only records the last run, so settings are read with `_setting` and `_settings`, which
+    # follow the wires.
+    saved_values: dict[str, dict[str, Any]]
+
+    # Saved values that could not be decoded, and why, e.g. {"node0_name": {"width": "could not be read: ..."}}.
+    unreadable_values: dict[str, dict[str, str]]
 
     # Wires followed upstream, e.g. node18_name.pipeline -> node0_name.pipeline.
     connections: list[_Connection]
@@ -364,34 +376,23 @@ def _read_graph(path: Path, tree: ast.Module) -> _WorkflowGraph:
     nodes = _created_nodes(tree)
     node_types = {node.name: node.node_type for node in nodes}
     node_labels = {node.name: node.label for node in nodes if node.label}
-    saved_values = _read_parameter_values(path, tree, node_types, node_labels, _literal_value_table(tree))
-    graph = _WorkflowGraph(path, node_types, node_labels, saved_values, _read_connections(tree))
-    return _WorkflowGraph(path, node_types, node_labels, _wired_settings(graph), graph.connections)
+    saved = _read_saved_values(tree, node_types, _literal_value_table(path, tree))
+    return _WorkflowGraph(path, node_types, node_labels, saved.values, saved.unreadable, _read_connections(tree))
 
 
-def _wired_settings(graph: _WorkflowGraph) -> dict[str, dict[str, Any]]:
-    """Replace the saved value of every wired setting with the value its wire delivers.
-
-    A saved value on a wired input only records the last run. LoRA list entries are left alone:
-    `_loras_feeding` reads those from their Load LoRA nodes.
-    """
-    settings = {node_name: dict(values) for node_name, values in graph.parameter_values.items()}
-    for connection in graph.connections:
-        node_type = graph.node_types.get(connection.target_node, "")
-        parameter_name = connection.target_parameter
-        if parameter_name.startswith(LORA_ENTRY_PREFIX) or not _is_read_parameter(node_type, parameter_name):
-            continue
-        value = _wired_value(graph, connection, visited={connection.target_node})
-        node_settings = settings.setdefault(connection.target_node, {})
-        if value is None:
-            node_settings.pop(parameter_name, None)
-        else:
-            node_settings[parameter_name] = value
-    return settings
+def _setting(graph: _WorkflowGraph, node_name: str, parameter_name: str) -> _Setting:
+    """Return one setting of a node: what its wire delivers, or with no wire the value saved on it."""
+    connection = graph.incoming(node_name, parameter_name)
+    if connection is not None:
+        return _wired_setting(graph, connection, visited={node_name})
+    unreadable = graph.unreadable_values.get(node_name, {}).get(parameter_name)
+    if unreadable is not None:
+        return _Setting(unknown=unreadable)
+    return _Setting(value=graph.saved_values.get(node_name, {}).get(parameter_name))
 
 
-def _wired_value(graph: _WorkflowGraph, connection: _Connection, visited: set[str]) -> Any:
-    """Follow reroutes and value nodes to a saved value, or mark the source as runtime-only."""
+def _wired_setting(graph: _WorkflowGraph, connection: _Connection, visited: set[str]) -> _Setting:
+    """Follow reroutes and value nodes to a saved value, or say why the wire has no value yet."""
     connection = _through_reroutes(graph, connection)
     source = connection.source_node
     if source in visited:
@@ -401,13 +402,20 @@ def _wired_value(graph: _WorkflowGraph, connection: _Connection, visited: set[st
         )
         raise WorkflowExtractionError(msg)
     source_type = graph.node_types.get(source, "")
+    source_label = graph.node_labels.get(source, source)
     value_parameter = VALUE_NODE_PARAMETERS.get(source_type)
     if value_parameter is None or connection.source_parameter != value_parameter:
-        return _RunTimeValue(graph.node_labels.get(source, source), source_type)
+        return _Setting(
+            unknown=f"is wired from node '{source_label}' of type '{source_type}', whose value is only known "
+            "when the workflow runs"
+        )
     upstream = graph.incoming(source, value_parameter)
     if upstream is not None:
-        return _wired_value(graph, upstream, visited | {source})
-    return graph.parameter_values.get(source, {}).get(value_parameter)
+        return _wired_setting(graph, upstream, visited | {source})
+    unreadable = graph.unreadable_values.get(source, {}).get(value_parameter)
+    if unreadable is not None:
+        return _Setting(unknown=f"is wired from node '{source_label}', whose value {unreadable}")
+    return _Setting(value=graph.saved_values.get(source, {}).get(value_parameter))
 
 
 def _through_reroutes(graph: _WorkflowGraph, connection: _Connection) -> _Connection:
@@ -427,21 +435,32 @@ def _through_reroutes(graph: _WorkflowGraph, connection: _Connection) -> _Connec
     return connection
 
 
-def _static_settings(graph: _WorkflowGraph, node_name: str) -> dict[str, Any]:
-    """Return settings known before execution, including values resolved from wires.
+def _settings(graph: _WorkflowGraph, node_name: str) -> dict[str, Any]:
+    """Return the node's settings as they are before the workflow runs, following the wires into them.
 
-    Raise if any setting is only known when the workflow runs.
+    Raise if one of them has no value yet. LoRA list entries are left out: `_loras_feeding` reads those.
     """
-    values = graph.parameter_values.get(node_name, {})
-    for name, value in values.items():
-        if isinstance(value, _RunTimeValue):
+    node_type = graph.node_types.get(node_name, "")
+    wired = [
+        connection.target_parameter
+        for connection in graph.connections
+        if connection.target_node == node_name and _is_read_parameter(node_type, connection.target_parameter)
+    ]
+    names = [*graph.saved_values.get(node_name, {}), *graph.unreadable_values.get(node_name, {}), *wired]
+    settings: dict[str, Any] = {}
+    for name in dict.fromkeys(names):
+        if name.startswith(LORA_ENTRY_PREFIX):
+            continue
+        setting = _setting(graph, node_name, name)
+        if setting.unknown is not None:
             msg = (
                 f"Attempted to read node {graph.label(node_name)} in workflow '{graph.path}'. Failed because its "
-                f"'{name}' is wired from node '{value.source_label}' of type '{value.source_type}', whose value "
-                "is only known when the workflow runs."
+                f"'{name}' {setting.unknown}."
             )
             raise WorkflowExtractionError(msg)
-    return values
+        if setting.value is not None:
+            settings[name] = setting.value
+    return settings
 
 
 class _UpstreamWalkError(Exception):
@@ -579,7 +598,7 @@ def _builder_artifact(graph: _WorkflowGraph, builder_node: str) -> DiffusionPipe
 
     Include wired component overrides and LoRAs fused by the builder, not runtime adapters.
     """
-    values = _static_settings(graph, builder_node).copy()
+    values = _settings(graph, builder_node)
     if "provider" not in values or "pipeline_type" not in values:
         msg = (
             f"Attempted to read pipeline builder {graph.label(builder_node)} in workflow '{graph.path}'. "
@@ -594,24 +613,19 @@ def _builder_artifact(graph: _WorkflowGraph, builder_node: str) -> DiffusionPipe
 def _dimensions(graph: _WorkflowGraph, noise_node: str) -> WorkflowDimensionAssignment:
     """Read the noise node's dimensions without running the workflow.
 
-    Leave runtime-only dimensions unset and record why, so the CLI can explain
+    Leave a dimension that has no value yet unset and record why, so the CLI can explain
     what's missing if no size is supplied on the command line.
     """
-    values = graph.parameter_values.get(noise_node, {})
-    run_time = [
-        f"its '{name}' is wired from node '{value.source_label}' of type '{value.source_type}', whose value is "
-        "only known when the workflow runs"
-        for name, value in values.items()
-        if name in DIMENSION_PARAMETER_NAMES and isinstance(value, _RunTimeValue)
-    ]
+    sizes = {name: _setting(graph, noise_node, name) for name in DIMENSION_PARAMETER_NAMES}
+    unknown = [f"its '{name}' {size.unknown}" for name, size in sizes.items() if size.unknown is not None]
     missing_reason = None
-    if run_time:
-        missing_reason = f"Node {graph.label(noise_node)}: " + "; ".join(run_time) + "."
+    if unknown:
+        missing_reason = f"Node {graph.label(noise_node)}: " + "; ".join(unknown) + "."
     return WorkflowDimensionAssignment(
         graph.node_labels.get(noise_node, noise_node),
-        _integer_value(values.get("width")),
-        _integer_value(values.get("height")),
-        _integer_value(values.get("num_frames")),
+        _integer_value(sizes["width"].value),
+        _integer_value(sizes["height"].value),
+        _integer_value(sizes["num_frames"].value),
         missing_reason,
     )
 
@@ -627,9 +641,12 @@ def _loras_feeding(graph: _WorkflowGraph, node_name: str) -> dict[str, LoraSpec]
         if connection.target_node == node_name
         and (connection.target_parameter == "loras" or connection.target_parameter.startswith(LORA_ENTRY_PREFIX))
     }
-    for name, value in graph.parameter_values.get(node_name, {}).items():
+    # An entry holds something when its saved value is not empty, or is there but could not be decoded.
+    filled = [name for name, value in graph.saved_values.get(node_name, {}).items() if value not in (None, [], {})]
+    filled.extend(graph.unreadable_values.get(node_name, {}))
+    for name in filled:
         # Fail if the name has the LoRA prefix, the saved value is non-empty, and nothing is wired to it.
-        if not name.startswith(LORA_ENTRY_PREFIX) or name in connected_entries or value in (None, [], {}):
+        if not name.startswith(LORA_ENTRY_PREFIX) or name in connected_entries:
             continue
         msg = (
             f"Attempted to read LoRAs of node {graph.label(node_name)} in workflow '{graph.path}'. Failed "
@@ -657,7 +674,7 @@ def _lora_from_load_lora_node(graph: _WorkflowGraph, node_name: str, connection:
             "is only known when the workflow runs."
         )
         raise WorkflowExtractionError(msg)
-    values = _static_settings(graph, source)
+    values = _settings(graph, source)
     file_path = values.get("file_path")
     if not isinstance(file_path, str) or not file_path:
         msg = (
@@ -694,7 +711,7 @@ def _controlnet_models_feeding(graph: _WorkflowGraph, controlnet_builder_node: s
                 f"'{source_type}', which is not a Load ControlNet node."
             )
             raise WorkflowExtractionError(msg)
-        model = _static_settings(graph, source).get("controlnet_model")
+        model = _settings(graph, source).get("controlnet_model")
         if not isinstance(model, str) or not model:
             msg = (
                 f"Attempted to read ControlNets of node {graph.label(controlnet_builder_node)} in workflow "
@@ -720,10 +737,10 @@ def _component_overrides_feeding(graph: _WorkflowGraph, builder_node: str) -> di
         source = _through_reroutes(graph, connection).source_node
         source_type = graph.node_types.get(source, "")
         if source_type == "LoadComponent":
-            artifact = _model_component_from_values(_static_settings(graph, source))
+            artifact = _model_component_from_values(_settings(graph, source))
         elif source_type == "LoadSchedulerComponent":
             node = f"Load Scheduler node {graph.label(source)} in workflow '{graph.path}'"
-            artifact = _scheduler_component_from_values(_static_settings(graph, source), node)
+            artifact = _scheduler_component_from_values(_settings(graph, source), node)
         else:
             msg = (
                 f"Attempted to read component overrides of pipeline builder {graph.label(builder_node)} in workflow "
@@ -737,7 +754,7 @@ def _component_overrides_feeding(graph: _WorkflowGraph, builder_node: str) -> di
     return overrides
 
 
-def _literal_value_table(tree: ast.Module) -> dict[str, ast.expr]:
+def _literal_value_table(path: Path, tree: ast.Module) -> dict[str, ast.expr]:
     assignments = [
         node
         for node in ast.walk(tree)
@@ -745,12 +762,20 @@ def _literal_value_table(tree: ast.Module) -> dict[str, ast.expr]:
         and any(isinstance(target, ast.Name) and target.id == "top_level_unique_values_dict" for target in node.targets)
     ]
     if len(assignments) != 1 or not isinstance(assignments[0].value, ast.Dict):
-        raise WorkflowExtractionError("Expected one literal top_level_unique_values_dict in the workflow.")
+        msg = (
+            f"Attempted to read workflow '{path}'. Failed because it does not have exactly one literal "
+            "top_level_unique_values_dict."
+        )
+        raise WorkflowExtractionError(msg)
 
     table: dict[str, ast.expr] = {}
     for key_node, value_node in zip(assignments[0].value.keys, assignments[0].value.values, strict=True):
         if not isinstance(key_node, ast.Constant) or not isinstance(key_node.value, str):
-            raise WorkflowExtractionError("Workflow unique-value keys must be string literals.")
+            msg = (
+                f"Attempted to read workflow '{path}'. Failed because a key of its top_level_unique_values_dict "
+                "is not a string literal."
+            )
+            raise WorkflowExtractionError(msg)
         if value_node is not None:
             table[key_node.value] = value_node
     return table
@@ -765,10 +790,12 @@ def _resolve_table_entry(node: ast.expr) -> Any:
     try:
         return ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError) as error:
-        raise WorkflowExtractionError("Workflow table entry is not a supported literal expression.") from error
+        msg = "its entry in the value table is not a literal value"
+        raise _UnreadableValueError(msg) from error
 
 
 def _resolve_literal_expression(node: ast.expr, values_table: dict[str, ast.expr]) -> Any:
+    """Decode a saved value. Raises `_UnreadableValueError`, whose message says why it could not be read."""
     if (
         isinstance(node, ast.Call)
         and _request_name(node) == "decode_value"
@@ -783,24 +810,23 @@ def _resolve_literal_expression(node: ast.expr, values_table: dict[str, ast.expr
 
     if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
         if node.value.id != "top_level_unique_values_dict":
-            raise WorkflowExtractionError("Workflow value references an unsupported table.")
+            msg = "it refers to a table other than top_level_unique_values_dict"
+            raise _UnreadableValueError(msg)
         key_node = node.slice
         if not isinstance(key_node, ast.Constant) or not isinstance(key_node.value, str):
-            raise WorkflowExtractionError("Workflow unique-value reference must use a string literal key.")
+            msg = "its value-table key is not a string literal"
+            raise _UnreadableValueError(msg)
         value_node = values_table.get(key_node.value)
         if value_node is None:
-            raise WorkflowExtractionError(f"Workflow value '{key_node.value}' was not found in its value table.")
-        try:
-            return _resolve_table_entry(value_node)
-        except WorkflowExtractionError as error:
-            raise WorkflowExtractionError(
-                f"Workflow value '{key_node.value}' is not a supported literal value. {error}"
-            ) from error
+            msg = f"its key '{key_node.value}' is not in the value table"
+            raise _UnreadableValueError(msg)
+        return _resolve_table_entry(value_node)
 
     try:
         return ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError) as error:
-        raise WorkflowExtractionError("Workflow parameter value is not a supported literal expression.") from error
+        msg = "it is not a literal value"
+        raise _UnreadableValueError(msg) from error
 
 
 @dataclass(frozen=True)
@@ -845,15 +871,18 @@ def _request_calls(tree: ast.Module, request_name: str) -> list[ast.Call]:
     return sorted(calls, key=lambda call: (call.lineno, call.col_offset))
 
 
-def _read_parameter_values(
-    path: Path,
-    tree: ast.Module,
-    node_types: dict[str, str],
-    node_labels: dict[str, str],
-    values_table: dict[str, ast.expr],
-) -> dict[str, dict[str, Any]]:
+@dataclass(frozen=True)
+class _SavedValues:
+    # Decoded values, e.g. {"node0_name": {"width": 1024}}.
+    values: dict[str, dict[str, Any]]
+    # Why each other saved value could not be decoded, e.g. {"node0_name": {"width": "could not be read: ..."}}.
+    unreadable: dict[str, dict[str, str]]
+
+
+def _read_saved_values(tree: ast.Module, node_types: dict[str, str], values_table: dict[str, ast.expr]) -> _SavedValues:
     regions = _node_context_regions(tree)
-    parameter_values: dict[str, dict[str, Any]] = {}
+    values: dict[str, dict[str, Any]] = {}
+    unreadable: dict[str, dict[str, str]] = {}
     for request_name in ("AddParameterToNodeRequest", "SetParameterValueRequest"):
         for request in _request_calls(tree, request_name):
             parameter_name = _string_or_name(_keyword_value(request, "parameter_name"))
@@ -872,17 +901,14 @@ def _read_parameter_values(
                 continue
             try:
                 value = _resolve_literal_expression(value_node, values_table)
-            except WorkflowExtractionError as error:
-                if parameter_name in DIMENSION_PARAMETER_NAMES or node_types.get(node_name) in VALUE_NODE_PARAMETERS:
-                    continue
-                label = node_labels.get(node_name, node_name)
-                msg = (
-                    f"Attempted to read parameter '{parameter_name}' of node '{label}' in workflow '{path}'. "
-                    f"Failed because {error}"
-                )
-                raise WorkflowExtractionError(msg) from error
-            parameter_values.setdefault(node_name, {})[parameter_name] = value
-    return parameter_values
+            except _UnreadableValueError as error:
+                # Recorded, not raised: most saved values are never used, so this matters only if this one is.
+                values.get(node_name, {}).pop(parameter_name, None)
+                unreadable.setdefault(node_name, {})[parameter_name] = f"could not be read: {error}"
+                continue
+            unreadable.get(node_name, {}).pop(parameter_name, None)
+            values.setdefault(node_name, {})[parameter_name] = value
+    return _SavedValues(values, unreadable)
 
 
 def _is_read_parameter(node_type: str, parameter_name: str) -> bool:

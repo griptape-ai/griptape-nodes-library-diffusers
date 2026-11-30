@@ -112,6 +112,8 @@ BUILDER = "LatentDiffusionPipelineBuilderNode"
 NOISE = "NoiseLatentNode"
 GENERATE = "DiffusionPipelineGenerateLatentNode"
 LORA_ENTRY = "loras_ParameterListUniqueParamID_1"
+# A pickle naming a function. Reading it has to fail without calling anything.
+UNSAFE_PICKLE = "pickle.loads(b'cos\\nsystem\\n.')"
 
 
 def _node(name: str, node_type: str, label: str | None = None) -> str:
@@ -162,10 +164,10 @@ def _generation(noise: str) -> list[str]:
     ]
 
 
-def _extract(tmp_path: Path, *statements: str) -> workflow_extraction.WorkflowMemoryInput:
+def _extract(tmp_path: Path, *statements: str, table: str = "{}") -> workflow_extraction.WorkflowMemoryInput:
     body = "".join(f"    {statement}\n" for statement in statements)
     source = (
-        f'# schema_version = "0.21.0"\nasync def build_workflow():\n    top_level_unique_values_dict = {{}}\n{body}'
+        f'# schema_version = "0.21.0"\nasync def build_workflow():\n    top_level_unique_values_dict = {table}\n{body}'
     )
     path = tmp_path / "workflow.py"
     path.write_text(source, encoding="utf-8")
@@ -364,19 +366,20 @@ def test_untrusted_builder_identity_is_rejected_before_import(tmp_path: Path, mo
     assert not import_marker.exists()
 
 
-def test_new_workflow_schema_requires_supported_value_expressions(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.py"
-    path.write_text(
-        '# schema_version = "0.21.0"\n'
-        "top_level_unique_values_dict = {'k': 123}\n"
-        "value = decode_value(top_level_unique_values_dict['k'])\n",
-        encoding="utf-8",
-    )
-    tree = __import__("ast").parse(path.read_text(encoding="utf-8"))
-    table = workflow_extraction._literal_value_table(tree)
-    expression = tree.body[1].value
+def test_value_held_in_the_value_table_is_read(tmp_path: Path) -> None:
+    statements = [
+        _node("builder", BUILDER),
+        _value("builder", "provider", "Flux"),
+        _value("builder", "pipeline_type", "FluxPipeline"),
+        _value_expression("builder", "model", "decode_value(top_level_unique_values_dict['k'])"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
 
-    assert workflow_extraction._resolve_literal_expression(expression, table) == 123
+    artifact = _extract(tmp_path, *statements, table="{'k': 'black-forest-labs/FLUX.1-schnell'}").targets[0].artifact
+
+    assert artifact.build_data["base_repo_id"] == "black-forest-labs/FLUX.1-schnell"
 
 
 def test_new_workflow_rejects_missing_schema_version(tmp_path: Path) -> None:
@@ -471,13 +474,6 @@ def test_video_latent_requires_and_preserves_raw_frame_count(monkeypatch: pytest
     assert latent.source_shape == (1, 3, VIDEO_SOURCE_FRAME_COUNT, NON_ALIGNED_HEIGHT, NON_ALIGNED_WIDTH)
 
 
-def test_restricted_unpickler_rejects_unsupported_global() -> None:
-    payload = b"cnot_allowed\nThing\n."
-
-    with pytest.raises(workflow_extraction.WorkflowExtractionError, match="Unsupported pickle global"):
-        workflow_extraction._restricted_loads(payload)
-
-
 def test_estimate_workflow_json_shape(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     path = tmp_path / "workflow.py"
     path.write_text(_synthetic_workflow(), encoding="utf-8")
@@ -519,26 +515,101 @@ def test_estimate_workflow_json_shape(monkeypatch: pytest.MonkeyPatch, tmp_path:
     }
 
 
-def test_self_referencing_table_entry_raises_extraction_error() -> None:
-    tree = __import__("ast").parse(
-        "top_level_unique_values_dict = {'a': top_level_unique_values_dict['a']}\n"
-        "value = decode_value(top_level_unique_values_dict['a'])\n"
-    )
-    table = workflow_extraction._literal_value_table(tree)
+@pytest.mark.parametrize(
+    ("table", "reason"),
+    [
+        ("{'a': top_level_unique_values_dict['a']}", "its entry in the value table is not a literal value"),
+        ("{'a': pickle.loads(b'cnot_allowed\\nThing\\n.')}", "its pickle names 'not_allowed.Thing'"),
+        ("{}", "its key 'a' is not in the value table"),
+    ],
+)
+def test_value_table_entry_that_cannot_be_read_says_why(tmp_path: Path, table: str, reason: str) -> None:
+    statements = [
+        _node("builder", BUILDER),
+        _value("builder", "provider", "Flux"),
+        _value("builder", "pipeline_type", "FluxPipeline"),
+        _value_expression("builder", "model", "decode_value(top_level_unique_values_dict['a'])"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
 
-    with pytest.raises(workflow_extraction.WorkflowExtractionError, match="not a supported literal value"):
-        workflow_extraction._resolve_literal_expression(tree.body[1].value, table)
+    with pytest.raises(workflow_extraction.WorkflowExtractionError, match=f"its 'model' could not be read: {reason}"):
+        _extract(tmp_path, *statements, table=table)
 
 
-def test_table_entry_pickle_error_keeps_specific_reason() -> None:
-    tree = __import__("ast").parse(
-        "top_level_unique_values_dict = {'a': pickle.loads(b'cnot_allowed\\nThing\\n.')}\n"
-        "value = decode_value(top_level_unique_values_dict['a'])\n"
-    )
-    table = workflow_extraction._literal_value_table(tree)
+def test_setting_that_cannot_be_read_is_reported_when_it_is_used(tmp_path: Path) -> None:
+    statements = [
+        _node("builder", BUILDER, label="Build Pipeline"),
+        _value("builder", "provider", "Flux"),
+        _value("builder", "pipeline_type", "FluxPipeline"),
+        _value_expression("builder", "model", UNSAFE_PICKLE),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
 
-    with pytest.raises(workflow_extraction.WorkflowExtractionError, match="Unsupported pickle global"):
-        workflow_extraction._resolve_literal_expression(tree.body[1].value, table)
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError,
+        match="node 'Build Pipeline'.*its 'model' could not be read: its pickle names 'os.system'",
+    ):
+        _extract(tmp_path, *statements)
+
+
+def test_wired_value_that_cannot_be_read_names_the_node_it_comes_from(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _node("model_text", "TextInput", label="Model Name"),
+        _value_expression("model_text", "text", UNSAFE_PICKLE),
+        _connection("model_text", "text", "builder", "model"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError,
+        match="its 'model' is wired from node 'Model Name', whose value could not be read",
+    ):
+        _extract(tmp_path, *statements)
+
+
+def test_value_that_cannot_be_read_is_ignored_when_nothing_uses_it(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _node("prompt", "TextInput", label="Prompt"),
+        _value_expression("prompt", "text", UNSAFE_PICKLE),
+        # A second builder that no generation takes its pipeline from.
+        _node("spare_builder", BUILDER),
+        _value_expression("spare_builder", "provider", UNSAFE_PICKLE),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert [target.artifact.pipeline_name for target in extracted.targets] == ["FluxPipeline"]
+
+
+def test_size_that_cannot_be_read_says_why_when_the_flags_are_missing(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _node("noise", NOISE, label="Create Noise Latent"),
+        _value_expression("noise", "width", UNSAFE_PICKLE),
+        _value("noise", "height", SYNTHETIC_HEIGHT),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    dimensions = _extract(tmp_path, *statements).targets[0].dimensions
+
+    assert (dimensions.width, dimensions.height) == (None, SYNTHETIC_HEIGHT)
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError,
+        match="Supply --width and --height.*'Create Noise Latent': its 'width' could not be read",
+    ):
+        workflow_memory._resolve_dimensions(dimensions, width=None, height=None, num_frames=None)
 
 
 def test_target_without_a_pipeline_connection_is_reported(tmp_path: Path) -> None:
