@@ -1091,3 +1091,107 @@ def test_controlnet_from_another_node_type_is_reported(tmp_path: Path) -> None:
         workflow_extraction.WorkflowExtractionError, match="node 'ControlNet Picker'.*not a Load ControlNet"
     ):
         _extract(tmp_path, *statements)
+
+
+def test_latent_connections_that_loop_are_reported(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _node("first", GENERATE, label="First Pass"),
+        _node("second", GENERATE, label="Second Pass"),
+        _connection("second", "output_latent", "first", "input_latent"),
+        _connection("first", "output_latent", "second", "input_latent"),
+    ]
+
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError, match="latent connections loop back to node 'First Pass'"
+    ):
+        _extract(tmp_path, *statements)
+
+
+def test_pipeline_connections_that_loop_are_reported(tmp_path: Path) -> None:
+    statements = [
+        *_noise("noise"),
+        _node("first_reroute", "DotNode", label="Reroute A"),
+        _node("second_reroute", "DotNode", label="Reroute B"),
+        _connection("second_reroute", "value", "first_reroute", "value"),
+        _connection("first_reroute", "value", "second_reroute", "value"),
+        _node("generate", GENERATE),
+        _connection("noise", "output_latent", "generate", "input_latent"),
+        _connection("first_reroute", "value", "generate", "pipeline"),
+    ]
+
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError, match="pipeline connections loop back to node 'Reroute A'"
+    ):
+        _extract(tmp_path, *statements)
+
+
+def test_setting_wires_that_loop_are_reported(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("noise"),
+        _node("first_number", "IntegerInput", label="Width A"),
+        _node("second_number", "IntegerInput", label="Width B"),
+        _connection("second_number", "integer", "first_number", "integer"),
+        _connection("first_number", "integer", "second_number", "integer"),
+        _connection("first_number", "integer", "noise", "width"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    with pytest.raises(workflow_extraction.WorkflowExtractionError, match="wires loop back to node 'Width A'"):
+        _extract(tmp_path, *statements)
+
+
+def test_incomplete_load_component_gives_no_override(tmp_path: Path) -> None:
+    # Pins what the command does today: the component is left out and the base model's is estimated.
+    # Run for real, this workflow fails Load Component's validation because no file is set.
+    statements = [
+        *_flux_builder("builder"),
+        _node("load_transformer", "LoadComponent"),
+        _value("load_transformer", "component", "Transformer"),
+        _value("load_transformer", "source_type", "Single File"),
+        *_noise("noise"),
+        _connection("load_transformer", "component_output", "builder", "component_transformer"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
+
+    assert "_component_overrides" not in artifact.build_data
+
+
+def test_size_flags_apply_to_every_generation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("small"),
+        _node("large", NOISE),
+        _value("large", "width", 1536),
+        _value("large", "height", 1024),
+        _connection("builder", "pipeline", "small", "pipeline"),
+        _connection("builder", "pipeline", "large", "pipeline"),
+        *_generation("small"),
+        *_generation("large"),
+    ]
+    workflow = _extract(tmp_path, *statements)
+
+    class Estimate:
+        def to_dict(self) -> dict[str, object]:
+            return {}
+
+    monkeypatch.setattr(workflow_memory, "resolve_noise_latent_shape", lambda *args, **kwargs: IMAGE_LATENT_SHAPE)
+    monkeypatch.setattr(workflow_memory, "estimate_pipeline_memory_from_artifact", lambda *args, **kwargs: Estimate())
+    monkeypatch.setattr(workflow_memory, "_is_video_artifact", lambda artifact: False)
+
+    from_workflow = workflow_memory.estimate_workflow(workflow)
+    from_flags = workflow_memory.estimate_workflow(workflow, width=768, height=768)
+
+    assert [entry["dimensions"] for entry in from_workflow["builders"]] == [
+        {"width": SYNTHETIC_WIDTH, "height": SYNTHETIC_HEIGHT},
+        {"width": 1536, "height": 1024},
+    ]
+    assert [entry["dimensions"] for entry in from_flags["builders"]] == [
+        {"width": 768, "height": 768},
+        {"width": 768, "height": 768},
+    ]
