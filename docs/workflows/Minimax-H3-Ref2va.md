@@ -1,9 +1,9 @@
 ---
 description: Give it reference images and a structured prompt, and it makes a video with a soundtrack that uses those references.
-when_to_use: Use it when you want to build a shot from separate pictures, such as a character and a location. It needs a very large graphics card.
+when_to_use: Use it when you want to build a shot from separate images, such as a character and a location. It needs a very large graphics card.
 ---
 
-This workflow makes a video from reference images with MiniMax-H3, using the `MiniMaxH3Ref2VAModularPipeline` type. You give the model pictures of the things that should appear, and a prompt that says what each one is and what happens. The model makes the video together with a soundtrack.
+This workflow makes a video from reference images with MiniMax-H3, using the `MiniMaxH3Ref2VAModularPipeline` type. You give the model images of the things that should appear, and a prompt that says what each one is and what happens. The model makes the video together with a soundtrack.
 
 The template comes with two sample images. The first is a futuristic soldier and the second is a destroyed city. The prompt asks for a high-angle wide shot of the soldier from behind, looking out over the city, with a slow camera tilt and push in.
 
@@ -40,8 +40,8 @@ The model's authors recommend one graphics card with 80 GB of memory. The transf
 
 ## Tips
 
-- The template prompt has four parts. `subject_definitions` gives each picture a name, such as `<Subject 1>` for the soldier from `<Picture 1>`. `summary` is a one-line statement of the task. In the template it says the video is a VFX shot made from the two subjects as visual references. `retention_analysis` says what to keep from each picture and what to drop. `detailed_description` describes the shot, using the subject names. The template note says this structure stops the pictures from bleeding into one another, so backgrounds and lighting from one image do not show up where they should not.
-- MiniMax-H3 reference-to-video can also take video clips. Use one Reference Media node for each clip, up to 3. Each clip must be at least 2 seconds long. Clips over 15 seconds in total are trimmed from the end. The audio in a clip is dropped.
+- The template prompt has four parts. `subject_definitions` gives each image a name, such as `<Subject 1>` for the soldier from `<Picture 1>`. `summary` is a one-line statement of the task. In the template it says the video is a VFX shot made from the two subjects as visual references. `retention_analysis` says what to keep from each image and what to drop. `detailed_description` describes the shot, using the subject names. This structure stops the images from bleeding into one another, so backgrounds and lighting from one image do not show up where they should not.
+- MiniMax-H3 reference-to-video can also take videos. Use one Reference Media node for each video, up to 3. Each video must be at least 2 seconds long. Videos over 15 seconds in total are trimmed from the end. The audio in a video is dropped.
 - Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - There is no guidance setting or negative prompt on this pipeline type.
 - LoRAs are not supported with MiniMax-H3.

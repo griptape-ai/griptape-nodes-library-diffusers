@@ -5,7 +5,7 @@ when_to_use: Use it when you need a clean patch to track or project over live ac
 
 This workflow makes a clean plate. A clean plate is a frame with an unwanted element removed, which compositors use to cover that element in a shot. The workflow inpaints a masked area of one reference frame. Inpainting repaints only the masked area. The template uses FLUX.1 Fill dev, a model built for filling masked areas. The sample frame is a mural on a wall at Venice Beach, and the mask marks the area to clean up.
 
-The template notes describe the use. You pick the sharpest, least blocked frame of your target in a compositing app such as Nuke and mask the area to clean. You bring the result back into Nuke, where it can be match moved to the plate with 2D tracking or projected in 3D. The example in the template is a 3D projection cleanup.
+You pick the sharpest, least blocked frame of your target in a compositing app such as Nuke and mask the area to clean. You bring the result back into Nuke, where it can be match moved to the plate with 2D tracking or projected in 3D. The example in the template is a 3D projection cleanup.
 
 ## What it connects
 
@@ -21,7 +21,7 @@ The template notes describe the use. You pick the sharpest, least blocked frame 
 
 1. Open the **CleanPlateInpainting** template from the workflow templates. If Build Pipeline shows an **Open Model Manager to Download** button, click it and wait for the download to finish. The workflow does not run until the model is downloaded. If Model Manager says you need access, see [Gated models](../guides/hugging-face-and-diffusers.md#gated-models).
 1. Load your frame in Reference Frame and your mask in Reference Frame Mask.
-1. Optional: type a prompt in Generate Latent that describes what the cleaned patch should look like. The notes say FLUX.1 Fill may not need one, but other pipelines do. A description makes the desired result more likely.
+1. Optional: type a prompt in Generate Latent that describes what the cleaned patch should look like. FLUX.1 Fill may not need one, but other pipelines do. A description makes the desired result more likely.
 1. Run the workflow and check the result in Compare Images.
 
 ## The mask
@@ -39,6 +39,6 @@ White areas are repainted and black areas are kept. Paint the mask at the same a
 
 ## Tips
 
-- Other pipelines work too. The template notes list the ones Encode Masked Media supports: `FluxFillPipeline`, `StableDiffusionXLPipeline`, `FluxPipeline`, FluxKontext, `Flux2KleinPipeline`, `QwenImagePipeline`, `QwenImageEditPipeline`, `StableDiffusion3Pipeline` and `ZImagePipeline`. To change the pipeline, set `provider`, then `pipeline_type`, then `model` on Build Pipeline. Changing `provider` resets `pipeline_type` and the model settings. Memory settings and LoRAs keep their values.
+- Other pipelines work too. Encode Masked Media supports these: `FluxFillPipeline`, `StableDiffusionXLPipeline`, `FluxPipeline`, FluxKontext, `Flux2KleinPipeline`, `QwenImagePipeline`, `QwenImageEditPipeline`, `StableDiffusion3Pipeline` and `ZImagePipeline`. To change the pipeline, set `provider`, then `pipeline_type`, then `model` on Build Pipeline. Changing `provider` resets `pipeline_type` and the model settings. Memory settings and LoRAs keep their values.
 - Encode Masked Media prepares the noise itself, so Generate Latent hides its own Add Noise switch. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - Make the mask a little larger than the object you are removing so the edges blend in.

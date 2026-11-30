@@ -5,11 +5,11 @@ when_to_use: Use it when you want a repeatable starting point for a generation, 
 
 ## When to use it
 
-This node makes the random starting point that a model generates from. It is a [latent](../guides/what-is-a-latent.md) full of noise, sized to fit the connected pipeline. A latent is the compressed form of a picture or clip that the model works on. The model cleans the noise up into a picture or clip.
+This node makes the random starting point that a model generates from. It is a [latent](../guides/what-is-a-latent.md) full of noise, sized to fit the connected pipeline. A latent is the compressed form of an image or video that the model works on. The model cleans the noise up into an image or video.
 
 Use it when you are generating from a prompt alone and want to control the size and the seed. The seed is a number that fixes the random pattern. The same seed, pipeline and size give the same noise every time, so you can repeat a result or vary only the prompt.
 
-To start from an existing picture or clip, use [Encode Media](VaeEncodeNode.md). For an all-zero latent, use [Create Empty Latent](EmptyLatentNode.md).
+To start from an existing image or video, use [Encode Media](VaeEncodeNode.md). For an all-zero latent, use [Create Empty Latent](EmptyLatentNode.md).
 
 ## Where it fits
 
@@ -58,11 +58,11 @@ The noise latent. Connect it to Generate Latent.
 ## What changes by pipeline
 
 - **Most image models.** Width and height must be multiples of the model's size step, which is 8 or 16 depending on the model. Flux3 needs multiples of 16.
-- **Flux2 Klein and Flux2 Dev.** Sizes must be multiples of 32 and the picture cannot be larger than 1024x1024 in area. Larger sizes are scaled down and rounded down, so the suggested value is smaller than what you typed.
+- **Flux2 Klein and Flux2 Dev.** Sizes must be multiples of 32 and the image cannot be larger than 1024x1024 in area. Larger sizes are scaled down and rounded down, so the suggested value is smaller than what you typed.
 - **Qwen Image 2.1 and Qwen Image 2.1 Turbo.** Width and height must be multiples of 32. The model was trained on seven sizes: 2048x2048 (1:1), 2400x1792 (4:3), 1792x2400 (3:4), 2528x1696 (3:2), 1696x2528 (2:3), 2752x1536 (16:9) and 1536x2752 (9:16). Any other multiple of 32 still runs. The node shows a warning that names the closest listed size, and quality may drop.
 - **Qwen Edit.** Only sizes of about one megapixel (1024x1024 in area) at your aspect ratio are accepted. Any other size gets a suggested value with that area.
 - **HunyuanVideo 1.5 Image-to-Video.** Width and height are resized to the sizes the model supports. Frame count follows the usual rule.
-- **WAN Animate 2.** This node sets the size and length of the result. Generate Latent has no size settings, and it stretches the character image and every driving-video frame to this `width` by `height`, so match the character image's aspect ratio. Width and height must be multiples of 16, and `num_frames` must be 4N + 1, such as 81. The driving video needs at least `num_frames` frames at 24 fps. Clips longer than the segment length (`segment_frame_length`, default 81) run as overlapping segments.
+- **WAN Animate 2.** This node sets the size and length of the result. Generate Latent has no size settings, and it stretches the character image and every driving-video frame to this `width` by `height`, so match the character image's aspect ratio. Width and height must be multiples of 16, and `num_frames` must be 4N + 1, such as 81. The driving video needs at least `num_frames` frames at 24 fps. Videos longer than the segment length (`segment_frame_length`, default 81) run as overlapping segments.
 - **MiniMax-H3.** This node sets the size and length, and the defaults do not work. Use a 768-pixel short edge, such as 1344x768 for 16:9, or 960x544. Width and height must be multiples of 32, the area at most 1,032,192 pixels, and the aspect ratio between 1:4 and 4:1. `num_frames` must be between 124 and 345 and fit the form 17 x n + 5. That is 5 to 15 seconds at 24 fps. The latent also carries the noise for the soundtrack that is generated with the video.
 
 ## Tips

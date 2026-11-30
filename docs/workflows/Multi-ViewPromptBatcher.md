@@ -5,7 +5,7 @@ when_to_use: Use it when you want many variations of one image, such as the same
 
 This workflow edits one image many times, once for each line of a text list. The template uses Qwen-Image-Edit and eight camera instructions, such as "Turn the camera to a close-up" or "Rotate the camera 90 degrees to the left." It shows the eight results together in one grid image.
 
-It also demonstrates a loop. A ForEach node repeats the same steps for every item in a list. The template note says it plainly: each new line in the text input node is a new prompt that the loop goes over.
+It also demonstrates a loop. A ForEach node repeats the same steps for every item in a list. Each new line in the text input node is a new prompt that the loop goes over.
 
 The sample image is a photo that the template crops to a square and resizes to 1024 x 1024.
 

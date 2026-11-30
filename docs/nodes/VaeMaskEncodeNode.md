@@ -5,7 +5,7 @@ when_to_use: Use it when you want to replace a region of an image, such as remov
 
 ## When to use it
 
-This node prepares an image for inpainting, which means redrawing only a marked area. It encodes the image into a [latent](../guides/what-is-a-latent.md) with the pipeline's [VAE](../guides/what-is-a-vae.md) and packages it with a mask. A latent is the compressed form of a picture or clip that the model works on.
+This node prepares an image for inpainting, which means redrawing only a marked area. It encodes the image into a [latent](../guides/what-is-a-latent.md) with the pipeline's [VAE](../guides/what-is-a-vae.md) and packages it with a mask. A latent is the compressed form of an image or video that the model works on.
 
 You have an image and a mask that marks the area to regenerate. Connect the result to `input_latent` on [Generate Latent](DiffusionPipelineGenerateLatentNode.md). It sees the inpainting package and runs the model's inpainting mode by itself, so only the masked area changes.
 
@@ -47,7 +47,7 @@ How strongly the masked area is replaced, from 0.0 to 1.0. The default is 0.95. 
 
 ### latents
 
-Shown as `output_latent`. The package holding the mask, the encoded source and masked images, and the strength. Connect it to Generate Latent, not to a decode node. It is kept in the running session and cannot be saved with the workflow.
+Shown as **output_latent**. The package holding the mask, the encoded source and masked images, and the strength. Connect it to Generate Latent, not to a decode node. It is kept in the running session and cannot be saved with the workflow.
 
 ## See also
 

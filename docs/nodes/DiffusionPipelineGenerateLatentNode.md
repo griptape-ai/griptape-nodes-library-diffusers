@@ -1,11 +1,11 @@
 ---
-description: Makes the picture or clip by cleaning noise out of a starting latent step by step, and returns a latent, for images or video depending on the pipeline.
+description: Makes the image or video by cleaning noise out of a starting latent step by step, and returns a latent, for images or video depending on the pipeline.
 when_to_use: Use it for the main generation step of a workflow, including text-to-image, image-to-image, inpainting (redrawing a masked area), masked denoising and multi-stage refinement.
 ---
 
 ## When to use it
 
-This is the node that makes the picture or the clip. It starts from a [latent](../guides/what-is-a-latent.md), the compressed form of a picture or clip that the model works on, and cleans noise out of it over many steps until an image or video emerges. Connect a pipeline (the loaded model) and a starting latent, write your prompt, and run. Masked denoising repaints only part of a picture. A mask works like a matte and limits where the model may change pixels. The output is a latent, so pass it to [Decode Media](VaeDecodeNode.md) to get an image or video.
+This is the node that makes the image or the video. It starts from a [latent](../guides/what-is-a-latent.md), the compressed form of an image or video that the model works on, and cleans noise out of it over many steps until an image or video emerges. Connect a pipeline (the loaded model) and a starting latent, write your prompt, and run. Masked denoising repaints only part of an image. A mask works like a matte and limits where the model may change pixels. The output is a latent, so pass it to [Decode Media](VaeDecodeNode.md) to get an image or video.
 
 The settings below the inputs depend on the connected pipeline. They appear when you connect it and change if you swap it for another one. If you swap the pipeline, wires to settings that still exist on the new pipeline stay connected.
 
@@ -40,7 +40,7 @@ The starting latent. What you connect sets the mode:
 - An empty latent from [Create Empty Latent](EmptyLatentNode.md): the same, with `add_noise` on.
 - An encoded image or a previous Generate Latent output: image-to-image or refinement. Turn `add_noise` on to blend noise into it.
 - The output of [Encode Masked Media](VaeMaskEncodeNode.md): inpainting. The node switches to the inpaint pipeline, uses the strength from that node and hides `add_noise`. Pipelines without an inpaint variant, such as the video pipelines, `Flux2Pipeline` and Flux3, stop the run with a message.
-- The output of [Set Latent Mask](SetLatentMaskNode.md): masked denoising. See [Masked denoising](../guides/generate-latent-by-model.md#masked-denoising).
+- The output of [Set Latent Mask](SetLatentMaskNode.md): masked denoising. See [Masked denoising](../guides/rework-an-existing-image-or-video.md#masked-denoising).
 
 ### controlnet_parameters
 
@@ -94,7 +94,7 @@ Off by default. When on, the last step aims at a fully clean latent, so stopping
 
 ### preview_image
 
-Live pictures of the intermediate steps. It fills only when **Enable Image Preview Intermediates** is on in Settings, in the Modular Diffusion Library section. That setting is off by default and slows each run.
+Live images of the intermediate steps. It fills only when **Enable Image Preview Intermediates** is on in Settings, in the Modular Diffusion Library section. That setting is off by default and slows each run.
 
 ### output_latent
 

@@ -19,12 +19,12 @@ The template uses the FLUX.2 Klein family. It replaces all five parts. The promp
 ## Steps
 
 1. Open the **CustomPipelineText2Image** template from the workflow templates. If Build Pipeline shows an **Open Model Manager to Download** button, click it and wait for the download to finish. The workflow does not run until the base model is downloaded.
-1. Set up each part. The template notes describe where they come from:
+1. Set up each part. Where the parts come from:
    - Transformer: download `flux-2-klein-4b-Q8_0.gguf`. The template also points at a `transformer_config.json`, which is a copy of the one in the `transformer` folder of `black-forest-labs/FLUX.2-klein-4B`. It tells the loader the shape of the model.
-   - Tokenizer: the whole `tokenizer` folder comes from `black-forest-labs/FLUX.2-klein-4B`. The template reads it from a local folder, `workflows/assets/models/flux2-klein/tokenizer`. The notes say it can also come from `Qwen/Qwen3-4B`.
+   - Tokenizer: the whole `tokenizer` folder comes from `black-forest-labs/FLUX.2-klein-4B`. The template reads it from a local folder, `workflows/assets/models/flux2-klein/tokenizer`. It can also come from `Qwen/Qwen3-4B`.
    - The library does not ship these files. Create the folder `workflows/assets/models/flux2-klein/` in the library and put the gguf, `transformer_config.json` and the `tokenizer` folder in it, or repoint the nodes.
-   - Text Encoder: `Qwen/Qwen3-4B`, read from a Hugging Face repo that must already be in your cache. The notes say `Qwen/Qwen3-4B-FP8` is a smaller version with some loss in quality.
-   - VAE: `Felldude/FLUX.2-HDR-VAE`, read from a Hugging Face repo that must already be in your cache. The notes say it gives better range and colour.
+   - Text Encoder: `Qwen/Qwen3-4B`, read from a Hugging Face repo that must already be in your cache. `Qwen/Qwen3-4B-FP8` is a smaller version with some loss in quality.
+   - VAE: `Felldude/FLUX.2-HDR-VAE`, read from a Hugging Face repo that must already be in your cache. It gives better range and colour.
    - Scheduler: `FlowMatchEulerDiscreteScheduler`, set from the text configuration on the node. You can edit that text to change the schedule.
 1. Type your prompt in the Text Input node.
 1. Run the workflow.
@@ -42,7 +42,7 @@ Download repos in Model Manager so they are in the cache. See [Hugging Face and 
 ## Tips
 
 - To override only some parts, delete the Load Component nodes you do not want. Parts without an override come from the base model.
-- Build Pipeline is set to the 9B model, while the part files in the template notes come from the 4B model. Parts you override replace the ones from the base repo.
+- Build Pipeline is set to the 9B model, while the part files in the template come from the 4B model. Parts you override replace the ones from the base repo.
 - To use a different VAE, change `repo_id` on that Load Component, or change `source_type` to load from a local folder. If the repo holds a full pipeline, set `subfolder` to the part's folder.
 - A VAE with the wrong channel count, or a text encoder with the wrong output size, stops the run with a message. See [Component overrides](../guides/how-pipelines-work.md#component-overrides).
 - Add Noise is off on Generate Latent, so the seed that matters is the one on Create Noise Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).

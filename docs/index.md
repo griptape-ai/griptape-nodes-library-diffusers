@@ -2,7 +2,7 @@
 title: Diffusion Library
 ---
 
-The Diffusion Library makes images and video from a text description or from a picture you supply. It uses diffusion models, which start from random noise and refine it step by step into a picture or clip. Instead of one "generate" node, each stage is its own node: load a model, create or encode a starting point, run the diffusion, adjust the result, and decode it into a picture or a clip. You can see, reuse and change every stage.
+The Diffusion Library makes images and video from a text description or from an image you supply. It uses diffusion models, which start from random noise and refine it step by step into an image or video. Instead of one "generate" node, each stage is its own node: load a model, create or encode a starting point, run the diffusion, adjust the result, and decode it into an image or a video. You can see, reuse and change every stage.
 
 The text description is called a prompt. A pipeline is a loaded model plus its settings. The model is loaded once and reused across runs, so changing only the prompt is fast.
 
@@ -18,7 +18,8 @@ Learn the ideas:
 
 - [How pipelines work](guides/how-pipelines-work.md) explains what a pipeline is, how Build Pipeline makes one, and the settings that control memory.
 - [What is a latent?](guides/what-is-a-latent.md) explains the start, clean-up and decode pattern behind every workflow, and the working format the model uses in between.
-- [What is a VAE?](guides/what-is-a-vae.md) explains the encoder and decoder that move pictures into latents and back.
+- [Rework an existing image or video](guides/rework-an-existing-image-or-video.md) explains how to start from your own image or video, and how to repaint only part of it.
+- [What is a VAE?](guides/what-is-a-vae.md) explains the encoder and decoder that move images into latents and back.
 - [What are a text encoder and a tokenizer?](guides/what-is-a-text-encoder.md), [What are a transformer and a UNet?](guides/what-is-a-transformer.md) and [What is a scheduler?](guides/what-is-a-scheduler.md) explain the separate parts inside a model. Each part can be replaced with your own using the Load Component and Load Scheduler nodes.
 
 Try a workflow:

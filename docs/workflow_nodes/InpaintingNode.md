@@ -1,6 +1,6 @@
 ---
 description: Repaints the masked area of an image to match a text prompt in a single node. It wraps the whole Inpainting workflow.
-when_to_use: Use it to replace or fix one area of an image without building the graph yourself. Use Image2ImageNode to rework the whole picture.
+when_to_use: Use it to replace or fix one area of an image without building the graph yourself. Use Image2ImageNode to rework the whole image.
 ---
 
 ## When to use it

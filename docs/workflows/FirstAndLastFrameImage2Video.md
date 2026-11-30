@@ -9,7 +9,7 @@ This workflow makes a video that starts on your first image and ends on your las
 
 1. Two Load Image nodes supply the first and last frames. Two Resize Image nodes fit them to the video size.
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model.
-1. [Reference Media](../nodes/MediaGenConditioningNode.md) holds the two frames, set to First + Last. This tells the model which image is the start of the clip and which is the end.
+1. [Reference Media](../nodes/MediaGenConditioningNode.md) holds the two frames, set to First + Last. This tells the model which image is the start of the video and which is the end.
 1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the video size and length. Set the length in its `num_frames` parameter. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in. The seed decides which noise you get. Two number nodes, Width and Height, feed it and the Resize Image nodes, so the frames always match the video.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt from a Text Input node and makes the video.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into a video. Set the playback speed in its `fps` parameter.

@@ -3,18 +3,18 @@ title: How pipelines work
 description: What a pipeline is, how Build Pipeline makes one, how it is reused, and the settings that decide how it uses memory and which parts it is made of.
 ---
 
-A pipeline is a model that has been loaded, together with its settings, so the other nodes can use it. It holds the parts the model is made of: the [transformer or UNet](what-is-a-transformer.md) that makes the picture, the [VAE](what-is-a-vae.md) that converts between pictures and latents, the [text encoder and tokenizer](what-is-a-text-encoder.md) that turn your prompt into numbers, and the [scheduler](what-is-a-scheduler.md) that sets how the clean-up proceeds step by step. This differs from a studio's production pipeline, which moves work between departments. A pipeline here is one loaded model.
+A pipeline is a model that has been loaded, together with its settings, so the other nodes can use it. It holds the parts the model is made of: the [transformer or UNet](what-is-a-transformer.md) that makes the image, the [VAE](what-is-a-vae.md) that converts between images and latents, the [text encoder and tokenizer](what-is-a-text-encoder.md) that turn your prompt into numbers, and the [scheduler](what-is-a-scheduler.md) that sets how the clean-up proceeds step by step. This differs from a studio's production pipeline, which moves work between departments. A pipeline here is one loaded model.
 
 ## The journey through the nodes
 
 Every workflow follows the same path:
 
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model and outputs the pipeline.
-2. [Create Noise Latent](../nodes/NoiseLatentNode.md) makes a random starting point, or [Encode Media](../nodes/VaeEncodeNode.md) turns a picture or clip of yours into one.
+2. [Create Noise Latent](../nodes/NoiseLatentNode.md) makes a random starting point, or [Encode Media](../nodes/VaeEncodeNode.md) turns an image or video of yours into one.
 3. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) cleans the noise out of that starting point, step by step, to match your prompt.
-4. [Decode Media](../nodes/VaeDecodeNode.md) turns the result back into a picture or clip.
+4. [Decode Media](../nodes/VaeDecodeNode.md) turns the result back into an image or video.
 
-The starting point and the result are latents, the compressed form of a picture that the model works on. See [What is a latent?](what-is-a-latent.md).
+The starting point and the result are latents, the compressed form of an image that the model works on. See [What is a latent?](what-is-a-latent.md).
 
 ## What Build Pipeline decides
 
@@ -42,7 +42,7 @@ Building reads the model files from your disk. It does not download anything. Do
 - [Load Scheduler](../nodes/LoadSchedulerComponent.md) supplies a different scheduler through a component override.
 - [Estimate Pipeline Memory](../nodes/PipelineMemoryEstimateNode.md) shows how much graphics card memory a run needs.
 - [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) runs the model.
-- [Decode Media](../nodes/VaeDecodeNode.md) uses the pipeline's VAE to produce the picture or clip.
+- [Decode Media](../nodes/VaeDecodeNode.md) uses the pipeline's VAE to produce the image or video.
 
 ## Memory settings
 
@@ -62,11 +62,11 @@ Off by default in `Manual`. The decoder is the part of the [VAE](what-is-a-vae.m
 
 ### vae_tiling
 
-Off by default. This setting makes the decoder work on one tile of the picture at a time, which lowers memory for large images and long videos.
+Off by default. This setting makes the decoder work on one tile of the image at a time, which lowers memory for large images and long videos.
 
 ### transformer_layerwise_casting
 
-Off by default. This setting stores the transformer, the part that makes the picture, in fp8, a compact number format, and converts each layer as it runs. It saves memory and can slow runs slightly. It has no effect on models that already ship in a compact format. It is also ignored for Z-Image and whenever a quantized component override is connected. It is also ignored for Stable Diffusion XL, which has a UNet and no transformer.
+Off by default. This setting stores the transformer, the part that makes the image, in fp8, a compact number format, and converts each layer as it runs. It saves memory and can slow runs slightly. It has no effect on models that already ship in a compact format. It is also ignored for Z-Image and whenever a quantized component override is connected. It is also ignored for Stable Diffusion XL, which has a UNet and no transformer.
 
 ### cpu_offload_strategy
 

@@ -8,7 +8,7 @@ description: How the Diffusion Library gets its models from Hugging Face, and ho
 ## How the two fit together
 
 - Each model is a folder, with one subfolder per part. This layout is called the Diffusers format. The parts are:
-  - the transformer, which makes the picture: [What is a transformer?](what-is-a-transformer.md)
+  - the transformer, which makes the image: [What is a transformer?](what-is-a-transformer.md)
   - the VAE, which translates between pixels and the model's working format, the latent: [What is a VAE?](what-is-a-vae.md)
   - the text encoder and tokenizer, which read your prompt: [What are a text encoder and a tokenizer?](what-is-a-text-encoder.md)
   - the scheduler settings, which set the pace of the steps: [What is a scheduler?](what-is-a-scheduler.md)

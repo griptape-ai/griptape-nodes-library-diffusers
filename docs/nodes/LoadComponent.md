@@ -40,11 +40,11 @@ Single File only. The full path to one weight file. The file picker offers `.ggu
 
 ### config_source
 
-Single File only, optional. A `config.json` file, a folder that contains one, or a Hugging Face repo ID that is already downloaded. Leave it empty to find a config automatically from the downloaded models. The automatic search can fail, so set this when it does. For GGUF weights, point it at the component's folder or its `config.json`.
+Shown as **Config (Optional)**. Single File only, optional. A `config.json` file, a folder that contains one, or a Hugging Face repo ID that is already downloaded. Leave it empty to find a config automatically from the downloaded models. The automatic search can fail, so set this when it does. For GGUF weights, point it at the component's folder or its `config.json`.
 
 ### folder_path
 
-Local Folder only. The component's own folder in diffusers format, such as `.../FLUX.1-dev/transformer/`, not the model's top folder. The folder must contain `config.json` plus weights. For `Tokenizer` it must contain `tokenizer_config.json`. A folder with a `.gguf` file does not work here. Use `Single File` for GGUF.
+Shown as **Component Folder**. Local Folder only. The component's own folder in diffusers format, such as `.../FLUX.1-dev/transformer/`, not the model's top folder. The folder must contain `config.json` plus weights. For `Tokenizer` it must contain `tokenizer_config.json`. A folder with a `.gguf` file does not work here. Use `Single File` for GGUF.
 
 Supported weight files are `diffusion_pytorch_model.safetensors`, `diffusion_pytorch_model.bin`, and a sharded set with its `.index.json`.
 
@@ -58,7 +58,7 @@ HuggingFace Repo only. A branch, tag or commit. The default is `main`.
 
 ### subfolder
 
-HuggingFace Repo only, optional. The folder inside the repo that holds the component. Leave it empty and the node looks for a folder named after the Build Pipeline port it feeds, such as `transformer_2` or `text_encoder_2`. If there is none, it tries the component's own name (`transformer`, `unet`, `vae`, `tokenizer` or `text_encoder`), then the top of the repo. It uses the first one that has a config file. Type the folder name to choose it yourself.
+Shown as **Subfolder (Optional)**. HuggingFace Repo only, optional. The folder inside the repo that holds the component. Leave it empty and the node looks for a folder named after the Build Pipeline port it feeds, such as `transformer_2` or `text_encoder_2`. If there is none, it tries the component's own name (`transformer`, `unet`, `vae`, `tokenizer` or `text_encoder`), then the top of the repo. It uses the first one that has a config file. Type the folder name to choose it yourself.
 
 ### component_output
 

@@ -1,13 +1,13 @@
 ---
 description: Turns a latent back into an image or video you can view, using the pipeline's VAE. Usually the last step before saving.
-when_to_use: Use it when a generation is finished and you want a viewable image or clip, such as a plate, a render or a pass.
+when_to_use: Use it when a generation is finished and you want a viewable image or video, such as a plate, a render or a pass.
 ---
 
 ## When to use it
 
-This node turns the model's result back into something you can look at. The model works on a [latent](../guides/what-is-a-latent.md), the compressed form of a picture or clip. The [VAE](../guides/what-is-a-vae.md) is the part of the model that converts between pictures and latents, and here it decodes the latent into a picture or clip.
+This node turns the model's result back into something you can look at. The model works on a [latent](../guides/what-is-a-latent.md), the compressed form of an image or video. The [VAE](../guides/what-is-a-vae.md) is the part of the model that converts between images and latents, and here it decodes the latent into an image or video.
 
-You have a latent from [Generate Latent](DiffusionPipelineGenerateLatentNode.md) and want the picture or the clip. Connect the result to a Save Image or Save Video node. The output changes with the pipeline. Image models give an image, video models give a video.
+You have a latent from [Generate Latent](DiffusionPipelineGenerateLatentNode.md) and want the image or the video. Connect the result to a Save Image or Save Video node. The output changes with the pipeline. Image models give an image, video models give a video.
 
 For a standalone decode that needs no pipeline, see [Convert Latent to Media](LatentToMediaNode.md). For float HDR frames, see [Decode HDR Media](DecodeHdrNode.md).
 
@@ -20,8 +20,8 @@ Generate Latent → [Decode Media] → Save Image / Save Video
 ## What it needs
 
 - The pipeline that made the latent. Each pipeline decodes with its own [VAE](../guides/what-is-a-vae.md).
-- A latent that carries its picture size, which every latent made by the nodes in this library does. A missing latent, or one without a size, stops the run with a message.
-- Enough memory for large latents. High resolutions and long clips need more. Turn on `vae_tiling` on Build Pipeline to lower the peak.
+- A latent that carries its image size, which every latent made by the nodes in this library does. A missing latent, or one without a size, stops the run with a message.
+- Enough memory for large latents. High resolutions and long videos need more. Turn on `vae_tiling` on Build Pipeline to lower the peak.
 
 ![Decode Media](../assets/nodes/decode-media-latent.png)
 
@@ -33,7 +33,7 @@ The pipeline that produced the latent. Required. Connecting it swaps the output 
 
 ### latent_tensor
 
-Shown as `input_latent`. The latent to decode.
+Shown as **input_latent**. The latent to decode.
 
 ### fps
 
@@ -59,16 +59,16 @@ The decoded video as an MP4, for video pipelines.
 
 ## What changes by model
 
-- **LTX2 and MiniMax-H3** give an MP4 with a sound track when the latent carries the generated sound. The sound is generated together with the picture and joined here. When there is a sound track, the node always encodes at the model's own frame rate, even if you set `fps` to something else, because another rate would put sound and picture out of step. A latent without the sound gives a silent video at `fps`. LTX2's HDR path does not make audio.
+- **LTX2 and MiniMax-H3** give an MP4 with a sound track when the latent carries the generated sound. The sound is generated together with the video and joined here. When there is a sound track, the node always encodes at the model's own frame rate, even if you set `fps` to something else, because another rate would put sound and video out of step. A latent without the sound gives a silent video at `fps`. LTX2's HDR path does not make audio.
 - **LTX, WAN and HunyuanVideo 1.5** give a silent MP4 at `fps`.
-- **WAN Animate 2.** Long clips are generated in segments, and the node uses the stored segment information to rebuild the clip with its original overlaps. If that information is missing, it decodes in a single pass. This happens with a fresh Create Empty Latent output or a cancelled run. The frame count stays the same, but frames near the segment joins can differ. Live previews during generation also have no segment information and can differ from the final result.
+- **WAN Animate 2.** Long videos are generated in segments, and the node uses the stored segment information to rebuild the video with its original overlaps. If that information is missing, it decodes in a single pass. This happens with a fresh Create Empty Latent output or a cancelled run. The frame count stays the same, but frames near the segment joins can differ. Live previews during generation also have no segment information and can differ from the final result.
 - **Qwen Image 2.1 and Qwen Image 2.1 Turbo** give an RGBA image. The alpha channel, which holds transparency, is kept through decoding and in the saved image.
 - **Flux3** gives an image. The node unpacks the model's VAE patches, and applies the crop recorded when the latent was encoded from a reference image.
 
 ## Tips
 
 - The sound track travels with the latent as extra information. Create Empty Latent and Save Latent do not keep it, so a latent made that way decodes to a silent video.
-- Add, Subtract and Multiply Latents change the picture but keep the old sound track. The decoded video then plays the original sound with the edited picture.
+- Add, Subtract and Multiply Latents change the video but keep the old sound track. The decoded video then plays the original sound with the edited video.
 
 ## See also
 

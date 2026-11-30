@@ -3,7 +3,7 @@ title: What are a transformer and a UNet?
 description: The network that does the actual image and video making, and when to swap it in the nodes.
 ---
 
-The transformer is the part of a diffusion model that actually makes the picture or clip. It is the engine, and the other parts feed it or translate its output. It works on a [latent](what-is-a-latent.md), the compressed block of numbers that stands for an image or video. Starting from noise, it cleans the latent up a little at a time (denoising), guided by your prompt.
+The transformer is the part of a diffusion model that actually makes the image or video. It is the engine, and the other parts feed it or translate its output. It works on a [latent](what-is-a-latent.md), the compressed block of numbers that stands for an image or video. Starting from noise, it cleans the latent up a little at a time (denoising), guided by your prompt.
 
 ## The idea
 

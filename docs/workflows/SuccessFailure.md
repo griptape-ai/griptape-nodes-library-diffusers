@@ -3,9 +3,9 @@ description: A demo of success and failure paths. If the first model fails to lo
 when_to_use: Copy the pattern when you want a workflow to recover from an error, such as running out of memory, instead of stopping. This template makes images from short text prompts.
 ---
 
-This workflow shows how to make a workflow handle errors. The nodes here have an `exec_out` output that runs the next step when the node succeeds. They also have a `failure` output that runs a different step when the node fails. The template uses it to build a fallback. The template note says it is meant to show how this makes workflows stronger against problems like memory errors, mismatched tensors and empty inputs.
+This workflow shows how to make a workflow handle errors. The nodes here have an `exec_out` output that runs the next step when the node succeeds. They also have a `failure` output that runs a different step when the node fails. The template uses it to build a fallback. It shows how this makes workflows stronger against problems like memory errors, mismatched tensors and empty inputs.
 
-The template builds the same model twice. The first copy is in a group named Pipe A. The second is in a group named Pipe B. The template notes say Pipe A is expected to fail and Pipe B is expected to work. One note reads "Here z image in this exact configuration is expected to fail." Another reads "Here Select a model that is expected to work". When Pipe A fails, the flow falls back to Pipe B and carries on.
+The template builds the same model twice. The first copy is in a group named Pipe A. The second is in a group named Pipe B. Pipe A is set up so that it is expected to fail. Pipe B is expected to work. When Pipe A fails, the flow falls back to Pipe B and carries on.
 
 Both copies load Z-Image Turbo. They differ in their memory settings. Pipe A uses the Manual memory strategy with a Sequential CPU offload. Pipe B uses the Automatic strategy with no CPU offload.
 
@@ -39,5 +39,5 @@ The two prompts are "A red biplane on a run way in the middle of a desert road" 
 
 - To copy the pattern, wire the `failure` output of a node that might fail to the `exec_in` of a backup path. Use `was_successful` with an IfElse node when the later steps depend on which path ran.
 - Use Cancel Workflow on the final failure so the run stops with a clear message.
-- The template note says only that the Pipe A configuration is expected to fail. It does not say why.
+- Pipe A is set up so that it is expected to fail, and the template does not say why.
 - For how Build Pipeline memory settings work, see [How pipelines work](../guides/how-pipelines-work.md#memory-settings).

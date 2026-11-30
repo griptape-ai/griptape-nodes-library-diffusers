@@ -5,7 +5,7 @@ when_to_use: Use it when you want a different sampler or noise schedule than the
 
 ## When to use it
 
-This node picks a different scheduler for a model. The scheduler controls how the model cleans noise out of the picture, step by step.
+This node picks a different scheduler for a model. The scheduler controls how the model cleans noise out of the image, step by step.
 
 Use it when you want to change how a model steps through that clean-up without touching its weights. [What is a scheduler?](../guides/what-is-a-scheduler.md) explains what it controls. A scheduler is only a set of settings, so there is nothing large to load. Connect the result to the `scheduler` input of [Build Pipeline](LatentDiffusionPipelineBuilderNode.md).
 
@@ -52,11 +52,11 @@ Branch, tag or commit of the repo. The default is `main`.
 
 ### subfolder
 
-The folder in the repo that holds `scheduler_config.json`. Leave it empty to use `scheduler`.
+Shown as **Subfolder (Optional)**. The folder in the repo that holds `scheduler_config.json`. Leave it empty to use `scheduler`.
 
 ### text_config
 
-The contents of a `scheduler_config.json`. Paste it, or connect a **JSON Input**, **Create Dictionary** or **Merge Key Value Pairs** node. Dictionaries and JSON text are both accepted, and the text is reformatted after each edit.
+Shown as **Scheduler Config**. The contents of a `scheduler_config.json`. Paste it, or connect a **JSON Input**, **Create Dictionary** or **Merge Key Value Pairs** node. Dictionaries and JSON text are both accepted, and the text is reformatted after each edit.
 
 Leave it empty to use the scheduler class's built-in defaults. If the JSON has keys the chosen class does not use, a warning lists them. The scheduler still loads and those keys are ignored.
 

@@ -5,7 +5,7 @@ when_to_use: Use it when you want to repaint part of an image, such as a clean-u
 
 ## When to use it
 
-This node tells the model which parts of an image to redo and which to keep. It bundles an encoded image, which is a [latent](../guides/what-is-a-latent.md), with a mask. A latent is the compressed form of a picture or clip that the model works on.
+This node tells the model which parts of an image to redo and which to keep. It bundles an encoded image, which is a [latent](../guides/what-is-a-latent.md), with a mask. A latent is the compressed form of an image or video that the model works on.
 
 You have an encoded image and a mask that marks what to change. White is redone, black is kept, and gray is redone partially. Connect `output_latent` to [Generate Latent](DiffusionPipelineGenerateLatentNode.md) with `add_noise` on. Only the masked areas are regenerated. This is differential diffusion. It does not switch the model to a separate inpainting (redrawing part of an image) pipeline.
 
@@ -65,5 +65,6 @@ The input latent together with the processed mask. It is kept in the running ses
 
 ## Tips
 
+- For the whole process, including which models support it, see [Rework an existing image or video](../guides/rework-an-existing-image-or-video.md#masked-denoising).
 - On Generate Latent, turn `add_noise` on. Without it, denoising starts from the clean source image instead of from noise.
 - Paint white where you want a change. Gray gives a partial change.

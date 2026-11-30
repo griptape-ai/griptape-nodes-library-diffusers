@@ -3,7 +3,7 @@ title: What is a latent?
 description: The pattern behind every Diffusion Library workflow, and what a latent is.
 ---
 
-A latent is the compressed form of a picture or clip that a diffusion model works on. It is a block of numbers that stands for the image. It is not a picture, so it has to be turned back into pixels before you can view it.
+A latent is the compressed form of an image or video that a diffusion model works on. It is a block of numbers that stands for the image. It is not an image, so it has to be turned back into pixels before you can view it.
 
 ## The idea
 
@@ -13,7 +13,7 @@ The library also gives each stage its own node: make the starting latent, denois
 
 Making an image takes three moves:
 
-1. **Start with a latent.** For a new image this is random noise, like static on a screen. The noise is random numbers, and a number called the seed fixes which ones you get. The same seed gives the same noise. For an existing picture or clip, the picture is encoded into a latent first. The model can only start from noise, so a controlled amount of noise is mixed into your picture. The more noise, the more the model is free to change. See [When noise is added](#when-noise-is-added).
+1. **Start with a latent.** For a new image this is random noise, like static on a screen. The noise is random numbers, and a number called the seed fixes which ones you get. The same seed gives the same noise. For an existing image or video, the image is encoded into a latent first. The model can only start from noise, so a controlled amount of noise is mixed into your image. The more noise, the more the model is free to change. See [When noise is added](#when-noise-is-added).
 1. **Clean it up step by step.** The model changes the latent in a series of steps, each one a round of clean-up. It is guided by your text description (the prompt) and removes noise a little at a time until what is left matches it. This is called denoising.
 1. **Decode it.** The result is still a latent. Decoding turns it back into pixels you can view and save.
 
@@ -21,13 +21,13 @@ Making an image takes three moves:
 
 This run used Z-Image Turbo at 768 x 768 with 8 steps and seed 42. The demo used 8 steps to keep the animation short. The Text2Image workflow uses 20 steps on the same model. The prompt was "a lighthouse on a rocky coast at sunset, cinematic, detailed". The animation shows the decoded latent after each step, so you can see what the model has so far.
 
-![The noise latent turns into a lighthouse over eight denoising steps](../assets/latent-denoising.webp)
+![The noise latent turns into a lighthouse over eight denoising steps](../assets/latent-denoising.avif)
 
 A latent has many layers, called channels, and they are unrelated to the red, green, blue and alpha channels of an image. The filmstrip shows steps 0, 2, 4, 6 and 8. The top row is the latent drawn as colour, using 3 of its many channels as red, green and blue. That gives a rough view. The bottom row is the same latent decoded to pixels.
 
 ![Latent and decoded image at steps 0, 2, 4, 6 and 8](../assets/latent-filmstrip.webp)
 
-Step 0 is pure noise. The large shapes appear first. By step 4 the lighthouse and the horizon are visible. Fine detail and clean colour arrive in the last steps. In a workflow, Decode Media decodes only the final latent. The in-between pictures here are for illustration.
+Step 0 is pure noise. The large shapes appear first. By step 4 the lighthouse and the horizon are visible. Fine detail and clean colour arrive in the last steps. In a workflow, Decode Media decodes only the final latent. The in-between images here are for illustration.
 
 ## The pattern in nodes
 
@@ -41,7 +41,7 @@ Build Pipeline → Create Noise Latent → Generate Latent → Decode Media
 - [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) runs the denoising steps with your prompt.
 - [Decode Media](../nodes/VaeDecodeNode.md) turns the final latent into an image or video.
 
-To start from your own picture or clip instead of noise, put [Encode Media](../nodes/VaeEncodeNode.md) in place of Create Noise Latent. Turn `add_noise` on in Generate Latent. `add_noise` mixes noise into your picture, and how much depends on `start_step`. See [When noise is added](#when-noise-is-added).
+To start from your own image or video instead of noise, put [Encode Media](../nodes/VaeEncodeNode.md) in place of Create Noise Latent. Turn `add_noise` on in Generate Latent. `add_noise` mixes noise into your image, and how much depends on `start_step`. See [When noise is added](#when-noise-is-added).
 
 ## When noise is added
 

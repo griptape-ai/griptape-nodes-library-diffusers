@@ -1,11 +1,11 @@
 ---
-description: Give it the first and last frames of a clip, plus masks, and it fills in the video. It replaces a masked object, or it extends the picture past its edges.
+description: Give it the first and last frames of a video, plus masks, and it fills in the video. It replaces a masked object, or it extends the image past its edges.
 when_to_use: Use it when you want to change one part of a video, or turn a wide shot into a square one, while the rest stays as it is. Use FirstAndLastFrameImage2Video when you only need motion between two frames.
 ---
 
-This workflow edits a video with Wan 2.1 VACE. VACE takes text, images and masks together. The masks tell it which parts to keep and which parts to make new from the prompt. A mask is a black and white picture, and it works like a matte.
+This workflow edits a video with Wan 2.1 VACE. VACE takes text, images and masks together. The masks tell it which parts to keep and which parts to make new from the prompt. A mask is a black and white image, and it works like a matte.
 
-The template shows two examples at once. Inpainting replaces a masked area, here a cup. Outpainting extends a 16:9 picture to a 1:1 square by adding new content above and below. The sample files are the first and last frames of a green tea shot, with a mask for each.
+The template shows two examples at once. Inpainting replaces a masked area, here a cup. Outpainting extends a 16:9 image to a 1:1 square by adding new content above and below. The sample files are the first and last frames of a green tea shot, with a mask for each.
 
 ## What it connects
 
@@ -21,7 +21,7 @@ The template shows two examples at once. Inpainting replaces a masked area, here
 
 1. Open the **VideoInpaintingAndOutpaintingWANVace** template from the workflow templates. If Build Pipeline shows an **Open Model Manager to Download** button, click it and wait for the download to finish. The workflow does not run until the model is downloaded.
 1. Load your first frame and your last frame in the first two Load Image nodes.
-1. Load a mask for each frame in the other two Load Image nodes. In a mask, black is kept from the source and white is generated from the prompt. The template note says that if no mask is connected, VACE makes one from the source: covered positions are kept and uncovered positions are generated.
+1. Load a mask for each frame in the other two Load Image nodes. In a mask, black is kept from the source and white is generated from the prompt. If no mask is connected, VACE makes one from the source: covered positions are kept and uncovered positions are generated.
 1. Describe the full result in the Text Input node.
 1. Run the workflow.
 
@@ -40,7 +40,8 @@ The template shows two examples at once. Inpainting replaces a masked area, here
 
 - To change the video size, change the Width node. It drives both the width and the height of Create Noise Latent.
 - For outpainting, extend the source frames and set the mask padding to white. The template does this with the 1:1 square setting.
-- For inpainting, paint the mask over the object to replace. The template note says you can paint it in the workflow with a Paint Mask node or make it with an Image Segmentation node.
-- `reference_images` on Generate Latent is empty in this template.
+- For inpainting, paint the mask over the object to replace. You can paint it in the workflow with a Paint Mask node, or make it with an Image Segmentation node.
+- `reference_images` on Generate Latent takes extra images that guide the look or content of what the model makes, such as a photo of a character to place in the masked area. This template leaves it empty.
+- The Reference Media nodes in this template use First + Last with two images. For WAN VACE they also accept a video, or up to 8 images in Custom mode.
 - Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

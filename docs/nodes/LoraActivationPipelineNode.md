@@ -36,7 +36,7 @@ Connect one or more Load LoRA nodes to stack them. The adapters are switched on 
 
 ### lora_pipeline
 
-The pipeline with the LoRAs attached. It shares the cached model of the input pipeline, so connecting it to Generate Latent does not load the model again. Connect the original pipeline to a second Generate Latent to compare with and without LoRAs.
+Shown as **LoRA Pipeline**. The pipeline with the LoRAs attached. It shares the cached model of the input pipeline, so connecting it to Generate Latent does not load the model again. Connect the original pipeline to a second Generate Latent to compare with and without LoRAs.
 
 ### logs
 

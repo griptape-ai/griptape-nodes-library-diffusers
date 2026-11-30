@@ -22,7 +22,7 @@ The prompt describes a translucent jellyfish drifting through a blue ocean.
 ## Steps
 
 1. Open the **LTX23-IC-LoRA** template from the workflow templates. If Build Pipeline shows an **Open Model Manager to Download** button, click it and wait for the download to finish. The workflow does not run until the model is downloaded. If the download asks for access on Hugging Face, see [Gated models](../guides/hugging-face-and-diffusers.md#gated-models).
-1. Get an IC-LoRA file. The library does not ship one. The template notes suggest two repos: `Lightricks/LTX-2.3-22b-IC-LoRA-Union-Control` and `Lightricks/LTX-2.3-22b-IC-LoRA-Motion-Track-Control`. Set the file path on Load LoRA to your file.
+1. Get an IC-LoRA file. The library does not ship one. Two repos to try are `Lightricks/LTX-2.3-22b-IC-LoRA-Union-Control` and `Lightricks/LTX-2.3-22b-IC-LoRA-Motion-Track-Control`. Set the file path on Load LoRA to your file.
 1. Load your reference video in the Load Video node.
 1. Describe the new video in the prompt Text Input node.
 1. Run the workflow.
@@ -33,14 +33,14 @@ The prompt describes a translucent jellyfish drifting through a blue ocean.
 - LoRA: `ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors`, weight 1.0.
 - Size: 1536 x 1024, set on Create Empty Latent.
 - Length: 121 frames, set as `num_frames` on Create Empty Latent. About 5.0 seconds at 24 frames per second.
-- Frame rate: the template saves `fps` as 25 on Decode Media, but the video plays at 24 frames per second. LTX2 makes a soundtrack with the video, and Decode Media then uses the model's own rate so sound and picture stay together.
+- Frame rate: the template saves `fps` as 25 on Decode Media, but the video plays at 24 frames per second. LTX2 makes a soundtrack with the video, and Decode Media then uses the model's own rate so sound and video stay together.
 - Steps: 8.
 - Guidance: 1.0.
 - Seed: 42.
 
 ## Tips
 
-- Read the LoRA's model card before you pick a reference. The template notes say the reference must line up with the output and must have the right resolution for the LoRA. The Union Control LoRA was trained with references at half the size, so the reference video should be half the width and height of the generated video.
-- The distilled model follows a fixed schedule. The template note lists 8 steps for the first pass and 4 steps when `use_stage_2` is on. `use_stage_2` is off in this template.
+- Read the LoRA's model card before you pick a reference. The reference must line up with the output and must have the right resolution for the LoRA. The Union Control LoRA was trained with references at half the size, so the reference video should be half the width and height of the generated video.
+- The distilled model follows a fixed schedule. Use 8 steps for the first pass and 4 steps when `use_stage_2` is on. `use_stage_2` is off in this template.
 - Add Noise is off on Generate Latent in this template. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added) for how the setting works with other inputs.
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md). For LTX2 pipeline types, see [Build Pipeline by model](../guides/build-pipeline-by-model.md#ltx2).

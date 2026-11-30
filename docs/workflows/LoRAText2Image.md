@@ -18,7 +18,7 @@ The LoRA files are not included with the library. You download them first.
 ## Steps
 
 1. Open the **LoRAText2Image** template from the workflow templates. If Build Pipeline shows an **Open Model Manager to Download** button, click it and wait for the download to finish. The workflow does not run until the model is downloaded.
-1. Download the two LoRA files named in the template notes: `z_image_arcane_v1.safetensors` from the Hugging Face repo `DeverStyle/Z-Image-loras` and `zimage_adamdriver_v2_onetrainer.safetensors` from `malcolmrey/zimage`.
+1. Download the two LoRA files used by the template: `z_image_arcane_v1.safetensors` from the Hugging Face repo `DeverStyle/Z-Image-loras` and `zimage_adamdriver_v2_onetrainer.safetensors` from `malcolmrey/zimage`.
 1. On each Load LoRA node, set `file_path` to the file on your disk. The template looks for them in the `workflows/assets/lora` folder of the library. A Hugging Face repo name does not work in this field.
 1. Type your prompt in the Text Input node.
 1. Run the workflow.

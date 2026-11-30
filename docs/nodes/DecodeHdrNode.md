@@ -5,7 +5,7 @@ when_to_use: Use it when the model produces HDR frames and you want the raw floa
 
 ## When to use it
 
-This node turns a [latent](../guides/what-is-a-latent.md) back into frames you can look at. A latent is the compressed form of a picture or clip that the model works on. This node is for pipelines that can produce HDR. It gives you two things from the latent. One is the unclipped float frames, for [Save EXR Sequence](SaveExrNode.md). The other is a tone-mapped preview image or video you can check right away.
+This node turns a [latent](../guides/what-is-a-latent.md) back into frames you can look at. A latent is the compressed form of an image or video that the model works on. This node is for pipelines that can produce HDR. It gives you two things from the latent. One is the unclipped float frames, for [Save EXR Sequence](SaveExrNode.md). The other is a tone-mapped preview image or video you can check right away.
 
 Use it when you have a latent from an HDR-capable pipeline. For ordinary pipelines, use [Decode Media](VaeDecodeNode.md).
 
@@ -53,7 +53,7 @@ Every option except `None` assumes the decoded values are linear and converts th
 
 ### fps
 
-Video pipelines only. The frame rate of the preview video, a whole number of 1 or more (the field offers 1 to 120). It starts at the model's own rate. If the model also generates audio, the preview is encoded at the model's rate whatever you set, so sound and picture stay in sync.
+Video pipelines only. The frame rate of the preview video, a whole number of 1 or more (the field offers 1 to 120). It starts at the model's own rate. If the model also generates audio, the preview is encoded at the model's rate whatever you set, so sound and video stay in sync.
 
 ### raw_media
 

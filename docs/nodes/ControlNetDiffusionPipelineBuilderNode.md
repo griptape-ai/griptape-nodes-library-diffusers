@@ -42,7 +42,7 @@ One entry for each [Load ControlNet](ControlNetNode.md) node. To stack several C
 
 ### controlnet_pipeline
 
-The pipeline with ControlNet support. Connect it to the `pipeline` input of Generate Latent.
+Shown as **ControlNet Pipeline**. The pipeline with ControlNet support. Connect it to the `pipeline` input of Generate Latent.
 
 ### control_parameters
 

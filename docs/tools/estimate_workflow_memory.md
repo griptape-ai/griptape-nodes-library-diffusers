@@ -11,7 +11,7 @@ It only reads the workflow file. It does not run the workflow, load the model or
 
 Workflows that use [Encode Media](../nodes/VaeEncodeNode.md) or [Encode Masked Media](../nodes/VaeMaskEncodeNode.md) are not supported. That includes Image2Image and Inpainting. Their size comes from the image or video you load, and the command never opens those. `--width`, `--height` and `--num-frames` do not fix this. Use the [Estimate Pipeline Memory](../nodes/PipelineMemoryEstimateNode.md) node for those workflows. A workflow that has a supported Create Noise Latent or Create Empty Latent node next to its Build Pipeline node can still be estimated.
 
-The command needs only small files from the Hugging Face cache (each part's `config.json` and the model's `model_index.json`). It does not need the model weights and never downloads anything. LoRA files in the workflow must be on disk so their sizes can be read.
+The model must already be downloaded, in your local Hugging Face cache. Download it in Model Manager first, or the command cannot run. The command reads only the model's small settings files from the cache (each part's `config.json` and the model's `model_index.json`). It does not read the model weights and never downloads anything. LoRA files in the workflow must be on disk so their sizes can be read.
 
 ## Usage
 
@@ -59,7 +59,7 @@ If it cannot read the width and height from Create Noise Latent or Create Empty 
 
 ## Output
 
-The readable report starts with the workflow path and any warnings. Then, for each pipeline, it lists the pipeline name, the size, the estimated peak in GB, and one line per model part with its total, weights and working memory in GB. Weights are the model's stored numbers, which take the same space whatever the picture size. Working memory is the extra space needed while the model runs, which grows with picture size and video length. Any LoRAs are listed with their sizes. A LoRA is a small add-on file that changes a model's style or subject. Warnings for a pipeline follow it.
+The readable report starts with the workflow path and any warnings. Then, for each pipeline, it lists the pipeline name, the size, the estimated peak in GB, and one line per model part with its total, weights and working memory in GB. Weights are the model's stored numbers, which take the same space whatever the image size. Working memory is the extra space needed while the model runs, which grows with image size and video length. Any LoRAs are listed with their sizes. A LoRA is a small add-on file that changes a model's style or subject. Warnings for a pipeline follow it.
 
 The pipelines are named `Builder 1`, `Builder 2` and so on. These are the Build Pipeline nodes found in the workflow, in the order the command found them. That is not always the order the workflow runs them.
 

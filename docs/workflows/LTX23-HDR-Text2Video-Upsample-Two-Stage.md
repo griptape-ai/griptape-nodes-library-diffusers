@@ -5,7 +5,7 @@ when_to_use: Use it when you need high dynamic range footage for compositing. Th
 
 This workflow makes a video in two stages with LTX-2.3. The first stage turns a text description into an ordinary (SDR) video. The second stage uses the LTX-2.3 HDR IC-LoRA to turn that video into HDR frames, which keep much more detail in the brights and darks. An IC-LoRA is a small add-on file that uses a reference video to steer the new video. The result is saved as an OpenEXR sequence, one file per frame, ready for a compositing program.
 
-The template also has a third group that upsamples the first-stage latent and decodes it. That branch is only for comparison. The template note says its output is not fed into the HDR stage.
+The template also has a third group that upsamples the first-stage latent and decodes it. That branch is only for comparison. Its output is not fed into the HDR stage.
 
 The prompt describes a slow pan inside a Gothic cathedral at midnight.
 
@@ -40,7 +40,7 @@ SDR-to-HDR:
 
 1. Open the **LTX23-HDR-Text2Video-Upsample-Two-Stage** template from the workflow templates.
 1. In Model Manager, download the model that Build Pipeline shows, the upsampler `dg845/LTX-2.3-Spatial-Upsampler-Diffusers` for Upsample Latent, and `Lightricks/LTX-2.5-Diffusers` for Convert Latent to Media. If Build Pipeline shows an **Open Model Manager to Download** button, click it and wait for the download to finish. If a download asks for access on Hugging Face, see [Gated models](../guides/hugging-face-and-diffusers.md#gated-models).
-1. Get the HDR IC-LoRA files. The template notes name the Hugging Face repo `Lightricks/LTX-2.3-22b-IC-LoRA-HDR`. You need `ltx-2.3-22b-ic-lora-hdr-0.9.safetensors` and `ltx-2.3-22b-ic-lora-hdr-scene-emb.safetensors`. The library does not ship them. Set the file path on Load LoRA to the first file and `text_embeddings_path` on the second Generate Latent to the second file.
+1. Get the HDR IC-LoRA files. The Hugging Face repo is `Lightricks/LTX-2.3-22b-IC-LoRA-HDR`. You need `ltx-2.3-22b-ic-lora-hdr-0.9.safetensors` and `ltx-2.3-22b-ic-lora-hdr-scene-emb.safetensors`. The library does not ship them. Set the file path on Load LoRA to the first file and `text_embeddings_path` on the second Generate Latent to the second file.
 1. Describe your scene in the first Text Input node.
 1. Set the file name on Save EXR Sequence.
 1. Run the workflow. Save EXR Sequence and Decode HDR Media must run in the same run, because the float frames are not stored in a saved workflow.
@@ -63,7 +63,7 @@ SDR-to-HDR:
 
 ## Tips
 
-- The template notes say the HDR IC-LoRA needs an empty input latent and a video as conditioning. Both are set up here.
+- The HDR IC-LoRA needs an empty input latent and a video as conditioning. Both are set up here.
 - Add Noise is off on both Generate Latent nodes in this template. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added) for how the setting works with other inputs.
-- To use the upsampled video, the template note suggests a refinement pass without the LoRA. It says the LTX2 diffusion decoder can improve how steady the output is from frame to frame.
+- To use the upsampled video, you can add a refinement pass without the LoRA. The LTX2 diffusion decoder can improve how steady the output is from frame to frame.
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md). For LTX2 pipeline types, see [Build Pipeline by model](../guides/build-pipeline-by-model.md#ltx2).

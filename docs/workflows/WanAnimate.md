@@ -3,7 +3,7 @@ description: Give it a character image, a pose video and a face video, and it ma
 when_to_use: Use it when you have separate videos for the body movement and the face. WanAnimate2 needs only one driving video. WanReplace puts the character into an existing scene.
 ---
 
-This workflow animates the character in a picture. The pose video supplies the body movement. The face video supplies the facial expression. The model makes a new video of your character with that movement and expression. It uses Wan 2.2 Animate 14B in its `animate` mode.
+This workflow animates the character in an image. The pose video supplies the body movement. The face video supplies the facial expression. The model makes a new video of your character with that movement and expression. It uses Wan 2.2 Animate 14B in its `animate` mode.
 
 The template comes with a sample character image, a sample pose video and a sample face video. The prompt is "A dancing lady".
 
@@ -37,7 +37,7 @@ The template comes with a sample character image, a sample pose video and a samp
 
 ## Tips
 
-- The template has a note that says the character in the image is animated using the pose and face reference videos.
+- The character in the image is animated using the pose and face reference videos.
 - Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - To place the character into an existing video instead, use [WanReplace](WanReplace.md). To use one driving video instead of two, use [WanAnimate2](WanAnimate2.md).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

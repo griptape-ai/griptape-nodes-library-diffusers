@@ -3,9 +3,9 @@ description: Turn one photo into a 360 degree panorama with Qwen Image 2.1, then
 when_to_use: Use it when you need an equirectangular environment image for a skybox, a VR view or a lighting reference, built from a single reference photo and a prompt.
 ---
 
-This workflow makes a 2:1 panorama, the flat layout used for a full 360 by 180 degree view, from a reference photo and a text prompt. It uses Qwen Image 2.1, which can edit a picture from a prompt. The template ships with a photo of a person jumping on a cliff above an alpine lake, and a prompt that keeps the person in the centre while the mountains wrap around them.
+This workflow makes a 2:1 panorama, the flat layout used for a full 360 by 180 degree view, from a reference photo and a text prompt. It uses Qwen Image 2.1, which can edit an image from a prompt. The template ships with a photo of a person jumping on a cliff above an alpine lake, and a prompt that keeps the person in the centre while the mountains wrap around them.
 
-A panorama made this way has a visible line where the left and right edges meet, which shows as a seam when the image is wrapped around a sphere. The second half of the workflow moves that line to the middle of the picture and repaints a narrow strip over it.
+A panorama made this way has a visible line where the left and right edges meet, which shows as a seam when the image is wrapped around a sphere. The second half of the workflow moves that line to the middle of the image and repaints a narrow strip over it.
 
 ## What it connects
 
@@ -18,10 +18,10 @@ The graph has two groups, **360 Image Generation** and **360 Image Seam Fixing**
 
 The seam fix starts from that panorama.
 
-1. A group called **FlipTiles and Make Mask** cuts the panorama into a left half and a right half and joins them in swapped order, which puts the seam in the middle. The same group draws a black picture with a white vertical strip over the seam. The strip is as wide as the **Mask Width** node says.
+1. A group called **FlipTiles and Make Mask** cuts the panorama into a left half and a right half and joins them in swapped order, which puts the seam in the middle. The same group draws a black image with a white vertical strip over the seam. The strip is as wide as the **Mask Width** node says.
 1. [Encode Media](../nodes/VaeEncodeNode.md) turns the swapped panorama back into a latent.
 1. [Set Latent Mask](../nodes/SetLatentMaskNode.md) attaches the strip as a mask. White is repainted and black is kept.
-1. A second [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) repaints the masked strip. This is [masked denoising](../guides/generate-latent-by-model.md#masked-denoising).
+1. A second [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) repaints the masked strip. This is [masked denoising](../guides/rework-an-existing-image-or-video.md#masked-denoising).
 1. A second [Decode Media](../nodes/VaeDecodeNode.md) gives the final image. A Compare Images node shows the swapped panorama and the fixed one side by side.
 
 ## Steps

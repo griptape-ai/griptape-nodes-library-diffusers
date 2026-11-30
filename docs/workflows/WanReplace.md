@@ -3,7 +3,7 @@ description: Give it a character image, a background video, a mask video, a pose
 when_to_use: Use it when you want to swap a person in an existing shot for a different character. WanAnimate makes a new video from scratch with no background video.
 ---
 
-This workflow replaces a person in a video with a character from a picture. The model puts the character into your background video. The mask video marks where the character appears in each frame. The pose video sets how the body moves and the face video sets the expression. It uses Wan 2.2 Animate 14B in its `replace` mode.
+This workflow replaces a person in a video with a character from an image. The model puts the character into your background video. The mask video marks where the character appears in each frame. The pose video sets how the body moves and the face video sets the expression. It uses Wan 2.2 Animate 14B in its `replace` mode.
 
 The template comes with sample files for all five inputs. The prompt is "A dancing lady".
 
@@ -37,7 +37,7 @@ The template comes with sample files for all five inputs. The prompt is "A danci
 
 ## Tips
 
-- The template has a note that explains the mode. In `replace` mode the model composites the character from the reference image into the background video. The mask video controls where the character appears in each frame. The pose video controls what the character does.
+- In `replace` mode the model composites the character from the reference image into the background video. The mask video controls where the character appears in each frame. The pose video controls what the character does.
 - Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - If you do not have a background video, use [WanAnimate](WanAnimate.md).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

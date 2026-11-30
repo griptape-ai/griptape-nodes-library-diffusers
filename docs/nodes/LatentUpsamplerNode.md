@@ -5,7 +5,7 @@ when_to_use: Use it when you want a fast higher-resolution pass between two Gene
 
 ## When to use it
 
-This node makes a video [latent](../guides/what-is-a-latent.md) twice as wide and twice as tall. A latent is the compressed form of a picture or clip that the model works on. The node enlarges the clip in that form, without turning it back into frames first.
+This node makes a video [latent](../guides/what-is-a-latent.md) twice as wide and twice as tall. A latent is the compressed form of an image or video that the model works on. The node enlarges the video in that form, without turning it back into frames first.
 
 Use it when you generated a low-resolution video latent and want it larger before a refinement pass. Upsampling in latent space skips the decode, upscale and re-encode round trip. The result is twice the width and twice the height.
 

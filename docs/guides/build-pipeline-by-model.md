@@ -11,8 +11,8 @@ The pipeline types of MiniMax-H3, Flux3 and WAN Animate 2 manage their own memor
 
 MiniMax-H3 makes video together with a soundtrack. Pick the pipeline type for the job:
 
-- `MiniMaxH3ModularPipeline` makes a video from a text prompt, or from keyframes (pictures that set what the video should look like at chosen points). The soundtrack is generated with the video.
-- `MiniMaxH3Ref2VAModularPipeline` makes a video from reference material: up to 9 images and 3 video clips. It loads its own transformer, which is stored in the same Hugging Face repo as the base model. See [Hugging Face and Diffusers](hugging-face-and-diffusers.md).
+- `MiniMaxH3ModularPipeline` makes a video from a text prompt, or from keyframes (images that set what the video should look like at chosen points). The soundtrack is generated with the video.
+- `MiniMaxH3Ref2VAModularPipeline` makes a video from reference material: up to 9 images and 3 videos. It loads its own transformer, which is stored in the same Hugging Face repo as the base model. See [Hugging Face and Diffusers](hugging-face-and-diffusers.md).
 
 This model manages its own memory, so it ignores the [Memory settings](how-pipelines-work.md#memory-settings). The transformer is held in your computer's main memory. It is moved onto the graphics card (GPU) when it is needed, and moved back to main memory when another part needs the room. The text encoder stays on disk and is loaded each time it is needed.
 
@@ -48,7 +48,7 @@ Both are released under the Qwen Research License Agreement. Read the model card
 
 ## WAN Animate 2
 
-WAN Animate 2 (`WanAnimate2Pipeline`) animates a character image with the motion from a driving video, the clip that supplies the movement. `model` offers the standard and the distilled checkpoint. With the distilled checkpoint, Generate Latent defaults to 10 steps and `guidance_scale` 1.0, which controls how closely the model follows the prompt.
+WAN Animate 2 (`WanAnimate2Pipeline`) animates a character image with the motion from a driving video, the video that supplies the movement. `model` offers the standard and the distilled checkpoint. With the distilled checkpoint, Generate Latent defaults to 10 steps and `guidance_scale` 1.0, which controls how closely the model follows the prompt.
 
 It manages its own memory and ignores the [Memory settings](how-pipelines-work.md#memory-settings). The model is stored in your computer's main memory, and each part moves onto the graphics card only while it works.
 

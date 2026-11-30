@@ -1,22 +1,22 @@
 ---
-description: Edit a picture by moving an item from a box in your image to a new box, described with a short list entry.
+description: Edit an image by moving an item from a box in your image to a new box, described with a short list entry.
 when_to_use: Use it when you want to move or resize something in an existing image and keep the rest. Use Flux3LayoutControlText2Image to make a new image from scratch.
 ---
 
-This workflow edits a picture you load with Flux3. Instead of a written prompt, you give the model a list entry that says where an item is in your picture, where it should go, and a short description. The template loads a photo of a base jumper and makes the same person slightly larger in a new position.
+This workflow edits an image you load with Flux3. Instead of a written prompt, you give the model a list entry that says where an item is in your image, where it should go, and a short description. The template loads a photo of a base jumper and makes the same person slightly larger in a new position.
 
 ## What it connects
 
-1. A Load Image node supplies your picture.
+1. A Load Image node supplies your image.
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model, with a prompt upsampler selected.
 1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the image size and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
-1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) receives your picture on `reference_images`, reads the list entry from a Text Input node and runs 16 steps.
+1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) receives your image on `reference_images`, reads the list entry from a Text Input node and runs 16 steps.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.
 
 ## Steps
 
 1. Open the **Flux3LayoutControlImageBasedEditing** template from the workflow templates. If Build Pipeline shows an **Open Model Manager to Download** button, click it and wait for the download to finish. The workflow does not run until the model is downloaded. If Model Manager says you need access, see [Gated models](../guides/hugging-face-and-diffusers.md#gated-models).
-1. Load your picture in the Load Image node.
+1. Load your image in the Load Image node.
 1. Edit the list entry in the Text Input node.
 1. Run the workflow.
 
@@ -25,8 +25,8 @@ This workflow edits a picture you load with Flux3. Instead of a written prompt, 
 Each entry has these parts:
 
 - `id` is a name for the box.
-- `from` says which input picture the item comes from. The first picture is `ref_image_0`.
-- `src_bbox` is the box around the item in that picture.
+- `from` says which input image the item comes from. The first image is `ref_image_0`.
+- `src_bbox` is the box around the item in that image.
 - `tgt_bbox` is the box where the item should appear in the result.
 - `desc` is extra guidance for the model.
 
@@ -48,5 +48,5 @@ The layout takes effect only when a prompt upsampler is selected on Build Pipeli
 ## Tips
 
 - Add Noise is off on Generate Latent, so the seed that matters is the one on Create Noise Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
-- Generate Latent takes up to 10 picture inputs on `reference_images`. Video is not supported.
-- To place new items without a source picture, see [Flux3LayoutControlText2Image](Flux3LayoutControlText2Image.md).
+- Generate Latent takes up to 10 image inputs on `reference_images`. Video is not supported.
+- To place new items without a source image, see [Flux3LayoutControlText2Image](Flux3LayoutControlText2Image.md).

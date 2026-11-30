@@ -7,12 +7,12 @@ This workflow repaints only the masked area of an image, and a guide image shape
 
 ## What it connects
 
-1. Two Load Image nodes supply the picture and the mask. A third, named control_image, supplies the guide image.
+1. Two Load Image nodes supply the image and the mask. A third, named control_image, supplies the guide image.
 1. [Load ControlNet](../nodes/ControlNetNode.md) sets up the ControlNet with its model, guide image and strength. On the canvas it is named Configure ControlNet.
 1. Two [Load Component](../nodes/LoadComponent.md) nodes supply the text encoders, which read your prompt. One is `google/t5-v1_1-xxl` and one is `openai/clip-vit-large-patch14`. See [What are a text encoder and a tokenizer?](../guides/what-is-a-text-encoder.md).
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model with those text encoders.
 1. [Apply ControlNet](../nodes/ControlNetDiffusionPipelineBuilderNode.md) attaches the ControlNet to the pipeline. On the canvas it is named ControlNet Pipeline. Its `control_parameters` output also goes to Generate Latent.
-1. [Encode Masked Media](../nodes/VaeMaskEncodeNode.md) encodes the picture and the mask into a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
+1. [Encode Masked Media](../nodes/VaeMaskEncodeNode.md) encodes the image and the mask into a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt from a Text Input node and repaints the masked area. It runs 40 steps.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.
 
@@ -22,14 +22,14 @@ This workflow repaints only the masked area of an image, and a guide image shape
 1. FLUX.1 dev is a gated model, so you must accept its terms on Hugging Face first. See [Gated models](../guides/hugging-face-and-diffusers.md#gated-models).
 1. Download the ControlNet model shown in `controlnet_model` on Load ControlNet. Load ControlNet only lists models you have downloaded.
 1. Check that the two text encoder repos are in your Hugging Face cache. Download them in Model Manager if they are not.
-1. Load your picture and your mask in the first two Load Image nodes.
+1. Load your image and your mask in the first two Load Image nodes.
 1. Load the guide image in control_image. It must match the `control_mode` on Load ControlNet. This template uses `canny`, so it needs an edge map.
 1. Describe what should appear in the masked area in the Text Input node.
 1. Run the workflow.
 
 ## The mask
 
-White areas are repainted and black areas are kept. Paint the mask at the same aspect ratio as the picture. See [Inpainting](Inpainting.md#the-mask) for how gray and a different mask size are handled.
+White areas are repainted and black areas are kept. Paint the mask at the same aspect ratio as the image. See [Inpainting](Inpainting.md#the-mask) for how gray and a different mask size are handled.
 
 ## Defaults
 

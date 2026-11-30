@@ -3,11 +3,11 @@ title: What is a scheduler?
 description: What the scheduler controls during denoising, and when to change it in the nodes.
 ---
 
-The scheduler decides how big each step is, so the picture goes from fully noisy to clean over the number of steps you choose. A step is one round of clean-up. It is a bit like the timing curve on an animation. The start and end stay the same, and the curve sets how the steps are spaced in between. A change of scheduler can change the look or the speed of a result. It works on a [latent](what-is-a-latent.md), the compressed block of numbers that stands for an image or video.
+The scheduler decides how big each step is, so the image goes from fully noisy to clean over the number of steps you choose. A step is one round of clean-up. It is a bit like the timing curve on an animation. The start and end stay the same, and the curve sets how the steps are spaced in between. A change of scheduler can change the look or the speed of a result. It works on a [latent](what-is-a-latent.md), the compressed block of numbers that stands for an image or video.
 
 ## The idea
 
-The cleaning-up is called denoising. At each step the [transformer](what-is-a-transformer.md) guesses the noise and the **scheduler** decides how much of that guess to remove. Other tools use the word sampler for a similar setting.
+The cleaning-up is called denoising. At each step the [transformer](what-is-a-transformer.md) guesses the noise and the **scheduler** decides how much of that guess to remove.
 
 The scheduler has no learned numbers of its own. It is a method plus a handful of settings, so there is nothing large to load.
 
@@ -25,7 +25,7 @@ noisy latent ──(transformer estimates, scheduler steps)──▶ ... ──�
 
 Most workflows should keep the model's own scheduler. People change it for a few reasons:
 
-- **A different look.** Two schedulers can give a different image from the same prompt and seed, because they take different paths from noise to picture.
+- **A different look.** Two schedulers can give a different image from the same prompt and seed, because they take different paths from noise to image.
 - **Speed.** Some schedulers reach a good result in fewer steps, which makes a run shorter.
 - **Tuning.** A setting such as `shift` changes how the steps are spread between noisy and clean. In Load Scheduler, set `source_type` to Text Config and type the setting into `text_config`, for example `{"shift": 3.0}`. Good values depend on the model. Copy starting values from the model's scheduler settings file (`scheduler_config.json`) in its Hugging Face folder.
 

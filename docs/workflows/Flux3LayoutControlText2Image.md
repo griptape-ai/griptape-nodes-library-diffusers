@@ -40,4 +40,4 @@ The layout takes effect only when a prompt upsampler is selected on Build Pipeli
 - Add Noise is off on Generate Latent, so the seed that matters is the one on Create Noise Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - The distilled type shows no negative prompt and no guidance setting.
 - Give each region its own description. The description of the whole scene belongs in the prompt.
-- To edit an existing picture instead, see [Flux3LayoutControlImageBasedEditing](Flux3LayoutControlImageBasedEditing.md).
+- To edit an existing image instead, see [Flux3LayoutControlImageBasedEditing](Flux3LayoutControlImageBasedEditing.md).

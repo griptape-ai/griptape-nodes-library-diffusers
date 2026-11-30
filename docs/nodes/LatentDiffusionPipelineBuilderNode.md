@@ -5,7 +5,7 @@ when_to_use: Use it to start any diffusion workflow, to choose the model family 
 
 ## When to use it
 
-This node loads the image or video model you want to use and keeps it ready. The loaded model, together with its supporting parts, is called a pipeline. [How pipelines work](../guides/how-pipelines-work.md) gives the overview. Diffusion models make a picture or clip by cleaning noise out of a starting point.
+This node loads the image or video model you want to use and keeps it ready. The loaded model, together with its supporting parts, is called a pipeline. [How pipelines work](../guides/how-pipelines-work.md) gives the overview. Diffusion models make an image or video by cleaning noise out of a starting point.
 
 Every diffusion workflow starts here. Pick the `provider` (the model family) and the checkpoint, set how memory is used, and connect `pipeline` to each node that needs the model.
 
@@ -65,7 +65,7 @@ Connect one or more [Load LoRA](LoadLora.md) nodes. They are fused into the mode
 
 ### component_overrides
 
-A group of ports, one per part of the model, such as [Transformer or UNet](../guides/what-is-a-transformer.md), [VAE](../guides/what-is-a-vae.md), [Text Encoder or Tokenizer](../guides/what-is-a-text-encoder.md) or [Scheduler](../guides/what-is-a-scheduler.md). Connect a [Load Component](LoadComponent.md) node to a port to replace that part of the model with your own weights. MiniMax-H3, Flux3 and WAN Animate 2 have no ports. Messages for replacements that do not fit are in [Component overrides](../guides/how-pipelines-work.md#component-overrides).
+Shown as **Component Overrides**. A group of ports, one per part of the model, such as [Transformer or UNet](../guides/what-is-a-transformer.md), [VAE](../guides/what-is-a-vae.md), [Text Encoder or Tokenizer](../guides/what-is-a-text-encoder.md) or [Scheduler](../guides/what-is-a-scheduler.md). Connect a [Load Component](LoadComponent.md) node to a port to replace that part of the model with your own weights. MiniMax-H3, Flux3 and WAN Animate 2 have no ports. Messages for replacements that do not fit are in [Component overrides](../guides/how-pipelines-work.md#component-overrides).
 
 ### pipeline
 

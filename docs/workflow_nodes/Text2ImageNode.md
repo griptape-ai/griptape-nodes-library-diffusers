@@ -11,7 +11,7 @@ Use it to get an image fast. To see how the pieces connect, or to change the mod
 
 The default `pipeline_type` here is `FluxPipeline`. The [Text2Image](../workflows/Text2Image.md) template uses Z-Image Turbo (`Tongyi-MAI/Z-Image-Turbo`) instead.
 
-Inside, the node runs [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md), [Create Noise Latent](../nodes/NoiseLatentNode.md), [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) and [Decode Media](../nodes/VaeDecodeNode.md). It starts from noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in, and decodes the result into a picture.
+Inside, the node runs [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md), [Create Noise Latent](../nodes/NoiseLatentNode.md), [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) and [Decode Media](../nodes/VaeDecodeNode.md). It starts from noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in, and decodes the result into an image.
 
 ## What it needs
 

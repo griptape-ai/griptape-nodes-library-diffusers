@@ -3,7 +3,7 @@ title: What is a VAE?
 description: What the VAE does in a diffusion workflow, and where it shows up in the nodes.
 ---
 
-The VAE is the part that translates between pictures and the compressed form the model works in. It acts like a codec: it encodes pixels into that form and decodes them back. That compressed form is called a [latent](what-is-a-latent.md). A latent is a block of numbers that stands for an image or video. Like a compressed video file, a latent cannot be viewed until it is decoded.
+The VAE is the part that translates between images and the compressed form the model works in. It acts like a codec: it encodes pixels into that form and decodes them back. That compressed form is called a [latent](what-is-a-latent.md). A latent is a block of numbers that stands for an image or video. Like a compressed video file, a latent cannot be viewed until it is decoded.
 
 ## The idea
 
@@ -18,7 +18,7 @@ The VAE does not make anything up from your prompt. The diffusion model does tha
 image or video ──encoder──▶ latent ──(diffusion)──▶ latent ──decoder──▶ image or video
 ```
 
-A text-to-image run uses only the decoder. It starts from random noise, so there is nothing to encode. A run that starts from your own picture or clip uses the encoder as well.
+A text-to-image run uses only the decoder. It starts from random noise, so there is nothing to encode. A run that starts from your own image or video uses the encoder as well.
 
 ## Where it shows up in the nodes
 
