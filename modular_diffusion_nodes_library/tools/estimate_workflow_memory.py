@@ -26,7 +26,6 @@ from modular_diffusion_nodes_library.memory_estimation.pipeline_memory_estimator
     estimate_pipeline_memory_from_artifact,
     resolve_pipeline_cls,
 )
-from modular_diffusion_nodes_library.tools.workflow_extraction import WorkflowBuilder as WorkflowBuilder
 from modular_diffusion_nodes_library.tools.workflow_extraction import (
     WorkflowDimensionAssignment,
     WorkflowExtractionError,
@@ -176,7 +175,9 @@ def _build_shape_only_pipe(artifact: DiffusionPipelineArtifact) -> Any:
 
 def _shape_component_config(artifact: DiffusionPipelineArtifact, slot: str) -> dict[str, Any]:
     overrides = artifact.build_data.get("_component_overrides", {})
-    override = overrides.get(slot) if isinstance(overrides, dict) else None
+    override = None
+    if isinstance(overrides, dict):
+        override = overrides.get(slot)
     if override is not None:
         config_dict = override.try_read_config()
     else:
@@ -257,24 +258,24 @@ def estimate_workflow(
         "latent shape was resolved through the cached Diffusers prepare-latents path.",
         *workflow.warnings,
     ]
-    for builder in workflow.builders:
+    for target in workflow.targets:
         resolved_width, resolved_height, resolved_frames = _resolve_dimensions(
-            builder.dimensions,
+            target.dimensions,
             width=width,
             height=height,
             num_frames=num_frames,
         )
-        latent = _make_latent(builder.artifact, resolved_width, resolved_height, resolved_frames)
+        latent = _make_latent(target.artifact, resolved_width, resolved_height, resolved_frames)
         # An offline estimate never has a built pipeline to measure.
-        estimate = estimate_pipeline_memory_from_artifact(builder.artifact, latent, resident_pipe=None)
+        estimate = estimate_pipeline_memory_from_artifact(target.artifact, latent, resident_pipe=None)
         estimate_data = estimate.to_dict()
         estimate_data.pop("pipeline_name", None)
         dimensions: dict[str, int | None] = {"width": resolved_width, "height": resolved_height}
-        if _is_video_artifact(builder.artifact):
+        if _is_video_artifact(target.artifact):
             dimensions["num_frames"] = resolved_frames
         results.append(
             {
-                "pipeline_name": builder.artifact.pipeline_name,
+                "pipeline_name": target.artifact.pipeline_name,
                 "dimensions": dimensions,
                 "estimate": estimate_data,
             }

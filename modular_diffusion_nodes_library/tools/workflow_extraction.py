@@ -19,7 +19,6 @@ import os
 import pickle
 import re
 from dataclasses import dataclass, field
-from enum import Enum, StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -43,34 +42,6 @@ from modular_diffusion_nodes_library.parameters.pipelinetype_parameters import M
 from modular_diffusion_nodes_library.parameters.providers import Provider
 from modular_diffusion_nodes_library.utils.lora_apply_utils import LoraPipelineRuntimeAdapterStep
 from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec
-
-_ALLOWED_GLOBALS = {
-    "modular_diffusion_nodes_library.artifact_utils.pipeline_artifact": {
-        "DiffusionPipelineArtifact": DiffusionPipelineArtifact,
-        "ControlNetDiffusionPipelineArtifact": ControlNetDiffusionPipelineArtifact,
-    },
-    "modular_diffusion_nodes_library.artifact_utils.component_artifact": {
-        "ModelComponentArtifact": ModelComponentArtifact,
-        "ComponentSourceType": ComponentSourceType,
-        "HFRepoRef": HFRepoRef,
-    },
-    "modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artifact": {
-        "TextEncoderComponentArtifact": TextEncoderComponentArtifact,
-    },
-    "modular_diffusion_nodes_library.artifact_utils.tokenizer_component_artifact": {
-        "TokenizerComponentArtifact": TokenizerComponentArtifact,
-    },
-    "modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact": {
-        "SchedulerComponentArtifact": SchedulerComponentArtifact,
-    },
-    "modular_diffusion_nodes_library.utils.lora_apply_utils": {
-        "LoraPipelineRuntimeAdapterStep": LoraPipelineRuntimeAdapterStep,
-    },
-    "modular_diffusion_nodes_library.utils.lora_spec": {
-        "LoraSpec": LoraSpec,
-    },
-    "enum": {"Enum": Enum, "StrEnum": StrEnum},
-}
 
 # Nodes that output a value typed on them, and the parameter holding it. A setting wired from one of
 # these is read from it; a setting wired from any other node is only known when the workflow runs.
@@ -109,12 +80,6 @@ _READ_PARAMETERS: dict[str, frozenset[str]] = {
 LORA_LIST_NODE_TYPES = frozenset({"LatentDiffusionPipelineBuilderNode", "LoraActivationPipelineNode"})
 LORA_ENTRY_PREFIX = "loras_ParameterListUniqueParamID_"
 DIMENSION_PARAMETER_NAMES = frozenset({"width", "height", "num_frames"})
-COMPONENT_ARTIFACT_TYPES: dict[str, type] = {
-    "ModelComponentArtifact": ModelComponentArtifact,
-    "TextEncoderComponentArtifact": TextEncoderComponentArtifact,
-    "TokenizerComponentArtifact": TokenizerComponentArtifact,
-    "SchedulerComponentArtifact": SchedulerComponentArtifact,
-}
 
 PIPELINE_BUILDER_NODE_TYPE = "LatentDiffusionPipelineBuilderNode"
 CONTROLNET_BUILDER_NODE_TYPE = "ControlNetDiffusionPipelineBuilderNode"
@@ -144,15 +109,6 @@ PIPELINE_PASS_THROUGH_INPUTS = {
 }
 # Nodes whose output latent is the same size as their input latent, and that input.
 LATENT_PASS_THROUGH_INPUTS = {GENERATE_NODE_TYPE: "input_latent", REROUTE_NODE_TYPE: "value"}
-PIPELINE_NODE_TYPES = frozenset(
-    {
-        "LatentDiffusionPipelineBuilderNode",
-        "NoiseLatentNode",
-        "EmptyLatentNode",
-        "DiffusionPipelineGenerateLatentNode",
-        "PipelineMemoryEstimateNode",
-    }
-)
 
 
 class WorkflowExtractionError(ValueError):
@@ -160,12 +116,15 @@ class WorkflowExtractionError(ValueError):
 
 
 class _RestrictedUnpickler(pickle.Unpickler):
+    """Unpickles plain values only: numbers, text, booleans and containers of them.
+
+    Every setting the reader uses is one of those, so a class or function named in a pickle is never
+    looked up.
+    """
+
     def find_class(self, module: str, name: str) -> Any:
-        module_globals = _ALLOWED_GLOBALS.get(module)
-        if module_globals is None or name not in module_globals:
-            msg = f"Unsupported pickle global '{module}.{name}' in workflow source."
-            raise WorkflowExtractionError(msg)
-        return module_globals[name]
+        msg = f"Unsupported pickle global '{module}.{name}' in workflow source."
+        raise WorkflowExtractionError(msg)
 
 
 def _restricted_loads(payload: bytes) -> Any:
@@ -235,7 +194,16 @@ def _create_node_request(statement: ast.Assign) -> ast.Call | None:
     return request
 
 
-def _node_from_create_assignment(statement: ast.Assign) -> tuple[str, str, str | None] | None:
+@dataclass(frozen=True)
+class _CreatedNode:
+    # The variable the workflow source assigns the node to, e.g. "node0_name".
+    name: str
+    node_type: str
+    # The name the editor shows, when the source gives one, e.g. "Create Noise Latents".
+    label: str | None
+
+
+def _node_from_create_assignment(statement: ast.Assign) -> _CreatedNode | None:
     request = _create_node_request(statement)
     if request is None:
         return None
@@ -255,8 +223,10 @@ def _node_from_create_assignment(statement: ast.Assign) -> tuple[str, str, str |
     if node_type is None or len(targets) != 1:
         return None
     label_node = _keyword_value(request, "node_name")
-    label = label_node.value if isinstance(label_node, ast.Constant) and isinstance(label_node.value, str) else None
-    return targets[0], node_type, label
+    label = None
+    if isinstance(label_node, ast.Constant) and isinstance(label_node.value, str):
+        label = label_node.value
+    return _CreatedNode(targets[0], node_type, label)
 
 
 @dataclass(frozen=True)
@@ -270,8 +240,8 @@ class WorkflowDimensionAssignment:
 
 
 @dataclass(frozen=True)
-class WorkflowBuilder:
-    """One pipeline and raw-dimension estimate target extracted from a workflow."""
+class WorkflowEstimateTarget:
+    """One generation to estimate: the pipeline wired into it and the size its latent starts with."""
 
     artifact: DiffusionPipelineArtifact
     dimensions: WorkflowDimensionAssignment
@@ -282,7 +252,7 @@ class WorkflowMemoryInput:
     """All source-only inputs needed to perform one memory estimate."""
 
     workflow_path: Path
-    builders: list[WorkflowBuilder]
+    targets: list[WorkflowEstimateTarget]
     warnings: list[str] = field(default_factory=list)
 
 
@@ -316,7 +286,7 @@ def extract_workflow(path: Path) -> WorkflowMemoryInput:
     _require_schema_version(source)
     graph = _read_graph(path, tree)
 
-    builders: list[WorkflowBuilder] = []
+    targets: list[WorkflowEstimateTarget] = []
     warnings: list[str] = []
     for node_name, node_type in graph.node_types.items():
         # Find the port to trace for latent dimensions, e.g. Generate Latent's "input_latent".
@@ -329,9 +299,9 @@ def extract_workflow(path: Path) -> WorkflowMemoryInput:
             warnings.append(f"Skipped node {graph.label(node_name)}: {reason}.")
             continue
         artifact = _chain_artifact(graph, _pipeline_chain(graph, node_name))
-        builders.append(WorkflowBuilder(artifact, _dimensions(graph, noise_node)))
+        targets.append(WorkflowEstimateTarget(artifact, _dimensions(graph, noise_node)))
 
-    if not builders:
+    if not targets:
         msg = " ".join(
             [
                 f"Attempted to find an estimate target in workflow '{path}'. Failed because no Generate Latent",
@@ -341,7 +311,7 @@ def extract_workflow(path: Path) -> WorkflowMemoryInput:
             ]
         )
         raise WorkflowExtractionError(msg)
-    return WorkflowMemoryInput(path, _deduplicate_builders(builders), warnings)
+    return WorkflowMemoryInput(path, _deduplicate_targets(targets), warnings)
 
 
 _SCHEMA_VERSION_PATTERN = re.compile(r'^# schema_version = "([0-9]+(?:\.[0-9]+){1,2})"$', re.MULTILINE)
@@ -391,7 +361,9 @@ class _WorkflowGraph:
 
 
 def _read_graph(path: Path, tree: ast.Module) -> _WorkflowGraph:
-    node_types, node_labels = _collect_nodes(tree)
+    nodes = _created_nodes(tree)
+    node_types = {node.name: node.node_type for node in nodes}
+    node_labels = {node.name: node.label for node in nodes if node.label}
     saved_values = _read_parameter_values(path, tree, node_types, node_labels, _literal_value_table(tree))
     graph = _WorkflowGraph(path, node_types, node_labels, saved_values, _read_connections(tree))
     return _WorkflowGraph(path, node_types, node_labels, _wired_settings(graph), graph.connections)
@@ -616,7 +588,7 @@ def _builder_artifact(graph: _WorkflowGraph, builder_node: str) -> DiffusionPipe
         raise WorkflowExtractionError(msg)
     values["loras"] = list(_loras_feeding(graph, builder_node).values())
     builder = f"pipeline builder {graph.label(builder_node)} in workflow '{graph.path}'"
-    return _build_new_workflow_artifact(values, _component_overrides_feeding(graph, builder_node), builder)
+    return _artifact_from_builder_settings(values, _component_overrides_feeding(graph, builder_node), builder)
 
 
 def _dimensions(graph: _WorkflowGraph, noise_node: str) -> WorkflowDimensionAssignment:
@@ -729,7 +701,7 @@ def _controlnet_models_feeding(graph: _WorkflowGraph, controlnet_builder_node: s
                 f"'{graph.path}'. Failed because Load ControlNet node {graph.label(source)} has no model selected."
             )
             raise WorkflowExtractionError(msg)
-        models.append(_parse_model_selection(model)[0])
+        models.append(_parse_model_selection(model).repo_id)
     if not models:
         msg = (
             f"Attempted to read ControlNets of node {graph.label(controlnet_builder_node)} in workflow '{graph.path}'. "
@@ -831,8 +803,17 @@ def _resolve_literal_expression(node: ast.expr, values_table: dict[str, ast.expr
         raise WorkflowExtractionError("Workflow parameter value is not a supported literal expression.") from error
 
 
-def _node_context_regions(tree: ast.Module) -> list[tuple[int, int, str | None]]:
-    regions: list[tuple[int, int, str | None]] = []
+@dataclass(frozen=True)
+class _NodeContextRegion:
+    """The lines of one `with ...node(variable):` block, whose requests apply to that node."""
+
+    first_line: int
+    last_line: int
+    node_name: str | None
+
+
+def _node_context_regions(tree: ast.Module) -> list[_NodeContextRegion]:
+    regions: list[_NodeContextRegion] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.With) or len(node.items) != 1:
             continue
@@ -845,16 +826,18 @@ def _node_context_regions(tree: ast.Module) -> list[tuple[int, int, str | None]]
             continue
         if len(context.args) != 1:
             continue
-        node_var = context.args[0].id if isinstance(context.args[0], ast.Name) else None
-        regions.append((node.lineno, node.end_lineno or node.lineno, node_var))
+        node_var = None
+        if isinstance(context.args[0], ast.Name):
+            node_var = context.args[0].id
+        regions.append(_NodeContextRegion(node.lineno, node.end_lineno or node.lineno, node_var))
     return regions
 
 
-def _node_context_for_line(regions: list[tuple[int, int, str | None]], line: int) -> str | None:
-    matches = [region for region in regions if region[0] <= line <= region[1]]
+def _node_context_for_line(regions: list[_NodeContextRegion], line: int) -> str | None:
+    matches = [region for region in regions if region.first_line <= line <= region.last_line]
     if not matches:
         return None
-    return max(matches, key=lambda region: region[0])[2]
+    return max(matches, key=lambda region: region.first_line).node_name
 
 
 def _request_calls(tree: ast.Module, request_name: str) -> list[ast.Call]:
@@ -921,20 +904,15 @@ def _read_connections(tree: ast.Module) -> list[_Connection]:
     return connections
 
 
-def _collect_nodes(tree: ast.Module) -> tuple[dict[str, str], dict[str, str]]:
-    node_types: dict[str, str] = {}
-    labels: dict[str, str] = {}
+def _created_nodes(tree: ast.Module) -> list[_CreatedNode]:
+    nodes: list[_CreatedNode] = []
     for statement in ast.walk(tree):
         if not isinstance(statement, ast.Assign):
             continue
         created = _node_from_create_assignment(statement)
-        if created is None:
-            continue
-        node_name, node_type, label = created
-        node_types[node_name] = node_type
-        if label:
-            labels[node_name] = label
-    return node_types, labels
+        if created is not None:
+            nodes.append(created)
+    return nodes
 
 
 def _component_slot(values: dict[str, Any]) -> str | None:
@@ -1028,7 +1006,9 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
                 raise WorkflowExtractionError(msg)
         if not config:
             config = None
-        text_config = json.dumps(config, sort_keys=True) if config is not None else ""
+        text_config = ""
+        if config is not None:
+            text_config = json.dumps(config, sort_keys=True)
         return SchedulerComponentArtifact(
             load_id=_component_load_id("text_config", "scheduler", "", "", "", "", text_config),
             source_type=ComponentSourceType.RAW_CONFIG,
@@ -1094,7 +1074,7 @@ def _expand_component_path(value: str) -> str:
     return str(Path(workspace) / macro_match.group(1).lstrip("/\\"))
 
 
-def _build_new_workflow_artifact(
+def _artifact_from_builder_settings(
     values: dict[str, Any],
     component_overrides: dict[str, Any],
     builder: str,
@@ -1125,41 +1105,19 @@ def _build_new_workflow_artifact(
     # As in the builder node: once every component slot is overridden the pipeline is built from the
     # overrides alone and the selected model is not used.
     slots = parameters_class.get_component_slots()
-    if parameters_class.supports_build_from_overrides_only() and slots and set(slots) <= set(component_overrides):
-        build_data = {
-            "_component_overrides": component_overrides,
-            "_all_overrides": True,
-        }
-        return _build_artifact(
-            parameters_class,
-            pipeline_type,
-            provider_value,
-            "",
-            "",
-            "",
-            values,
-            build_data,
-            component_overrides,
-        )
-
-    if not isinstance(model_value, str) or not model_value:
-        msg = f"Attempted to read {builder}. Failed because no model is selected and not every component is overridden."
-        raise WorkflowExtractionError(msg)
-
-    repo_id, pinned_revision = _parse_model_selection(model_value)
-    revision = pinned_revision or _cached_revision(repo_id) or "main"
-    build_data = parameters_class.build_data(repo_id, revision)
-    return _build_artifact(
-        parameters_class,
-        pipeline_type,
-        provider_value,
-        model_value,
-        repo_id,
-        revision,
-        values,
-        build_data,
-        component_overrides,
+    all_overridden = bool(
+        parameters_class.supports_build_from_overrides_only() and slots and set(slots) <= set(component_overrides)
     )
+    model: str | None = None
+    if not all_overridden:
+        if not isinstance(model_value, str) or not model_value:
+            msg = (
+                f"Attempted to read {builder}. Failed because no model is selected and not every component "
+                "is overridden."
+            )
+            raise WorkflowExtractionError(msg)
+        model = model_value
+    return _build_artifact(parameters_class, provider_value, values, component_overrides, model)
 
 
 def _cached_revision(repo_id: str) -> str | None:
@@ -1182,24 +1140,31 @@ def _add_controlnet_artifact(
     )
 
 
-def _parse_model_selection(value: str) -> tuple[str, str | None]:
+@dataclass(frozen=True)
+class _ModelSelection:
+    repo_id: str
+    # The snapshot a selection such as "org/model (<40-character commit>)" pins; None when it names the repo alone.
+    revision: str | None
+
+
+def _parse_model_selection(value: str) -> _ModelSelection:
     match = re.fullmatch(r"(.+?) \(([a-f0-9]{40})\)", value)
     if match is None:
-        return value, None
-    return match.group(1), match.group(2)
+        return _ModelSelection(value, None)
+    return _ModelSelection(match.group(1), match.group(2))
 
 
 def _build_artifact(
     parameters_class: type,
-    pipeline_type: str,
     provider: str,
-    model_value: str,
-    repo_id: str,
-    revision: str | None,
     values: dict[str, Any],
-    build_data: dict[str, Any],
     component_overrides: dict[str, Any],
+    model: str | None,
 ) -> DiffusionPipelineArtifact:
+    """Describe the pipeline the way the builder node does.
+
+    `model` is None when every component is overridden and the pipeline is built from the overrides alone.
+    """
     loras = {spec.path: spec.weight for spec in values["loras"]}
 
     optimization_kwargs = {
@@ -1211,37 +1176,29 @@ def _build_artifact(
         "cpu_offload_strategy": values.get("cpu_offload_strategy", "None"),
         "quantization_mode": values.get("quantization_mode", "None"),
     }
-    pipeline_name = parameters_class.pipeline_name()
     # A quantized override (GGUF) marks the whole pipeline pre-quantized and rules out layerwise
     # casting, exactly as the builder node decides it.
     override_is_quantized = any(artifact.is_quantized for artifact in component_overrides.values())
-    if build_data.get("_all_overrides"):
-        config_kwargs = {"provider": provider}
-        for slot, artifact in component_overrides.items():
-            config_kwargs[f"component_override_{slot}"] = artifact.load_id
-        identity = BasePipelineIdentity(
-            pipeline_name=pipeline_name,
-            config_kwargs=config_kwargs,
-            loras=loras,
-            optimization_kwargs=optimization_kwargs,
-            torch_dtype="bfloat16",
-        )
-        return DiffusionPipelineArtifact(
-            pipeline_name=pipeline_name,
-            config_hash=identity.cache_key(),
-            builder_module=parameters_class.__module__,
-            builder_class_name=parameters_class.__name__,
-            build_data=build_data,
-            loras=loras,
-            optimization_kwargs=optimization_kwargs,
-            is_prequantized=override_is_quantized,
-            supports_layerwise_casting=not override_is_quantized,
-            requires_device_map=parameters_class.requires_device_map(),
-        )
-    config_kwargs = parameters_class.config_kwargs(model_value)
+
+    if model is None:
+        config_kwargs: dict[str, Any] = {}
+        build_data: dict[str, Any] = {"_component_overrides": component_overrides, "_all_overrides": True}
+        is_prequantized = override_is_quantized
+        supports_layerwise_casting = not override_is_quantized
+    else:
+        selection = _parse_model_selection(model)
+        revision = selection.revision or _cached_revision(selection.repo_id) or "main"
+        config_kwargs = parameters_class.config_kwargs(model)
+        build_data = parameters_class.build_data(selection.repo_id, revision)
+        if component_overrides:
+            build_data = {**build_data, "_component_overrides": component_overrides}
+        is_prequantized = parameters_class.is_prequantized_repo(selection.repo_id) or override_is_quantized
+        supports_layerwise_casting = parameters_class.supports_layerwise_casting() and not override_is_quantized
     config_kwargs["provider"] = provider
     for slot, artifact in component_overrides.items():
         config_kwargs[f"component_override_{slot}"] = artifact.load_id
+
+    pipeline_name = parameters_class.pipeline_name()
     identity = BasePipelineIdentity(
         pipeline_name=pipeline_name,
         config_kwargs=config_kwargs,
@@ -1249,36 +1206,33 @@ def _build_artifact(
         optimization_kwargs=optimization_kwargs,
         torch_dtype="bfloat16",
     )
-    prequantized = parameters_class.is_prequantized_repo(repo_id) or override_is_quantized
-    requires_device_map = parameters_class.requires_device_map()
-
     return DiffusionPipelineArtifact(
         pipeline_name=pipeline_name,
         config_hash=identity.cache_key(),
         builder_module=parameters_class.__module__,
         builder_class_name=parameters_class.__name__,
-        build_data={**build_data, "_component_overrides": component_overrides} if component_overrides else build_data,
+        build_data=build_data,
         loras=loras,
         optimization_kwargs=optimization_kwargs,
-        is_prequantized=prequantized,
-        supports_layerwise_casting=parameters_class.supports_layerwise_casting() and not override_is_quantized,
-        requires_device_map=requires_device_map,
+        is_prequantized=is_prequantized,
+        supports_layerwise_casting=supports_layerwise_casting,
+        requires_device_map=parameters_class.requires_device_map(),
     )
 
 
-def _deduplicate_builders(builders: list[WorkflowBuilder]) -> list[WorkflowBuilder]:
-    unique: dict[tuple[str, str | None, str, int | None, int | None, int | None], WorkflowBuilder] = {}
-    for builder in builders:
-        dimensions = builder.dimensions
+def _deduplicate_targets(targets: list[WorkflowEstimateTarget]) -> list[WorkflowEstimateTarget]:
+    unique: dict[tuple[str, str | None, str, int | None, int | None, int | None], WorkflowEstimateTarget] = {}
+    for target in targets:
+        dimensions = target.dimensions
         # Runtime LoRAs do not change the config hash, so they are part of the identity here.
-        runtime_steps = [step.metadata for step in builder.artifact.runtime_adapter_steps()]
+        runtime_steps = [step.metadata for step in target.artifact.runtime_adapter_steps()]
         key = (
-            builder.artifact.pipeline_name,
-            builder.artifact.config_hash,
+            target.artifact.pipeline_name,
+            target.artifact.config_hash,
             json.dumps(runtime_steps, sort_keys=True),
             dimensions.width,
             dimensions.height,
             dimensions.num_frames,
         )
-        unique.setdefault(key, builder)
+        unique.setdefault(key, target)
     return list(unique.values())
