@@ -29,8 +29,8 @@ class TextEncoderComponentArtifact(ModelComponentArtifact):
             msg = (
                 f"Attempted to materialize {self.component} as {component_cls.__name__}. "
                 f"Failed with file_path='{self.file_path}' because it is not a file. "
-                f"Provide the path to the GGUF file directly (e.g. /path/to/model-Q4_K_M.gguf); "
-                f"its parent directory must contain a config.json."
+                f"Provide the path to the GGUF file directly (e.g. /path/to/model-Q4_K_M.gguf). "
+                f"Its config is read from the file, so no config.json is needed."
             )
             raise FileNotFoundError(msg)
 
