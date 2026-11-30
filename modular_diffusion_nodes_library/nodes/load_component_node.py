@@ -281,7 +281,6 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         )
 
         if param_name == "component":
-            # A saved workflow loads here too, and the picker's file types are not saved with it.
             self._update_file_types_for_component()
             self._update_config_settable()
 

@@ -20,6 +20,11 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 class StableDiffusionXLPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:StableDiffusionXLImg2ImgPipeline"
+    _repo_ids: ClassVar[list[str]] = [
+        "stabilityai/stable-diffusion-xl-base-1.0",
+        "stabilityai/stable-diffusion-xl-refiner-1.0",
+        "diffusers/stable-diffusion-xl-1.0-inpainting-0.1",
+    ]
     _component_slots: ClassVar[list[str]] = [
         "unet",
         "vae",
@@ -43,11 +48,7 @@ class StableDiffusionXLPipelineParameters(ModularDiffusionPipelineTypePipelinePa
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=[
-                "stabilityai/stable-diffusion-xl-base-1.0",
-                "stabilityai/stable-diffusion-xl-refiner-1.0",
-                "diffusers/stable-diffusion-xl-1.0-inpainting-0.1",
-            ],
+            repo_ids=self._repo_ids,
             list_all_models=list_all_models,
         )
 

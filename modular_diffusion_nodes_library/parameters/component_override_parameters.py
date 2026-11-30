@@ -8,15 +8,16 @@ from griptape_nodes.exe_types.core_types import Parameter, ParameterGroup, Param
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentArtifact,
+    HFRepoRef,
     is_encoded_component_artifact,
     structure_component_artifact,
 )
-from modular_diffusion_nodes_library.component_loading.component_config_badge import component_config_badge_message
 from modular_diffusion_nodes_library.component_loading.component_slots import (
     ALLOWED_COMPONENT_SLOTS,
     SLOT_DISPLAY_NAMES,
     slot_artifact_type_name,
 )
+from modular_diffusion_nodes_library.component_loading.config_guidance import component_config_badge_message
 
 if TYPE_CHECKING:
     from modular_diffusion_nodes_library.nodes.latent_diffusion_pipeline_builder_node import (
@@ -170,8 +171,13 @@ class ComponentOverrideParameters:
                 overrides[slot] = value
         return overrides
 
-    def refresh_config_badges(self, base_repo_id: str | None, base_revision: str | None = None) -> None:
+    def refresh_config_badges(self, base_repo: HFRepoRef | None) -> None:
         """Show on every override port which config a single file loaded there would use."""
+        base_repo_id = None
+        base_revision = None
+        if base_repo is not None:
+            base_repo_id = base_repo.repo_id
+            base_revision = base_repo.revision
         for slot in self.current_slots:
             parameter = self._node.get_parameter_by_name(f"component_{slot}")
             if parameter is None:

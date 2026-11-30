@@ -40,7 +40,7 @@ Single File only. The full path to one weight file. The file picker offers `.ggu
 
 ### config_source
 
-Shown as **Config (Optional)**. Single File only. A config is a small file that tells the node how to read your model file. Leave this empty and the node looks for one in your downloaded models. If it can't find one, the matching port on Build Pipeline links to the right config on Hugging Face. Click **Download** there to save just that file, then choose it here. This setting isn't shown for `Text Encoder`.
+Shown as **Config (Optional)**. Single File only. A config is a small file that tells the node how to read your model file. Leave this empty and the node uses the config of the model you picked in Build Pipeline, or the closest match in your downloaded models. If the file only partly matches, it still loads and warns you the result may look wrong. If it can't find a config, the matching port on Build Pipeline links to the right config on Hugging Face. Click **Download** there to save just that file, then choose it here. This setting isn't shown for `Text Encoder`.
 
 ### folder_path
 
