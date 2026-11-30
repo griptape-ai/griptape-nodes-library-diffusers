@@ -21,6 +21,11 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 class WanPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:WanPipeline"
+    _repo_ids: ClassVar[list[str]] = [
+        "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+        "Wan-AI/Wan2.1-T2V-14B-Diffusers",
+        "Wan-AI/Wan2.2-T2V-A14B-Diffusers",
+    ]
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -34,11 +39,7 @@ class WanPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=[
-                "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
-                "Wan-AI/Wan2.1-T2V-14B-Diffusers",
-                "Wan-AI/Wan2.2-T2V-A14B-Diffusers",
-            ],
+            repo_ids=self._repo_ids,
             parameter_name="model",
             list_all_models=list_all_models,
         )

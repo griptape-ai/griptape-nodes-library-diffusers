@@ -6,6 +6,7 @@ from griptape_nodes.exe_types.core_types import Parameter, ParameterMessage
 from griptape_nodes.exe_types.node_types import AsyncResult, BaseNode, SuccessFailureNode
 from griptape_nodes.exe_types.param_components.log_parameter import LogParameter
 
+from modular_diffusion_nodes_library.artifact_utils.component_artifact import HFRepoRef, base_repo_ref
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
     BasePipelineIdentity,
     DiffusionPipelineArtifact,
@@ -16,6 +17,7 @@ from modular_diffusion_nodes_library.component_loading.component_compatibility i
     FindingCategory,
     evaluate_component_compatibility,
 )
+from modular_diffusion_nodes_library.component_loading.config_guidance import config_notice_logger
 from modular_diffusion_nodes_library.mixins.parameter_connection_preservation_mixin import (
     ParameterConnectionPreservationMixin,
 )
@@ -306,12 +308,26 @@ class LatentDiffusionPipelineBuilderNode(
         self._surface_component_findings(blocking, advisory)
         return blocking, advisory
 
-    def _refresh_component_config_badges(self) -> None:
-        repo_id = None
+    def _base_repo(self) -> HFRepoRef | None:
         pipeline_params = self.params.pipeline_type_parameters.pipeline_type_pipeline_params
-        if pipeline_params is not None and not self._build_pipeline_from_component_overrides_only():
+        if pipeline_params is None or self._build_pipeline_from_component_overrides_only():
+            return None
+
+        pipeline_artifact = self.get_pipeline_artifact()
+        base_repo = None
+        if pipeline_artifact is not None:
+            base_repo = base_repo_ref(pipeline_artifact.build_data)
+
+        # The artifact has no repo when the model is not downloaded yet, so there is no cached revision.
+        # The repo is still known.
+        if base_repo is None:
             repo_id = pipeline_params.get_selected_model_repo_id()
-        self.params.component_override_params.refresh_config_badges(repo_id)
+            if repo_id is not None:
+                base_repo = HFRepoRef(repo_id=repo_id)
+        return base_repo
+
+    def _refresh_component_config_badges(self) -> None:
+        self.params.component_override_params.refresh_config_badges(self._base_repo())
 
     def _evaluate_component_compatibility(self) -> list[ComponentCompatibilityFinding]:
         overrides = self.params.component_override_params.get_component_overrides()
@@ -322,22 +338,9 @@ class LatentDiffusionPipelineBuilderNode(
         if pipeline_params is None:
             return []
 
-        if self._build_pipeline_from_component_overrides_only():
-            base_repo_id = None
-            base_revision = None
-        else:
-            try:
-                build_data = pipeline_params.get_build_data()
-                base_repo_id = build_data.get("base_repo_id")
-                base_revision = build_data.get("base_revision") or build_data.get("revision")
-            except Exception:
-                base_repo_id = None
-                base_revision = None
-
         return evaluate_component_compatibility(
             overrides,
-            base_repo_id,
-            base_revision=base_revision,
+            self._base_repo(),
             pipeline_params_cls=type(pipeline_params),
         )
 
@@ -399,7 +402,10 @@ class LatentDiffusionPipelineBuilderNode(
         pipeline_artifact = self.get_parameter_value("pipeline")
 
         def build() -> Any:
-            with self.log_params.append_profile_to_logs("Pipeline building/caching"):
+            with (
+                self.log_params.append_profile_to_logs("Pipeline building/caching"),
+                self.log_params.append_logs_to_logs(config_notice_logger),
+            ):
                 return pipeline_artifact.get_or_build_pipeline(self, log_params=self.log_params)
 
         def cleanup() -> None:
