@@ -48,10 +48,10 @@ def _resolve_dimensions(
     resolved_height = height if height is not None else dimensions.height
     resolved_frames = num_frames if num_frames is not None else dimensions.num_frames
     if resolved_width is None or resolved_height is None:
-        raise WorkflowExtractionError(
-            f"Could not determine width and height for NoiseLatentNode '{dimensions.node_name}'. "
-            "Supply --width and --height."
-        )
+        msg = f"Could not determine width and height for noise node '{dimensions.node_name}'. Supply --width and --height."
+        if dimensions.missing_reason is not None:
+            msg = f"{msg} {dimensions.missing_reason}"
+        raise WorkflowExtractionError(msg)
     if resolved_width <= 0 or resolved_height <= 0:
         raise WorkflowExtractionError("Width and height must be positive integers.")
     if resolved_frames is not None and resolved_frames <= 0:
@@ -230,7 +230,8 @@ def estimate_workflow(
     results: list[dict[str, Any]] = []
     warnings = [
         "Raw workflow dimensions were used without model-specific dimension snapping or validation; "
-        "latent shape was resolved through the cached Diffusers prepare-latents path."
+        "latent shape was resolved through the cached Diffusers prepare-latents path.",
+        *workflow.warnings,
     ]
     for builder in workflow.builders:
         resolved_width, resolved_height, resolved_frames = _resolve_dimensions(
