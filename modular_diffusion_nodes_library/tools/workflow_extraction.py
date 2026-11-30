@@ -1246,19 +1246,30 @@ def _build_artifact(
     )
 
 
+@dataclass(frozen=True)
+class _TargetIdentity:
+    """What makes two targets the same estimate."""
+
+    pipeline_name: str
+    config_hash: str | None
+    # The Apply Runtime LoRA steps as JSON text. They do not change the config hash, so they are named here.
+    runtime_lora_steps: str
+    width: int | None
+    height: int | None
+    num_frames: int | None
+
+
 def _deduplicate_targets(targets: list[WorkflowEstimateTarget]) -> list[WorkflowEstimateTarget]:
-    unique: dict[tuple[str, str | None, str, int | None, int | None, int | None], WorkflowEstimateTarget] = {}
+    unique: dict[_TargetIdentity, WorkflowEstimateTarget] = {}
     for target in targets:
-        dimensions = target.dimensions
-        # Runtime LoRAs do not change the config hash, so they are part of the identity here.
         runtime_steps = [step.metadata for step in target.artifact.runtime_adapter_steps()]
-        key = (
-            target.artifact.pipeline_name,
-            target.artifact.config_hash,
-            json.dumps(runtime_steps, sort_keys=True),
-            dimensions.width,
-            dimensions.height,
-            dimensions.num_frames,
+        identity = _TargetIdentity(
+            pipeline_name=target.artifact.pipeline_name,
+            config_hash=target.artifact.config_hash,
+            runtime_lora_steps=json.dumps(runtime_steps, sort_keys=True),
+            width=target.dimensions.width,
+            height=target.dimensions.height,
+            num_frames=target.dimensions.num_frames,
         )
-        unique.setdefault(key, target)
+        unique.setdefault(identity, target)
     return list(unique.values())
