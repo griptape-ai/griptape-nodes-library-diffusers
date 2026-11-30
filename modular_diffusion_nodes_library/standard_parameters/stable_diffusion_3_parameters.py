@@ -20,6 +20,12 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 class StableDiffusion3PipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:StableDiffusion3Img2ImgPipeline"
+    _repo_ids: ClassVar[list[str]] = [
+        "stabilityai/stable-diffusion-3.5-large-turbo",
+        "stabilityai/stable-diffusion-3.5-large",
+        "stabilityai/stable-diffusion-3.5-medium",
+        "stabilityai/stable-diffusion-3-medium-diffusers",
+    ]
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -42,12 +48,7 @@ class StableDiffusion3PipelineParameters(ModularDiffusionPipelineTypePipelinePar
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=[
-                "stabilityai/stable-diffusion-3.5-large-turbo",
-                "stabilityai/stable-diffusion-3.5-large",
-                "stabilityai/stable-diffusion-3.5-medium",
-                "stabilityai/stable-diffusion-3-medium-diffusers",
-            ],
+            repo_ids=self._repo_ids,
             list_all_models=list_all_models,
         )
 

@@ -20,6 +20,13 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 class HunyuanVideo15ImageToVideoPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:HunyuanVideo15ImageToVideoPipeline"
+    _repo_ids: ClassVar[list[str]] = [
+        "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_i2v",
+        "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_i2v_distilled",
+        "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-720p_i2v",
+        "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-720p_i2v_distilled",
+        "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_i2v_step_distilled",
+    ]
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -34,13 +41,7 @@ class HunyuanVideo15ImageToVideoPipelineParameters(ModularDiffusionPipelineTypeP
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=[
-                "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_i2v",
-                "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_i2v_distilled",
-                "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-720p_i2v",
-                "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-720p_i2v_distilled",
-                "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_i2v_step_distilled",
-            ],
+            repo_ids=self._repo_ids,
             parameter_name="model",
             list_all_models=list_all_models,
         )

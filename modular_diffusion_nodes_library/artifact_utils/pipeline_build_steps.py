@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from importlib import import_module
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from modular_diffusion_nodes_library.artifact_utils.component_artifact import base_repo_ref
 from modular_diffusion_nodes_library.utils.lora_apply_utils import configure_loras_on_pipeline
 from modular_diffusion_nodes_library.utils.pipeline_utils import optimize_diffusion_pipeline
 
@@ -83,9 +84,14 @@ class LoadPipelineStep:
                 builder_class = getattr(module, self._builder_class_name)
                 return builder_class.build_pipeline_from_build_data(self._build_data)
             except Exception as e:
-                # Extract useful info from build_data
-                repo_info = self._build_data.get("base_repo_id", "unknown")
-                revision_info = self._build_data.get("base_revision")
+                # The Build Pipeline logs this chained error at its execution boundary.
+                base_repo = base_repo_ref(self._build_data)
+                repo_info = "unknown"
+                revision_info = None
+                if base_repo is not None:
+                    repo_info = base_repo.repo_id
+                    if base_repo.revision:
+                        revision_info = str(base_repo.revision)[:8]
                 pipeline_type = "unknown"
                 if builder_class is not None:
                     pipeline_type = builder_class.__name__
@@ -93,7 +99,7 @@ class LoadPipelineStep:
                 msg = f"Failed to build pipeline. Pipeline type: {pipeline_type}, Repo: {repo_info}"
                 if revision_info:
                     msg += f", Revision: {revision_info}"
-                msg += f". Original error: {e!s}"
+                msg += f".\n**Error:** {e!s}"
 
                 raise RuntimeError(msg) from e
 
