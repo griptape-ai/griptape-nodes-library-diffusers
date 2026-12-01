@@ -33,8 +33,13 @@ from modular_diffusion_nodes_library.component_loading.pipeline_type_registry im
     get_component_class,
     get_loadable_component_class,
 )
+from modular_diffusion_nodes_library.misc.single_file_key_fixes import (
+    adjust_single_file_config_model_type,
+    single_file_converter_fixes,
+)
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
+
 
 #: Names the concrete subclass in the wire form. Present in the wire form only.
 _COMPONENT_TAG = "__component_artifact__"
@@ -274,7 +279,9 @@ class ModelComponentArtifact(ComponentArtifact):
 
         return None
 
-    def _infer_single_file_model_type(self, *, model_types: tuple[str, ...], checkpoint: Any) -> str | None:
+    def _infer_single_file_model_type(
+        self, *, pipeline_cls: type, model_types: tuple[str, ...], checkpoint: Any
+    ) -> str | None:
         """Return the pipeline's own ``model_type`` to look up the file's config under, or None if it registers none.
 
         The guess from the key names picks the variant when it is one of this pipeline's types. Otherwise
@@ -290,6 +297,7 @@ class ModelComponentArtifact(ComponentArtifact):
             model_type = inferred_model_type
         elif model_types:
             model_type = model_types[0]
+        model_type = adjust_single_file_config_model_type(pipeline_cls, checkpoint, model_type)
         logger.info(
             "Inferred model_type='%s' (effective='%s') for %s from single file '%s'.",
             inferred_model_type,
@@ -397,7 +405,11 @@ class ModelComponentArtifact(ComponentArtifact):
             raise ConfigLoadError(
                 unsupported_file_format_message(component=self.component, file_path=self.file_path, reason=str(e))
             ) from e
-        model_type = self._infer_single_file_model_type(model_types=context.model_types, checkpoint=checkpoint)
+        model_type = self._infer_single_file_model_type(
+            pipeline_cls=pipeline_cls,
+            model_types=context.model_types,
+            checkpoint=checkpoint,
+        )
 
         base_repo_id = None
         base_revision = None
@@ -431,10 +443,20 @@ class ModelComponentArtifact(ComponentArtifact):
         candidate_repos += context.config_repos
         suggested_repos = list(dict.fromkeys(r for r in candidate_repos if r and r != config.repo_id))
         try:
-            component = component_cls.from_single_file(config=str(config.path), **kwargs)
+            if hasattr(component_cls, "from_single_file"):
+                with single_file_converter_fixes(loadable_name):
+                    component = component_cls.from_single_file(config=str(config.path), **kwargs)
+            else:
+                component = self._load_component_from_single_file(
+                    component_cls=component_cls,
+                    loadable_name=loadable_name,
+                    checkpoint=checkpoint,
+                    config_path=config.path,
+                    torch_dtype=getattr(torch, self.torch_dtype),
+                )
         except ImportError as e:
             raise ConfigLoadError(missing_package_message(component=self.component, file_path=self.file_path)) from e
-        except (SingleFileComponentError, NotImplementedError, ValueError, KeyError, IndexError, OSError) as e:
+        except (SingleFileComponentError, ValueError, KeyError, IndexError, OSError, RuntimeError) as e:
             # What diffusers raises when the file does not fit the config. The user sees `msg`; the log has this.
             logger.warning(
                 "%s: weights '%s' with config '%s' (pipeline_cls=%s, model_type='%s'). diffusers reported: %s",
@@ -482,6 +504,31 @@ class ModelComponentArtifact(ComponentArtifact):
         return component
 
     @staticmethod
+    def _load_component_from_single_file(
+        *, component_cls: type, loadable_name: str, checkpoint: Any, config_path: Path, torch_dtype: Any
+    ) -> Any:
+        """Load a registered Diffusers component whose class has no ``from_single_file`` method."""
+        from diffusers.loaders.single_file_model import (  # type: ignore[reportMissingImports]
+            SINGLE_FILE_LOADABLE_CLASSES,
+        )
+
+        config = component_cls.load_config(str(config_path))  # type: ignore[attr-defined]
+        component = component_cls.from_config(config)  # type: ignore[attr-defined]
+        component.to(dtype=torch_dtype)
+        with single_file_converter_fixes(loadable_name):
+            convert_checkpoint = SINGLE_FILE_LOADABLE_CLASSES[loadable_name]["checkpoint_mapping_fn"]
+            converted_checkpoint = convert_checkpoint(checkpoint=checkpoint, config=config)
+        try:
+            component.load_state_dict(converted_checkpoint, strict=True)
+        except RuntimeError as e:
+            msg = (
+                f"Attempted to load {loadable_name} from a single file. "
+                f"Failed because converted checkpoint weights do not match the config at '{config_path}': {e}"
+            )
+            raise ValueError(msg) from e
+        return component
+
+    @staticmethod
     def _key_fit(config_path: Path, *, component_cls: type, loadable_name: str, checkpoint: Any) -> KeyFit | None:
         """Compare a single file's weights with the model ``config_path`` describes, or None if that cannot be told.
 
@@ -507,8 +554,9 @@ class ModelComponentArtifact(ComponentArtifact):
             expected = model.state_dict()
             # Mirrors `from_single_file`, which loads a file whose keys are exactly the model's without converting.
             if set(converted) != set(expected):
-                mapping_fn = SINGLE_FILE_LOADABLE_CLASSES[loadable_name]["checkpoint_mapping_fn"]
-                converted = mapping_fn(checkpoint=converted, config=config)
+                with single_file_converter_fixes(loadable_name):
+                    mapping_fn = SINGLE_FILE_LOADABLE_CLASSES[loadable_name]["checkpoint_mapping_fn"]
+                    converted = mapping_fn(checkpoint=converted, config=config)
             parameters = dict(model.named_parameters())
         except (ImportError, OSError, TypeError, ValueError, LookupError, RuntimeError) as e:
             # A missing package (ImportError), an unreadable config (OSError), a config `from_config` rejects

@@ -186,6 +186,7 @@ def test_single_file_config_comes_from_the_base_repo_before_the_default_repo(
 
 
 def test_model_type_guess_is_limited_to_the_pipelines_own_types(monkeypatch: pytest.MonkeyPatch) -> None:
+    import diffusers
     import diffusers.loaders.single_file_utils as single_file_utils
 
     from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
@@ -198,6 +199,7 @@ def test_model_type_guess_is_limited_to_the_pipelines_own_types(monkeypatch: pyt
     def infer_for(pipeline_name: str, inferred_model_type: str) -> str | None:
         monkeypatch.setattr(single_file_utils, "infer_diffusers_model_type", lambda _checkpoint: inferred_model_type)
         return artifact._infer_single_file_model_type(  # noqa: SLF001
+            pipeline_cls=getattr(diffusers, pipeline_name),
             model_types=model_types_for_pipeline(pipeline_name),
             checkpoint={},
         )

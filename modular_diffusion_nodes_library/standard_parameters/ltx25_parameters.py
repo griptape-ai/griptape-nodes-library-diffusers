@@ -38,16 +38,14 @@ class _LTX25PipelineParametersBase(LTX2PipelineParameters):
             LTX2VideoTransformer3DModel,
         )
 
-        overrides.setdefault(
-            "transformer",
-            LTX2VideoTransformer3DModel.from_pretrained(
+        if "transformer" not in overrides:
+            overrides["transformer"] = LTX2VideoTransformer3DModel.from_pretrained(
                 pretrained_model_name_or_path=build_data["base_repo_id"],
                 subfolder=build_data["transformer_subfolder"],
                 revision=build_data["base_revision"],
                 torch_dtype=torch.bfloat16,
                 local_files_only=True,
-            ),
-        )
+            )
         return super()._build_pipeline_from_repo(build_data, overrides)
 
 
