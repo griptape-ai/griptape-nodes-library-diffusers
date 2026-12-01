@@ -1,4 +1,13 @@
-"""Extract memory-estimation inputs from workflow source without executing it."""
+"""Extract memory-estimation inputs from workflow source without executing it.
+
+The reader rebuilds each pipeline from the workflow graph: the pipeline builder's settings and the
+connections between nodes. It does not use the pipeline values saved on nodes, which record the last
+run and can be stale. Every Generate Latent and Estimate Pipeline Memory node is an estimate target.
+Its pipeline is found by walking its own `pipeline` input upstream to a builder, through Apply
+ControlNet and Apply Runtime LoRA nodes. Its size comes from the Create Noise Latent or Create Empty
+Latent node its latent input starts from. Both value encodings are read: pickled values (schema
+before 0.21) and plain literals wrapped in `decode_value` (0.21 and later).
+"""
 
 from __future__ import annotations
 
@@ -9,10 +18,11 @@ import json
 import os
 import pickle
 import re
-from dataclasses import dataclass
-from enum import Enum, StrEnum
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from griptape_nodes.exe_types.param_components.huggingface.huggingface_utils import list_repo_revisions_in_cache
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentSourceType,
@@ -28,118 +38,106 @@ from modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact
 from modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artifact import TextEncoderComponentArtifact
 from modular_diffusion_nodes_library.artifact_utils.tokenizer_component_artifact import TokenizerComponentArtifact
 from modular_diffusion_nodes_library.component_loading.component_slots import SLOT_DISPLAY_NAMES
+from modular_diffusion_nodes_library.nodes import load_component_node, load_scheduler_component_node
 from modular_diffusion_nodes_library.parameters.pipelinetype_parameters import MODULAR_PIPELINE_TYPE_PROVIDER_MAP
 from modular_diffusion_nodes_library.parameters.providers import Provider
 from modular_diffusion_nodes_library.utils.lora_apply_utils import LoraPipelineRuntimeAdapterStep
-from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec, normalize_loras
-from modular_diffusion_nodes_library.utils.pipeline_runtime_adapter_step import PipelineRuntimeAdapterStep
+from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec
 
-_ALLOWED_GLOBALS = {
-    "modular_diffusion_nodes_library.artifact_utils.pipeline_artifact": {
-        "DiffusionPipelineArtifact": DiffusionPipelineArtifact,
-        "ControlNetDiffusionPipelineArtifact": ControlNetDiffusionPipelineArtifact,
-    },
-    "modular_diffusion_nodes_library.artifact_utils.component_artifact": {
-        "ModelComponentArtifact": ModelComponentArtifact,
-        "ComponentSourceType": ComponentSourceType,
-        "HFRepoRef": HFRepoRef,
-    },
-    "modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artifact": {
-        "TextEncoderComponentArtifact": TextEncoderComponentArtifact,
-    },
-    "modular_diffusion_nodes_library.artifact_utils.tokenizer_component_artifact": {
-        "TokenizerComponentArtifact": TokenizerComponentArtifact,
-    },
-    "modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact": {
-        "SchedulerComponentArtifact": SchedulerComponentArtifact,
-    },
-    "modular_diffusion_nodes_library.utils.lora_apply_utils": {
-        "LoraPipelineRuntimeAdapterStep": LoraPipelineRuntimeAdapterStep,
-    },
-    "modular_diffusion_nodes_library.utils.lora_spec": {
-        "LoraSpec": LoraSpec,
-    },
-    "enum": {"Enum": Enum, "StrEnum": StrEnum},
+# Nodes that output a value typed on them, and the parameter holding it. A setting wired from one of
+# these is read from it; a setting wired from any other node is only known when the workflow runs.
+VALUE_NODE_PARAMETERS = {"IntegerInput": "integer", "FloatInput": "float", "BoolInput": "bool", "TextInput": "text"}
+
+# Parameter values the reader decodes, per node type. Everything else is skipped, so a saved output
+# the restricted unpickler rejects (a pipeline, an image, a ControlNet artifact) cannot block an estimate.
+_READ_PARAMETERS: dict[str, frozenset[str]] = {
+    "LatentDiffusionPipelineBuilderNode": frozenset(
+        {
+            "provider",
+            "pipeline_type",
+            "model",
+            "memory_optimization_strategy",
+            "attention_slicing",
+            "vae_slicing",
+            "vae_tiling",
+            "transformer_layerwise_casting",
+            "cpu_offload_strategy",
+            "quantization_mode",
+        }
+    ),
+    "NoiseLatentNode": frozenset({"width", "height", "num_frames"}),
+    "EmptyLatentNode": frozenset({"width", "height", "num_frames"}),
+    "LoadComponent": frozenset(
+        {"component", "source_type", "file_path", "config_source", "folder_path", "repo_id", "revision", "subfolder"}
+    ),
+    "LoadSchedulerComponent": frozenset(
+        {"scheduler_class", "source_type", "text_config", "config_path", "repo_id", "revision", "subfolder"}
+    ),
+    "ControlNetNode": frozenset({"controlnet_model"}),
+    "LoadLora": frozenset({"file_path", "weight", "trigger_phrase"}),
+    **{node_type: frozenset({parameter}) for node_type, parameter in VALUE_NODE_PARAMETERS.items()},
 }
+# Each entry of the `loras` list on these nodes is its own parameter, named with this prefix.
+LORA_LIST_NODE_TYPES = frozenset({"LatentDiffusionPipelineBuilderNode", "LoraActivationPipelineNode"})
+LORA_ENTRY_PREFIX = "loras_ParameterListUniqueParamID_"
+DIMENSION_PARAMETER_NAMES = ("width", "height", "num_frames")
 
-NEW_WORKFLOW_SCHEMA_VERSION = (0, 21, 0)
-PIPELINE_SETTING_NAMES = frozenset(
-    {
-        "provider",
-        "pipeline_type",
-        "model",
+PIPELINE_BUILDER_NODE_TYPE = "LatentDiffusionPipelineBuilderNode"
+CONTROLNET_BUILDER_NODE_TYPE = "ControlNetDiffusionPipelineBuilderNode"
+LORA_ACTIVATION_NODE_TYPE = "LoraActivationPipelineNode"
+NOISE_NODE_TYPES = frozenset({"NoiseLatentNode", "EmptyLatentNode"})
+GENERATE_NODE_TYPE = "DiffusionPipelineGenerateLatentNode"
+REROUTE_NODE_TYPE = "DotNode"
+# Estimate targets, the nodes that run a pipeline on a latent, and the name of their latent input.
+TARGET_LATENT_INPUTS = {
+    GENERATE_NODE_TYPE: "input_latent",
+    "PipelineMemoryEstimateNode": "latent",
+}
+# Nodes that hand a pipeline on unchanged, and the input it comes in on.
+PIPELINE_PASS_THROUGH_INPUTS = {
+    **dict.fromkeys(
+        [
+            *NOISE_NODE_TYPES,
+            GENERATE_NODE_TYPE,
+            "VaeDecodeNode",
+            "VaeEncodeNode",
+            "VaeMaskEncodeNode",
+            "PipelineMemoryEstimateNode",
+        ],
         "pipeline",
-        "lora_pipeline",
-        "memory_optimization_strategy",
-        "attention_slicing",
-        "vae_slicing",
-        "vae_tiling",
-        "transformer_layerwise_casting",
-        "cpu_offload_strategy",
-        "quantization_mode",
-        "loras",
-        "width",
-        "height",
-        "num_frames",
-        "component_overrides",
-        "component_output",
-        "component",
-        "source_type",
-        "file_path",
-        "config_source",
-        "folder_path",
-        "repo_id",
-        "revision",
-        "subfolder",
-        "scheduler_class",
-        "text_config",
-        "control_nets",
-        "controlnet_model",
-        "weight",
-        "trigger_phrase",
-        "control_net",
-    }
-)
-DIMENSION_PARAMETER_NAMES = frozenset({"width", "height", "num_frames"})
-COMPONENT_ARTIFACT_TYPES: dict[str, type] = {
-    "ModelComponentArtifact": ModelComponentArtifact,
-    "TextEncoderComponentArtifact": TextEncoderComponentArtifact,
-    "TokenizerComponentArtifact": TokenizerComponentArtifact,
-    "SchedulerComponentArtifact": SchedulerComponentArtifact,
+    ),
+    REROUTE_NODE_TYPE: "value",
 }
-
-PIPELINE_NODE_TYPES = frozenset(
-    {
-        "LatentDiffusionPipelineBuilderNode",
-        "NoiseLatentNode",
-        "EmptyLatentNode",
-        "DiffusionPipelineGenerateLatentNode",
-        "PipelineMemoryEstimateNode",
-    }
-)
+# Nodes whose output latent is the same size as their input latent, and that input.
+LATENT_PASS_THROUGH_INPUTS = {GENERATE_NODE_TYPE: "input_latent", REROUTE_NODE_TYPE: "value"}
 
 
 class WorkflowExtractionError(ValueError):
     """Raised when a workflow source does not contain supported static data."""
 
 
+class _UnreadableValueError(Exception):
+    """A saved value could not be decoded. The message completes "could not be read: ..."."""
+
+
 class _RestrictedUnpickler(pickle.Unpickler):
+    """Unpickles plain values only: numbers, text, booleans and containers of them.
+
+    Every setting the reader uses is one of those, so a class or function named in a pickle is never
+    looked up.
+    """
+
     def find_class(self, module: str, name: str) -> Any:
-        module_globals = _ALLOWED_GLOBALS.get(module)
-        if module_globals is None or name not in module_globals:
-            msg = f"Unsupported pickle global '{module}.{name}' in workflow source."
-            raise WorkflowExtractionError(msg)
-        return module_globals[name]
+        msg = f"its pickle names '{module}.{name}', and only plain values are unpickled"
+        raise _UnreadableValueError(msg)
 
 
 def _restricted_loads(payload: bytes) -> Any:
     try:
         return _RestrictedUnpickler(io.BytesIO(payload)).load()
-    except WorkflowExtractionError:
-        raise
     except (EOFError, pickle.PickleError, ValueError, TypeError, ImportError, AttributeError) as error:
-        msg = f"Could not decode a workflow pickle payload: {error}"
-        raise WorkflowExtractionError(msg) from error
+        msg = f"its pickle could not be decoded ({error})"
+        raise _UnreadableValueError(msg) from error
 
 
 def _literal_pickle_bytes(node: ast.AST) -> bytes | None:
@@ -182,76 +180,7 @@ def _node_type_from_create_call(call: ast.Call) -> str | None:
     return _string_or_name(_keyword_value(call, "node_type"))
 
 
-def _unique_key_from_subscript(node: ast.AST | None) -> str | None:
-    if not isinstance(node, ast.Subscript) or not isinstance(node.value, ast.Name):
-        return None
-    if node.value.id != "top_level_unique_values_dict":
-        return None
-    index = node.slice
-    if not isinstance(index, ast.Constant) or not isinstance(index.value, str):
-        return None
-    return index.value
-
-
-def _relevant_unique_keys(tree: ast.Module) -> set[str]:
-    keys: set[str] = set()
-    for statement in ast.walk(tree):
-        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Await):
-            continue
-        call = statement.value.value
-        if (
-            not isinstance(call, ast.Call)
-            or not isinstance(call.func, ast.Attribute)
-            or call.func.attr != "ahandle_request"
-        ):
-            continue
-        request = call.args[0] if len(call.args) == 1 else None
-        if not isinstance(request, ast.Call) or _request_name(request) != "SetParameterValueRequest":
-            continue
-        parameter_name = _string_or_name(_keyword_value(request, "parameter_name"))
-        value_key = _unique_key_from_subscript(_keyword_value(request, "value"))
-        if value_key is None:
-            continue
-        if parameter_name == "pipeline":
-            keys.add(value_key)
-            continue
-        if parameter_name in {"width", "height", "num_frames"}:
-            keys.add(value_key)
-            continue
-        if parameter_name in {"lora_pipeline", "loras", "pipeline"}:
-            keys.add(value_key)
-    return keys
-
-
-def _decode_unique_values(tree: ast.Module, relevant_keys: set[str]) -> dict[str, Any]:
-    assignments = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Assign)
-        and any(isinstance(target, ast.Name) and target.id == "top_level_unique_values_dict" for target in node.targets)
-    ]
-    if len(assignments) != 1:
-        raise WorkflowExtractionError("Expected exactly one top_level_unique_values_dict assignment.")
-
-    value = assignments[0].value
-    if not isinstance(value, ast.Dict):
-        raise WorkflowExtractionError("top_level_unique_values_dict must be a dictionary literal.")
-
-    decoded: dict[str, Any] = {}
-    for key_node, value_node in zip(value.keys, value.values, strict=True):
-        if not isinstance(key_node, ast.Constant) or not isinstance(key_node.value, str):
-            raise WorkflowExtractionError("Workflow unique-value keys must be string literals.")
-        payload = _literal_pickle_bytes(value_node)
-        if payload is None:
-            if key_node.value in relevant_keys:
-                raise WorkflowExtractionError(f"Workflow value '{key_node.value}' is not a literal pickle payload.")
-            continue
-        if key_node.value in relevant_keys:
-            decoded[key_node.value] = _restricted_loads(payload)
-    return decoded
-
-
-def _node_name_from_create_assignment(statement: ast.Assign) -> tuple[str, str] | None:
+def _create_node_request(statement: ast.Assign) -> ast.Call | None:
     request_result: ast.AST = statement.value
     if isinstance(request_result, ast.Attribute) and request_result.attr == "node_name":
         request_result = request_result.value
@@ -264,6 +193,22 @@ def _node_name_from_create_assignment(statement: ast.Assign) -> tuple[str, str] 
         return None
     request = call.args[0]
     if not isinstance(request, ast.Call):
+        return None
+    return request
+
+
+@dataclass(frozen=True)
+class _CreatedNode:
+    # The variable the workflow source assigns the node to, e.g. "node0_name".
+    name: str
+    node_type: str
+    # The name the editor shows, when the source gives one, e.g. "Create Noise Latents".
+    label: str | None
+
+
+def _node_from_create_assignment(statement: ast.Assign) -> _CreatedNode | None:
+    request = _create_node_request(statement)
+    if request is None:
         return None
     node_type = _node_type_from_create_call(request)
     node_metadata = _keyword_value(request, "node_metadata")
@@ -280,7 +225,11 @@ def _node_name_from_create_assignment(statement: ast.Assign) -> tuple[str, str] 
     targets = [target.id for target in statement.targets if isinstance(target, ast.Name)]
     if node_type is None or len(targets) != 1:
         return None
-    return targets[0], node_type
+    label_node = _keyword_value(request, "node_name")
+    label = None
+    if isinstance(label_node, ast.Constant) and isinstance(label_node.value, str):
+        label = label_node.value
+    return _CreatedNode(targets[0], node_type, label)
 
 
 @dataclass(frozen=True)
@@ -289,11 +238,13 @@ class WorkflowDimensionAssignment:
     width: int | None
     height: int | None
     num_frames: int | None
+    # Why a missing size is missing, for the message asking for --width, --height or --num-frames.
+    missing_reason: str | None = None
 
 
 @dataclass(frozen=True)
-class WorkflowBuilder:
-    """One pipeline and raw-dimension estimate target extracted from a workflow."""
+class WorkflowEstimateTarget:
+    """One generation to estimate: the pipeline wired into it and the size its latent starts with."""
 
     artifact: DiffusionPipelineArtifact
     dimensions: WorkflowDimensionAssignment
@@ -304,70 +255,30 @@ class WorkflowMemoryInput:
     """All source-only inputs needed to perform one memory estimate."""
 
     workflow_path: Path
-    builders: list[WorkflowBuilder]
+    targets: list[WorkflowEstimateTarget]
+    warnings: list[str] = field(default_factory=list)
+
+
+class _LatentSizeUnknownError(Exception):
+    """The latent reaching an estimate target only gets its size when the workflow runs."""
+
+
+@dataclass(frozen=True)
+class _Setting:
+    """One setting of a node before the workflow runs: its value, or why it has none yet.
+
+    `unknown` completes the sentence "its '<setting>' ...", for example "is wired from node 'Start Flow'
+    of type 'StartFlow', whose value is only known when the workflow runs".
+    """
+
+    value: Any = None
+    unknown: str | None = None
 
 
 def _integer_value(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value
-
-
-def _extract_request_values(
-    tree: ast.Module,
-    values: dict[str, Any],
-    node_types: dict[str, str],
-) -> tuple[list[WorkflowDimensionAssignment], dict[str, DiffusionPipelineArtifact]]:
-    dimensions: dict[str, dict[str, int | None]] = {}
-    pipelines: dict[str, DiffusionPipelineArtifact] = {}
-    for statement in ast.walk(tree):
-        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Await):
-            continue
-        call = statement.value.value
-        if (
-            not isinstance(call, ast.Call)
-            or not isinstance(call.func, ast.Attribute)
-            or call.func.attr != "ahandle_request"
-        ):
-            continue
-        request = call.args[0] if len(call.args) == 1 else None
-        if not isinstance(request, ast.Call) or _request_name(request) != "SetParameterValueRequest":
-            continue
-        node_name = _string_or_name(_keyword_value(request, "node_name"))
-        parameter_name = _string_or_name(_keyword_value(request, "parameter_name"))
-        value_key = _unique_key_from_subscript(_keyword_value(request, "value"))
-        if node_name is None or parameter_name is None or value_key is None:
-            continue
-
-        is_noise_dimension = node_types.get(node_name) in {"NoiseLatentNode", "EmptyLatentNode"} and parameter_name in {
-            "width",
-            "height",
-            "num_frames",
-        }
-        is_generation_pipeline = parameter_name == "pipeline" and node_types.get(node_name) in {
-            "NoiseLatentNode",
-            "EmptyLatentNode",
-            "DiffusionPipelineGenerateLatentNode",
-            "PipelineMemoryEstimateNode",
-        }
-        if not is_noise_dimension and not is_generation_pipeline:
-            continue
-        if value_key not in values:
-            raise WorkflowExtractionError(f"Workflow value '{value_key}' was not decoded.")
-
-        if is_noise_dimension:
-            assignment = dimensions.setdefault(node_name, {"width": None, "height": None, "num_frames": None})
-            assignment[parameter_name] = _integer_value(values[value_key])
-        if is_generation_pipeline:
-            value = values[value_key]
-            if isinstance(value, DiffusionPipelineArtifact):
-                pipelines[node_name] = value
-
-    dimension_values = [
-        WorkflowDimensionAssignment(node_name, item["width"], item["height"], item["num_frames"])
-        for node_name, item in dimensions.items()
-    ]
-    return dimension_values, pipelines
 
 
 def extract_workflow(path: Path) -> WorkflowMemoryInput:
@@ -379,113 +290,472 @@ def extract_workflow(path: Path) -> WorkflowMemoryInput:
         msg = f"Attempted to read workflow '{path}'. Failed because {error}."
         raise WorkflowExtractionError(msg) from error
 
-    schema_version = _workflow_schema_version(source)
-    if schema_version < NEW_WORKFLOW_SCHEMA_VERSION:
-        return _extract_legacy_workflow(path, tree)
-    return _extract_new_workflow(path, tree)
+    _require_schema_version(path, source)
+    graph = _read_graph(path, tree)
 
+    targets: list[WorkflowEstimateTarget] = []
+    warnings: list[str] = []
+    for node_name, node_type in graph.node_types.items():
+        # Find the port to trace for latent dimensions, e.g. Generate Latent's "input_latent".
+        latent_input = TARGET_LATENT_INPUTS.get(node_type)
+        if latent_input is None:
+            continue
+        try:
+            noise_node = _noise_node_feeding(graph, node_name, latent_input)
+        except _LatentSizeUnknownError as reason:
+            warnings.append(f"Skipped node {graph.label(node_name)}: {reason}.")
+            continue
+        artifact = _chain_artifact(graph, _pipeline_chain(graph, node_name))
+        targets.append(WorkflowEstimateTarget(artifact, _dimensions(graph, noise_node)))
 
-def _extract_legacy_workflow(path: Path, tree: ast.Module) -> WorkflowMemoryInput:
-    values = _decode_unique_values(tree, _relevant_unique_keys(tree))
-    node_types: dict[str, str] = {}
-    for statement in ast.walk(tree):
-        if isinstance(statement, ast.Assign):
-            created = _node_name_from_create_assignment(statement)
-            if created is not None:
-                node_types[created[0]] = created[1]
-
-    dimensions, pipelines = _extract_request_values(tree, values, node_types)
-    builders: list[WorkflowBuilder] = []
-    for node_name, artifact in pipelines.items():
-        matches = [item for item in dimensions if item.node_name == node_name]
-        if len(matches) == 1:
-            builders.append(WorkflowBuilder(artifact, matches[0]))
-
-    if not builders:
-        raise WorkflowExtractionError(
-            f"Workflow '{path}' has no unambiguous pipeline and NoiseLatentNode dimension assignments."
+    if not targets:
+        msg = " ".join(
+            [
+                f"Attempted to find an estimate target in workflow '{path}'. Failed because no Generate Latent",
+                "or Estimate Pipeline Memory node gets its latent from a Create Noise Latent or Create Empty",
+                "Latent node.",
+                *warnings,
+            ]
         )
-    return WorkflowMemoryInput(path, _deduplicate_builders(builders))
+        raise WorkflowExtractionError(msg)
+    return WorkflowMemoryInput(path, _deduplicate_targets(targets), warnings)
 
 
 _SCHEMA_VERSION_PATTERN = re.compile(r'^# schema_version = "([0-9]+(?:\.[0-9]+){1,2})"$', re.MULTILINE)
 
 
-def _workflow_schema_version(source: str) -> tuple[int, int, int]:
-    match = _SCHEMA_VERSION_PATTERN.search(source)
-    if match is None:
-        raise WorkflowExtractionError("Workflow metadata is missing a valid schema_version.")
-    parts = [int(part) for part in match.group(1).split(".")]
-    while len(parts) < 3:
-        parts.append(0)
-    return parts[0], parts[1], parts[2]
+def _require_schema_version(path: Path, source: str) -> None:
+    if _SCHEMA_VERSION_PATTERN.search(source) is None:
+        msg = f"Attempted to read workflow '{path}'. Failed because it has no valid '# schema_version' line."
+        raise WorkflowExtractionError(msg)
 
 
-def _extract_new_workflow(path: Path, tree: ast.Module) -> WorkflowMemoryInput:
-    node_types: dict[str, str] = {}
-    for statement in ast.walk(tree):
-        if isinstance(statement, ast.Assign):
-            created = _node_name_from_create_assignment(statement)
-            if created is not None:
-                node_types[created[0]] = created[1]
+@dataclass(frozen=True)
+class _Connection:
+    source_node: str
+    source_parameter: str
+    target_node: str
+    target_parameter: str
 
-    values_table = _literal_value_table(tree)
-    parameter_values, edges = _collect_new_workflow_data(tree, values_table)
-    node_types = _collect_node_types(tree)
-    component_artifacts = _component_artifacts_by_node(parameter_values, node_types)
-    controlnet_models = _controlnet_values_by_node(parameter_values, node_types)
-    lora_values = _lora_values_by_node(parameter_values, node_types)
-    builders: list[WorkflowBuilder] = []
-    builder_nodes = [
-        name for name, node_type in node_types.items() if node_type == "LatentDiffusionPipelineBuilderNode"
-    ]
-    for builder_node in builder_nodes:
-        values = parameter_values.get(builder_node, {})
-        if not {"provider", "pipeline_type"} <= values.keys():
-            continue
-        pipeline_type = values["pipeline_type"]
-        provider = values["provider"]
-        if pipeline_type == "FluxFillPipeline" and provider == "Flux":
-            values["model"] = "black-forest-labs/FLUX.1-Fill-dev"
-        builder_values = dict(values)
-        builder_values["loras"] = _resolve_fused_loras(builder_node, edges, lora_values, values.get("loras", []))
-        runtime_loras = _resolve_runtime_loras(builder_node, edges, lora_values, node_types, parameter_values)
-        component_overrides = _resolve_component_overrides(builder_node, edges, component_artifacts)
-        artifact = _build_new_workflow_artifact(builder_values, component_overrides)
-        controlnet_nodes = _connected_controlnet_nodes(builder_node, node_types, edges)
-        connected_controlnets = _connected_controlnet_models(controlnet_nodes, edges, controlnet_models)
-        if connected_controlnets:
-            artifact = _add_controlnet_artifact(artifact, connected_controlnets)
-        artifact = _add_runtime_loras(artifact, runtime_loras)
 
-        dimension_nodes = _connected_dimension_nodes(builder_node, node_types, edges)
-        if not dimension_nodes:
-            pipeline_nodes = _connected_pipeline_nodes(builder_node, node_types, edges)
-            dimensions = WorkflowDimensionAssignment(builder_node, None, None, None)
-            if any(
-                node_types.get(target_node) in {"DiffusionPipelineGenerateLatentNode", "PipelineMemoryEstimateNode"}
-                for target_node in pipeline_nodes
-            ):
-                builders.append(WorkflowBuilder(artifact, dimensions))
-        else:
-            for dimension_node in dimension_nodes:
-                dimensions = parameter_values.get(dimension_node, {})
-                assignment = WorkflowDimensionAssignment(
-                    dimension_node,
-                    _integer_value(dimensions.get("width")),
-                    _integer_value(dimensions.get("height")),
-                    _integer_value(dimensions.get("num_frames")),
-                )
-                builders.append(WorkflowBuilder(artifact, assignment))
+@dataclass(frozen=True)
+class _WorkflowGraph:
+    """What the workflow source states: its nodes, the values saved on them, and their connections."""
 
-    if not builders:
-        raise WorkflowExtractionError(
-            f"Workflow '{path}' does not contain a supported Build Pipeline node connected to a NoiseLatentNode or EmptyLatentNode."
+    # Source file named in errors, e.g. Path("workflows/templates/Text2Image.py").
+    path: Path
+
+    # Node kinds used to recognize estimate targets, e.g. {"node0_name": "NoiseLatentNode"}.
+    node_types: dict[str, str]
+
+    # Editor names used in messages, e.g. {"node0_name": "Create Noise Latents"}.
+    node_labels: dict[str, str]
+
+    # Decoded values saved on the nodes, e.g. {"node0_name": {"width": 1024}}. The saved value of a wired
+    # input only records the last run, so settings are read with `_setting` and `_settings`, which
+    # follow the wires.
+    saved_values: dict[str, dict[str, Any]]
+
+    # Saved values that could not be decoded, and why, e.g. {"node0_name": {"width": "could not be read: ..."}}.
+    unreadable_values: dict[str, dict[str, str]]
+
+    # Wires followed upstream, e.g. node18_name.pipeline -> node0_name.pipeline.
+    connections: list[_Connection]
+
+    def label(self, node_name: str) -> str:
+        """The node's name as the editor shows it, falling back to its name in the workflow source."""
+        return f"'{self.node_labels.get(node_name, node_name)}'"
+
+    def incoming(self, node_name: str, parameter_name: str) -> _Connection | None:
+        for connection in self.connections:
+            if connection.target_node == node_name and connection.target_parameter == parameter_name:
+                return connection
+        return None
+
+
+def _read_graph(path: Path, tree: ast.Module) -> _WorkflowGraph:
+    nodes = _created_nodes(tree)
+    node_types = {node.name: node.node_type for node in nodes}
+    node_labels = {node.name: node.label for node in nodes if node.label}
+    saved = _read_saved_values(tree, node_types, _literal_value_table(path, tree))
+    return _WorkflowGraph(path, node_types, node_labels, saved.values, saved.unreadable, _read_connections(tree))
+
+
+def _setting(graph: _WorkflowGraph, node_name: str, parameter_name: str) -> _Setting:
+    """Return one setting of a node: what its wire delivers, or with no wire the value saved on it."""
+    connection = graph.incoming(node_name, parameter_name)
+    if connection is not None:
+        return _wired_setting(graph, connection, visited={node_name})
+    unreadable = graph.unreadable_values.get(node_name, {}).get(parameter_name)
+    if unreadable is not None:
+        return _Setting(unknown=unreadable)
+    return _Setting(value=graph.saved_values.get(node_name, {}).get(parameter_name))
+
+
+def _wired_setting(graph: _WorkflowGraph, connection: _Connection, visited: set[str]) -> _Setting:
+    """Follow reroutes and value nodes to a saved value, or say why the wire has no value yet."""
+    connection = _through_reroutes(graph, connection)
+    source = connection.source_node
+    if source in visited:
+        msg = (
+            f"Attempted to read the settings wired into node {graph.label(connection.target_node)} in workflow "
+            f"'{graph.path}'. Failed because the wires loop back to node {graph.label(source)}."
         )
-    return WorkflowMemoryInput(path, _deduplicate_builders(builders))
+        raise WorkflowExtractionError(msg)
+    source_type = graph.node_types.get(source, "")
+    source_label = graph.node_labels.get(source, source)
+    value_parameter = VALUE_NODE_PARAMETERS.get(source_type)
+    if value_parameter is None or connection.source_parameter != value_parameter:
+        return _Setting(
+            unknown=f"is wired from node '{source_label}' of type '{source_type}', whose value is only known "
+            "when the workflow runs"
+        )
+    upstream = graph.incoming(source, value_parameter)
+    if upstream is not None:
+        return _wired_setting(graph, upstream, visited | {source})
+    unreadable = graph.unreadable_values.get(source, {}).get(value_parameter)
+    if unreadable is not None:
+        return _Setting(unknown=f"is wired from node '{source_label}', whose value {unreadable}")
+    return _Setting(value=graph.saved_values.get(source, {}).get(value_parameter))
 
 
-def _literal_value_table(tree: ast.Module) -> dict[str, ast.expr]:
+def _through_reroutes(graph: _WorkflowGraph, connection: _Connection) -> _Connection:
+    """Return the connection that feeds `connection` once reroute dots on the way are skipped."""
+    visited: set[str] = set()
+    while graph.node_types.get(connection.source_node) == REROUTE_NODE_TYPE:
+        reroute = connection.source_node
+        upstream = graph.incoming(reroute, "value")
+        if upstream is None or reroute in visited:
+            msg = (
+                f"Attempted to follow the wire into node {graph.label(connection.target_node)} in workflow "
+                f"'{graph.path}'. Failed because reroute node {graph.label(reroute)} on the way has no input."
+            )
+            raise WorkflowExtractionError(msg)
+        visited.add(reroute)
+        connection = upstream
+    return connection
+
+
+def _settings(graph: _WorkflowGraph, node_name: str) -> dict[str, Any]:
+    """Return the node's settings as they are before the workflow runs, following the wires into them.
+
+    Raise if one of them has no value yet. LoRA list entries are left out: `_loras_feeding` reads those.
+    """
+    node_type = graph.node_types.get(node_name, "")
+    wired = [
+        connection.target_parameter
+        for connection in graph.connections
+        if connection.target_node == node_name and _is_read_parameter(node_type, connection.target_parameter)
+    ]
+    names = [*graph.saved_values.get(node_name, {}), *graph.unreadable_values.get(node_name, {}), *wired]
+    settings: dict[str, Any] = {}
+    for name in dict.fromkeys(names):
+        if name.startswith(LORA_ENTRY_PREFIX):
+            continue
+        setting = _setting(graph, node_name, name)
+        if setting.unknown is not None:
+            msg = (
+                f"Attempted to read node {graph.label(node_name)} in workflow '{graph.path}'. Failed because its "
+                f"'{name}' {setting.unknown}."
+            )
+            raise WorkflowExtractionError(msg)
+        if setting.value is not None:
+            settings[name] = setting.value
+    return settings
+
+
+class _UpstreamWalkError(Exception):
+    def __init__(
+        self, reason: Literal["disconnected", "cycle", "unsupported"], node_name: str, input_name: str
+    ) -> None:
+        super().__init__(reason, node_name, input_name)
+        self.reason = reason
+        self.node_name = node_name
+        self.input_name = input_name
+
+
+def _walk_upstream(
+    graph: _WorkflowGraph,
+    target_node: str,
+    input_name: str,
+    *,
+    input_by_type: dict[str, str],
+    stop_types: frozenset[str],
+) -> list[str]:
+    """Return the wired path from the target through the first node with a stopping type."""
+    path = [target_node]
+    visited = {target_node}
+    node_name = target_node
+    node_type = graph.node_types[target_node]
+    while node_type not in stop_types:
+        connection = graph.incoming(node_name, input_name)
+        if connection is None:
+            raise _UpstreamWalkError("disconnected", node_name, input_name)
+        node_name = connection.source_node
+        node_type = graph.node_types.get(node_name, "")
+        if node_name in visited:
+            raise _UpstreamWalkError("cycle", node_name, input_name)
+        visited.add(node_name)
+        path.append(node_name)
+        if node_type not in stop_types:
+            next_input = input_by_type.get(node_type)
+            if next_input is None:
+                raise _UpstreamWalkError("unsupported", node_name, input_name)
+            input_name = next_input
+    return path
+
+
+def _noise_node_feeding(graph: _WorkflowGraph, target_node: str, latent_input: str) -> str:
+    """Return the noise node the latent reaching `target_node` starts from.
+
+    Earlier Generate Latent nodes and reroutes keep the latent's size, so they are followed through.
+    Raises `_LatentSizeUnknownError` when the latent starts anywhere else, such as Encode Media.
+    """
+    try:
+        path = _walk_upstream(
+            graph, target_node, latent_input, input_by_type=LATENT_PASS_THROUGH_INPUTS, stop_types=NOISE_NODE_TYPES
+        )
+    except _UpstreamWalkError as error:
+        label = graph.label(error.node_name)
+        if error.reason == "disconnected":
+            msg = f"the '{error.input_name}' input of node {label} is not connected"
+            raise _LatentSizeUnknownError(msg) from error
+        if error.reason == "cycle":
+            msg = (
+                f"Attempted to trace the latent of node {graph.label(target_node)} in workflow '{graph.path}'. "
+                f"Failed because its latent connections loop back to node {label}."
+            )
+            raise WorkflowExtractionError(msg) from error
+        node_type = graph.node_types.get(error.node_name, "")
+        msg = (
+            f"its latent comes from node {label} of type '{node_type}', which this command "
+            "cannot trace back to a Create Noise Latent or Create Empty Latent node"
+        )
+        raise _LatentSizeUnknownError(msg) from error
+    return path[-1]
+
+
+def _pipeline_chain(graph: _WorkflowGraph, target_node: str) -> list[str]:
+    """Follow `target_node`'s `pipeline` input backward to the Pipeline Builder.
+
+    Return any Apply ControlNet and Apply Runtime LoRA nodes closest to the target first,
+    with the Pipeline Builder last. Skip pass-through nodes such as reroute dots.
+    """
+    input_by_type = {
+        **PIPELINE_PASS_THROUGH_INPUTS,
+        CONTROLNET_BUILDER_NODE_TYPE: "pipeline",
+        LORA_ACTIVATION_NODE_TYPE: "pipeline",
+    }
+    try:
+        path = _walk_upstream(
+            graph,
+            target_node,
+            "pipeline",
+            input_by_type=input_by_type,
+            stop_types=frozenset({PIPELINE_BUILDER_NODE_TYPE}),
+        )
+    except _UpstreamWalkError as error:
+        label = graph.label(error.node_name)
+        if error.reason == "disconnected":
+            reason = f"the '{error.input_name}' input of node {label} is not connected."
+        elif error.reason == "cycle":
+            reason = f"its pipeline connections loop back to node {label}."
+        else:
+            node_type = graph.node_types.get(error.node_name, "")
+            reason = f"it passes through node {label} of unsupported type '{node_type}'."
+        msg = (
+            f"Attempted to resolve the pipeline for node {graph.label(target_node)} in workflow "
+            f"'{graph.path}'. Failed because {reason}"
+        )
+        raise WorkflowExtractionError(msg) from error
+    return [node for node in path[1:] if graph.node_types[node] not in PIPELINE_PASS_THROUGH_INPUTS]
+
+
+def _chain_artifact(graph: _WorkflowGraph, chain: list[str]) -> DiffusionPipelineArtifact:
+    artifact = _builder_artifact(graph, chain[-1])
+    for node_name in reversed(chain[:-1]):
+        if graph.node_types[node_name] == CONTROLNET_BUILDER_NODE_TYPE:
+            if isinstance(artifact, ControlNetDiffusionPipelineArtifact):
+                msg = (
+                    f"Attempted to read Apply ControlNet node {graph.label(node_name)} in workflow '{graph.path}'. "
+                    "Failed because its input pipeline already has ControlNets applied, which the node refuses."
+                )
+                raise WorkflowExtractionError(msg)
+            artifact = _add_controlnet_artifact(artifact, _controlnet_models_feeding(graph, node_name))
+        else:
+            artifact = _activate_loras(artifact, _loras_feeding(graph, node_name))
+    return artifact
+
+
+def _activate_loras(artifact: DiffusionPipelineArtifact, loras: dict[str, LoraSpec]) -> DiffusionPipelineArtifact:
+    # As in the Apply Runtime LoRA node: without LoRAs the pipeline passes through unchanged.
+    if not loras:
+        return artifact
+    return artifact.with_additional_runtime_adapter_steps([LoraPipelineRuntimeAdapterStep(loras)])
+
+
+def _builder_artifact(graph: _WorkflowGraph, builder_node: str) -> DiffusionPipelineArtifact:
+    """Rebuild the pipeline description from the builder's settings without loading weights.
+
+    Include wired component overrides and LoRAs fused by the builder, not runtime adapters.
+    """
+    values = _settings(graph, builder_node)
+    if "provider" not in values or "pipeline_type" not in values:
+        msg = (
+            f"Attempted to read pipeline builder {graph.label(builder_node)} in workflow '{graph.path}'. "
+            "Failed because it has no saved provider and pipeline_type."
+        )
+        raise WorkflowExtractionError(msg)
+    values["loras"] = list(_loras_feeding(graph, builder_node).values())
+    builder = f"pipeline builder {graph.label(builder_node)} in workflow '{graph.path}'"
+    return _artifact_from_builder_settings(values, _component_overrides_feeding(graph, builder_node), builder)
+
+
+def _dimensions(graph: _WorkflowGraph, noise_node: str) -> WorkflowDimensionAssignment:
+    """Read the noise node's dimensions without running the workflow.
+
+    Leave a dimension that has no value yet unset and record why, so the CLI can explain
+    what's missing if no size is supplied on the command line.
+    """
+    sizes = {name: _setting(graph, noise_node, name) for name in DIMENSION_PARAMETER_NAMES}
+    unknown = [f"its '{name}' {size.unknown}" for name, size in sizes.items() if size.unknown is not None]
+    missing_reason = None
+    if unknown:
+        missing_reason = f"Node {graph.label(noise_node)}: " + "; ".join(unknown) + "."
+    return WorkflowDimensionAssignment(
+        graph.node_labels.get(noise_node, noise_node),
+        _integer_value(sizes["width"].value),
+        _integer_value(sizes["height"].value),
+        _integer_value(sizes["num_frames"].value),
+        missing_reason,
+    )
+
+
+def _loras_feeding(graph: _WorkflowGraph, node_name: str) -> dict[str, LoraSpec]:
+    # Each entry of the node's `loras` list is read from the Load LoRA node connected to it. The saved
+    # value of a connected entry, and of the list as a whole, only records the last run, so it is never
+    # used. An entry cannot be filled any other way: the list has no property mode, and the engine
+    # clears an entry when its connection is removed, leaving an empty placeholder.
+    connected_entries = {
+        connection.target_parameter: connection
+        for connection in graph.connections
+        if connection.target_node == node_name
+        and (connection.target_parameter == "loras" or connection.target_parameter.startswith(LORA_ENTRY_PREFIX))
+    }
+    # An entry holds something when its saved value is not empty, or is there but could not be decoded.
+    filled = [name for name, value in graph.saved_values.get(node_name, {}).items() if value not in (None, [], {})]
+    filled.extend(graph.unreadable_values.get(node_name, {}))
+    for name in filled:
+        # Fail if the name has the LoRA prefix, the saved value is non-empty, and nothing is wired to it.
+        if not name.startswith(LORA_ENTRY_PREFIX) or name in connected_entries:
+            continue
+        msg = (
+            f"Attempted to read LoRAs of node {graph.label(node_name)} in workflow '{graph.path}'. Failed "
+            f"because its LoRA entry '{name}' has a saved value but nothing is connected to it. A LoRA entry "
+            "can only be filled by connecting a Load LoRA node."
+        )
+        raise WorkflowExtractionError(msg)
+
+    loras: dict[str, LoraSpec] = {}
+    for connection in connected_entries.values():
+        spec = _lora_from_load_lora_node(graph, node_name, connection)
+        # As in the nodes: the last entry wins when two entries name the same file.
+        loras[spec.path] = spec
+    return loras
+
+
+def _lora_from_load_lora_node(graph: _WorkflowGraph, node_name: str, connection: _Connection) -> LoraSpec:
+    """Follow the wire to Load LoRA and return its adapter spec."""
+    source = _through_reroutes(graph, connection).source_node
+    source_type = graph.node_types.get(source, "")
+    if source_type != "LoadLora":
+        msg = (
+            f"Attempted to read LoRAs of node {graph.label(node_name)} in workflow '{graph.path}'. Failed "
+            f"because one of them comes from node {graph.label(source)} of type '{source_type}', whose value "
+            "is only known when the workflow runs."
+        )
+        raise WorkflowExtractionError(msg)
+    values = _settings(graph, source)
+    file_path = values.get("file_path")
+    if not isinstance(file_path, str) or not file_path:
+        msg = (
+            f"Attempted to read LoRAs of node {graph.label(node_name)} in workflow '{graph.path}'. "
+            f"Failed because Load LoRA node {graph.label(source)} has no file selected."
+        )
+        raise WorkflowExtractionError(msg)
+    raw_lora = {
+        "path": _expand_component_path(file_path),
+        "weight": values.get("weight", 1.0),
+        "trigger_phrase": values.get("trigger_phrase") or None,
+    }
+    try:
+        return LoraSpec.from_raw(raw_lora)
+    except (TypeError, ValueError) as error:
+        msg = f"Attempted to read LoRAs of node {graph.label(node_name)} in workflow '{graph.path}'. Failed because {error}"
+        raise WorkflowExtractionError(msg) from error
+
+
+def _controlnet_models_feeding(graph: _WorkflowGraph, controlnet_builder_node: str) -> list[str]:
+    """Follow the builder's `control_nets` inputs and return the selected ControlNet repository IDs."""
+    models: list[str] = []
+    for connection in graph.connections:
+        if connection.target_node != controlnet_builder_node:
+            continue
+        if not connection.target_parameter.startswith("control_nets"):
+            continue
+        source = _through_reroutes(graph, connection).source_node
+        source_type = graph.node_types.get(source, "")
+        if source_type != "ControlNetNode":
+            msg = (
+                f"Attempted to read ControlNets of node {graph.label(controlnet_builder_node)} in workflow "
+                f"'{graph.path}'. Failed because one of them comes from node {graph.label(source)} of type "
+                f"'{source_type}', which is not a Load ControlNet node."
+            )
+            raise WorkflowExtractionError(msg)
+        model = _settings(graph, source).get("controlnet_model")
+        if not isinstance(model, str) or not model:
+            msg = (
+                f"Attempted to read ControlNets of node {graph.label(controlnet_builder_node)} in workflow "
+                f"'{graph.path}'. Failed because Load ControlNet node {graph.label(source)} has no model selected."
+            )
+            raise WorkflowExtractionError(msg)
+        models.append(_parse_model_selection(model).repo_id)
+    if not models:
+        msg = (
+            f"Attempted to read ControlNets of node {graph.label(controlnet_builder_node)} in workflow '{graph.path}'. "
+            "Failed because no ControlNet node with a selected model is connected to it."
+        )
+        raise WorkflowExtractionError(msg)
+    return models
+
+
+def _component_overrides_feeding(graph: _WorkflowGraph, builder_node: str) -> dict[str, Any]:
+    """Read wired component overrides into a dict keyed by slot, e.g. `component_vae` becomes `vae`."""
+    overrides: dict[str, Any] = {}
+    for connection in graph.connections:
+        if connection.target_node != builder_node or not connection.target_parameter.startswith("component_"):
+            continue
+        source = _through_reroutes(graph, connection).source_node
+        source_type = graph.node_types.get(source, "")
+        if source_type == "LoadComponent":
+            artifact = _model_component_from_values(_settings(graph, source))
+        elif source_type == "LoadSchedulerComponent":
+            node = f"Load Scheduler node {graph.label(source)} in workflow '{graph.path}'"
+            artifact = _scheduler_component_from_values(_settings(graph, source), node)
+        else:
+            msg = (
+                f"Attempted to read component overrides of pipeline builder {graph.label(builder_node)} in workflow "
+                f"'{graph.path}'. Failed because '{connection.target_parameter}' comes from node {graph.label(source)} "
+                f"of type '{source_type}', which is not a Load Component or Load Scheduler node."
+            )
+            raise WorkflowExtractionError(msg)
+        # As in the builder node: a component node whose settings are incomplete emits nothing.
+        if artifact is not None:
+            overrides[connection.target_parameter.removeprefix("component_")] = artifact
+    return overrides
+
+
+def _literal_value_table(path: Path, tree: ast.Module) -> dict[str, ast.expr]:
     assignments = [
         node
         for node in ast.walk(tree)
@@ -493,18 +763,40 @@ def _literal_value_table(tree: ast.Module) -> dict[str, ast.expr]:
         and any(isinstance(target, ast.Name) and target.id == "top_level_unique_values_dict" for target in node.targets)
     ]
     if len(assignments) != 1 or not isinstance(assignments[0].value, ast.Dict):
-        raise WorkflowExtractionError("Expected one literal top_level_unique_values_dict in new-schema workflow.")
+        msg = (
+            f"Attempted to read workflow '{path}'. Failed because it does not have exactly one literal "
+            "top_level_unique_values_dict."
+        )
+        raise WorkflowExtractionError(msg)
 
     table: dict[str, ast.expr] = {}
     for key_node, value_node in zip(assignments[0].value.keys, assignments[0].value.values, strict=True):
         if not isinstance(key_node, ast.Constant) or not isinstance(key_node.value, str):
-            raise WorkflowExtractionError("Workflow unique-value keys must be string literals.")
+            msg = (
+                f"Attempted to read workflow '{path}'. Failed because a key of its top_level_unique_values_dict "
+                "is not a string literal."
+            )
+            raise WorkflowExtractionError(msg)
         if value_node is not None:
             table[key_node.value] = value_node
     return table
 
 
+def _resolve_table_entry(node: ast.expr) -> Any:
+    # A table entry is a pickle payload or a plain literal. It is never resolved through the
+    # table again, so entries that reference each other cannot recurse.
+    payload = _literal_pickle_bytes(node)
+    if payload is not None:
+        return _restricted_loads(payload)
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError) as error:
+        msg = "its entry in the value table is not a literal value"
+        raise _UnreadableValueError(msg) from error
+
+
 def _resolve_literal_expression(node: ast.expr, values_table: dict[str, ast.expr]) -> Any:
+    """Decode a saved value. Raises `_UnreadableValueError`, whose message says why it could not be read."""
     if (
         isinstance(node, ast.Call)
         and _request_name(node) == "decode_value"
@@ -513,30 +805,42 @@ def _resolve_literal_expression(node: ast.expr, values_table: dict[str, ast.expr
     ):
         node = node.args[0]
 
+    payload = _literal_pickle_bytes(node)
+    if payload is not None:
+        return _restricted_loads(payload)
+
     if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
         if node.value.id != "top_level_unique_values_dict":
-            raise WorkflowExtractionError("Workflow value references an unsupported table.")
+            msg = "it refers to a table other than top_level_unique_values_dict"
+            raise _UnreadableValueError(msg)
         key_node = node.slice
         if not isinstance(key_node, ast.Constant) or not isinstance(key_node.value, str):
-            raise WorkflowExtractionError("Workflow unique-value reference must use a string literal key.")
+            msg = "its value-table key is not a string literal"
+            raise _UnreadableValueError(msg)
         value_node = values_table.get(key_node.value)
         if value_node is None:
-            raise WorkflowExtractionError(f"Workflow value '{key_node.value}' was not found in its value table.")
-        try:
-            return ast.literal_eval(value_node)
-        except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError) as error:
-            raise WorkflowExtractionError(
-                f"Workflow value '{key_node.value}' is not a supported literal value."
-            ) from error
+            msg = f"its key '{key_node.value}' is not in the value table"
+            raise _UnreadableValueError(msg)
+        return _resolve_table_entry(value_node)
 
     try:
         return ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError) as error:
-        raise WorkflowExtractionError("Workflow parameter value is not a supported literal expression.") from error
+        msg = "it is not a literal value"
+        raise _UnreadableValueError(msg) from error
 
 
-def _node_context_regions(tree: ast.Module) -> list[tuple[int, int, str | None]]:
-    regions: list[tuple[int, int, str | None]] = []
+@dataclass(frozen=True)
+class _NodeContextRegion:
+    """The lines of one `with ...node(variable):` block, whose requests apply to that node."""
+
+    first_line: int
+    last_line: int
+    node_name: str | None
+
+
+def _node_context_regions(tree: ast.Module) -> list[_NodeContextRegion]:
+    regions: list[_NodeContextRegion] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.With) or len(node.items) != 1:
             continue
@@ -549,16 +853,18 @@ def _node_context_regions(tree: ast.Module) -> list[tuple[int, int, str | None]]
             continue
         if len(context.args) != 1:
             continue
-        node_var = context.args[0].id if isinstance(context.args[0], ast.Name) else None
-        regions.append((node.lineno, node.end_lineno or node.lineno, node_var))
+        node_var = None
+        if isinstance(context.args[0], ast.Name):
+            node_var = context.args[0].id
+        regions.append(_NodeContextRegion(node.lineno, node.end_lineno or node.lineno, node_var))
     return regions
 
 
-def _node_context_for_line(regions: list[tuple[int, int, str | None]], line: int) -> str | None:
-    matches = [region for region in regions if region[0] <= line <= region[1]]
+def _node_context_for_line(regions: list[_NodeContextRegion], line: int) -> str | None:
+    matches = [region for region in regions if region.first_line <= line <= region.last_line]
     if not matches:
         return None
-    return max(matches, key=lambda region: region[0])[2]
+    return max(matches, key=lambda region: region.first_line).node_name
 
 
 def _request_calls(tree: ast.Module, request_name: str) -> list[ast.Call]:
@@ -566,38 +872,54 @@ def _request_calls(tree: ast.Module, request_name: str) -> list[ast.Call]:
     return sorted(calls, key=lambda call: (call.lineno, call.col_offset))
 
 
-def _collect_new_workflow_data(
-    tree: ast.Module, values_table: dict[str, ast.expr]
-) -> tuple[dict[str, dict[str, Any]], list[tuple[str, str, str, str]]]:
+@dataclass(frozen=True)
+class _SavedValues:
+    # Decoded values, e.g. {"node0_name": {"width": 1024}}.
+    values: dict[str, dict[str, Any]]
+    # Why each other saved value could not be decoded, e.g. {"node0_name": {"width": "could not be read: ..."}}.
+    unreadable: dict[str, dict[str, str]]
+
+
+def _read_saved_values(tree: ast.Module, node_types: dict[str, str], values_table: dict[str, ast.expr]) -> _SavedValues:
     regions = _node_context_regions(tree)
-    parameter_values: dict[str, dict[str, Any]] = {}
+    values: dict[str, dict[str, Any]] = {}
+    unreadable: dict[str, dict[str, str]] = {}
     for request_name in ("AddParameterToNodeRequest", "SetParameterValueRequest"):
         for request in _request_calls(tree, request_name):
             parameter_name = _string_or_name(_keyword_value(request, "parameter_name"))
-            if parameter_name not in PIPELINE_SETTING_NAMES:
-                continue
             if request_name == "AddParameterToNodeRequest":
                 node_name = _node_context_for_line(regions, request.lineno)
                 value_node = _keyword_value(request, "default_value")
             else:
-                if _string_or_name(_keyword_value(request, "is_output")) == "True":
-                    continue
-                node_name = _string_or_name(_keyword_value(request, "node_name"))
                 output_node = _keyword_value(request, "is_output")
                 if isinstance(output_node, ast.Constant) and output_node.value is True:
                     continue
+                node_name = _string_or_name(_keyword_value(request, "node_name"))
                 value_node = _keyword_value(request, "value")
-            if node_name is None or not isinstance(value_node, ast.expr):
+            if node_name is None or parameter_name is None or not isinstance(value_node, ast.expr):
+                continue
+            if not _is_read_parameter(node_types.get(node_name, ""), parameter_name):
                 continue
             try:
                 value = _resolve_literal_expression(value_node, values_table)
-            except WorkflowExtractionError:
-                if parameter_name in DIMENSION_PARAMETER_NAMES:
-                    continue
-                raise
-            parameter_values.setdefault(node_name, {})[parameter_name] = value
+            except _UnreadableValueError as error:
+                # Recorded, not raised: most saved values are never used, so this matters only if this one is.
+                values.get(node_name, {}).pop(parameter_name, None)
+                unreadable.setdefault(node_name, {})[parameter_name] = f"could not be read: {error}"
+                continue
+            unreadable.get(node_name, {}).pop(parameter_name, None)
+            values.setdefault(node_name, {})[parameter_name] = value
+    return _SavedValues(values, unreadable)
 
-    edges: list[tuple[str, str, str, str]] = []
+
+def _is_read_parameter(node_type: str, parameter_name: str) -> bool:
+    if node_type in LORA_LIST_NODE_TYPES and parameter_name.startswith(LORA_ENTRY_PREFIX):
+        return True
+    return parameter_name in _READ_PARAMETERS.get(node_type, frozenset())
+
+
+def _read_connections(tree: ast.Module) -> list[_Connection]:
+    connections: list[_Connection] = []
     for request in _request_calls(tree, "CreateConnectionRequest"):
         source_node = _string_or_name(_keyword_value(request, "source_node_name"))
         source_parameter = _string_or_name(_keyword_value(request, "source_parameter_name"))
@@ -605,191 +927,19 @@ def _collect_new_workflow_data(
         target_parameter = _string_or_name(_keyword_value(request, "target_parameter_name"))
         if source_node is None or source_parameter is None or target_node is None or target_parameter is None:
             continue
-        edges.append((source_node, source_parameter, target_node, target_parameter))
-    return parameter_values, edges
+        connections.append(_Connection(source_node, source_parameter, target_node, target_parameter))
+    return connections
 
 
-def _resolve_fused_loras(
-    builder_node: str,
-    edges: list[tuple[str, str, str, str]],
-    lora_values: dict[str, dict[str, Any]],
-    base_values: Any,
-) -> list[Any]:
-    result: list[Any] = []
-    if isinstance(base_values, list):
-        result.extend(value for value in base_values if value not in ([], {}))
-    connected_nodes = [
-        source_node
-        for source_node, source_parameter, target_node, target_parameter in edges
-        if target_node == builder_node
-        and target_parameter == "loras"
-        and source_parameter == "loras"
-        and source_node in lora_values
-    ]
-    result.extend(lora_values[node_name] for node_name in dict.fromkeys(connected_nodes))
-    return result
-
-
-def _pipeline_path_nodes(
-    source_node: str,
-    node_types: dict[str, str],
-    edges: list[tuple[str, str, str, str]],
-) -> set[str]:
-    reachable = {source_node}
-    pending = [source_node]
-    while pending:
-        current = pending.pop()
-        for edge_source, source_parameter, target_node, target_parameter in edges:
-            if (
-                edge_source == current
-                and source_parameter in {"pipeline", "controlnet_pipeline", "lora_pipeline"}
-                and target_parameter == "pipeline"
-                and target_node not in reachable
-            ):
-                reachable.add(target_node)
-                pending.append(target_node)
-    return reachable
-
-
-def _resolve_runtime_loras(
-    builder_node: str,
-    edges: list[tuple[str, str, str, str]],
-    lora_values: dict[str, dict[str, Any]],
-    node_types: dict[str, str],
-    parameter_values: dict[str, dict[str, Any]],
-) -> list[tuple[str, dict[str, Any]]]:
-    runtime: list[tuple[str, dict[str, Any]]] = []
-    reachable = _pipeline_path_nodes(builder_node, node_types, edges)
-    runtime_nodes = {node_name for node_name in reachable if node_types.get(node_name) == "LoraActivationPipelineNode"}
-    for runtime_node in runtime_nodes:
-        direct_loras = parameter_values.get(runtime_node, {}).get("loras", [])
-        if isinstance(direct_loras, list):
-            for raw_lora in direct_loras:
-                try:
-                    normalized = normalize_loras([raw_lora])
-                except (TypeError, ValueError) as error:
-                    raise WorkflowExtractionError(f"Could not reconstruct runtime LoRA: {error}") from error
-                runtime.extend(
-                    (runtime_node, {"path": item.path, "weight": item.weight}) for item in normalized.values()
-                )
-        for source_node, source_parameter, target_node, target_parameter in edges:
-            if (
-                target_node == runtime_node
-                and target_parameter.startswith("loras_")
-                and source_parameter == "loras"
-                and source_node in lora_values
-            ):
-                runtime.append((runtime_node, lora_values[source_node]))
-    return runtime
-
-
-def _connected_controlnet_nodes(
-    builder_node: str,
-    node_types: dict[str, str],
-    edges: list[tuple[str, str, str, str]],
-) -> list[str]:
-    nodes = [
-        source_node
-        for source_node, source_parameter, target_node, target_parameter in edges
-        if target_node == builder_node
-        and target_parameter == "pipeline"
-        and source_parameter == "pipeline"
-        and node_types.get(source_node) == "ControlNetDiffusionPipelineBuilderNode"
-    ]
-    return list(dict.fromkeys(nodes))
-
-
-def _connected_pipeline_nodes(
-    builder_node: str,
-    node_types: dict[str, str],
-    edges: list[tuple[str, str, str, str]],
-) -> list[str]:
-    nodes = [
-        target_node
-        for source_node, source_parameter, target_node, target_parameter in edges
-        if source_node == builder_node
-        and source_parameter == "pipeline"
-        and target_parameter == "pipeline"
-        and node_types.get(target_node)
-        in {"NoiseLatentNode", "EmptyLatentNode", "DiffusionPipelineGenerateLatentNode", "PipelineMemoryEstimateNode"}
-    ]
-    return list(dict.fromkeys(nodes))
-
-
-def _connected_dimension_nodes(
-    builder_node: str,
-    node_types: dict[str, str],
-    edges: list[tuple[str, str, str, str]],
-) -> list[str]:
-    supported_dimension_types = {"NoiseLatentNode", "EmptyLatentNode"}
-    targets = [
-        target_node
-        for source_node, source_parameter, target_node, target_parameter in edges
-        if source_node == builder_node
-        and source_parameter == "pipeline"
-        and target_parameter == "pipeline"
-        and node_types.get(target_node) in supported_dimension_types
-    ]
-    return list(dict.fromkeys(targets))
-
-
-def _collect_node_types(tree: ast.Module) -> dict[str, str]:
-    node_types: dict[str, str] = {}
+def _created_nodes(tree: ast.Module) -> list[_CreatedNode]:
+    nodes: list[_CreatedNode] = []
     for statement in ast.walk(tree):
-        if isinstance(statement, ast.Assign):
-            created = _node_name_from_create_assignment(statement)
-            if created is not None:
-                node_types[created[0]] = created[1]
-    return node_types
-
-
-def _controlnet_values_by_node(
-    parameter_values: dict[str, dict[str, Any]], node_types: dict[str, str]
-) -> dict[str, list[str]]:
-    controlnet_models: dict[str, list[str]] = {}
-    for node_name, node_type in node_types.items():
-        if node_type != "ControlNetNode":
+        if not isinstance(statement, ast.Assign):
             continue
-        model = parameter_values.get(node_name, {}).get("controlnet_model")
-        if isinstance(model, str) and model:
-            controlnet_models[node_name] = [_parse_model_selection(model)[0]]
-    return controlnet_models
-
-
-def _lora_values_by_node(
-    parameter_values: dict[str, dict[str, Any]], node_types: dict[str, str]
-) -> dict[str, dict[str, Any]]:
-    loras: dict[str, dict[str, Any]] = {}
-    for node_name, node_type in node_types.items():
-        if node_type != "LoadLora":
-            continue
-        values = parameter_values.get(node_name, {})
-        file_path = values.get("file_path")
-        if not isinstance(file_path, str) or not file_path:
-            continue
-        loras[node_name] = {
-            "path": _expand_component_path(file_path),
-            "weight": values.get("weight", 1.0),
-            "trigger_phrase": values.get("trigger_phrase") or None,
-        }
-    return loras
-
-
-def _component_artifacts_by_node(
-    parameter_values: dict[str, dict[str, Any]], node_types: dict[str, str]
-) -> dict[str, Any]:
-    artifacts: dict[str, Any] = {}
-    for node_name, values in parameter_values.items():
-        node_type = node_types.get(node_name)
-        if node_type == "LoadComponent":
-            artifact = _model_component_from_values(values)
-        elif node_type == "LoadSchedulerComponent":
-            artifact = _scheduler_component_from_values(values)
-        else:
-            continue
-        if artifact is not None:
-            artifacts[node_name] = artifact
-    return artifacts
+        created = _node_from_create_assignment(statement)
+        if created is not None:
+            nodes.append(created)
+    return nodes
 
 
 def _component_slot(values: dict[str, Any]) -> str | None:
@@ -820,24 +970,29 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         folder_path = values.get("folder_path")
         if not isinstance(folder_path, str) or not folder_path:
             return None
-        folder_path = _expand_component_path(folder_path)
+        folder_path = str(Path(_expand_component_path(folder_path)).absolute())
         return artifact_class(
-            load_id=_component_load_id("local_folder", slot, folder_path, "", "", ""),
+            load_id=_model_component_load_id(load_component_node._SOURCE_LOCAL_FOLDER, slot, path=folder_path),
             source_type=ComponentSourceType.LOCAL_DIR,
             component=slot,
-            file_path=_expand_component_path(folder_path),
+            file_path=folder_path,
         )
 
     if source_type == "HuggingFace Repo":
         repo_id = values.get("repo_id")
-        if not isinstance(repo_id, str) or not repo_id:
+        if not isinstance(repo_id, str) or not repo_id.strip():
             return None
         revision = values.get("revision") or "main"
         subfolder = values.get("subfolder") or ""
         if not isinstance(revision, str) or not isinstance(subfolder, str):
             return None
+        repo_id = repo_id.strip()
+        revision = revision.strip()
+        subfolder = subfolder.strip()
         return artifact_class(
-            load_id=_component_load_id("hf_repo", slot, "", "", repo_id, revision, subfolder),
+            load_id=_model_component_load_id(
+                load_component_node._SOURCE_HF_REPO, slot, repo_id=repo_id, revision=revision, subfolder=subfolder
+            ),
             source_type=ComponentSourceType.HF_REPO,
             component=slot,
             repo_ref=HFRepoRef(repo_id=repo_id, revision=revision, subfolder=subfolder),
@@ -850,11 +1005,13 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         config_source = values.get("config_source")
         if not isinstance(config_source, str) or not config_source:
             config_source = None
-        file_path = _expand_component_path(file_path)
+        file_path = str(Path(_expand_component_path(file_path)).absolute())
         if config_source is not None:
             config_source = _expand_component_path(config_source)
         return artifact_class(
-            load_id=_component_load_id("single_file", slot, file_path, config_source or "", "", ""),
+            load_id=_model_component_load_id(
+                load_component_node._SOURCE_SINGLE_FILE, slot, path=file_path, config_source=config_source or ""
+            ),
             source_type=ComponentSourceType.SINGLE_FILE,
             component=slot,
             file_path=file_path,
@@ -863,7 +1020,7 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
     return None
 
 
-def _scheduler_component_from_values(values: dict[str, Any]) -> SchedulerComponentArtifact | None:
+def _scheduler_component_from_values(values: dict[str, Any], node: str) -> SchedulerComponentArtifact | None:
     scheduler_class = values.get("scheduler_class")
     source_type = values.get("source_type")
     if not isinstance(scheduler_class, str) or not scheduler_class:
@@ -876,14 +1033,19 @@ def _scheduler_component_from_values(values: dict[str, Any]) -> SchedulerCompone
             try:
                 config = json.loads(raw_config)
             except json.JSONDecodeError as error:
-                raise WorkflowExtractionError(f"Could not parse scheduler text_config: {error}") from error
+                msg = f"Attempted to read {node}. Failed because its text_config is not valid JSON: {error}"
+                raise WorkflowExtractionError(msg) from error
             if not isinstance(config, dict):
-                raise WorkflowExtractionError("Scheduler text_config must be a JSON object.")
+                msg = f"Attempted to read {node}. Failed because its text_config is not a JSON object."
+                raise WorkflowExtractionError(msg)
+        # As in the node: an empty config is hashed as `{}` and stored as no config.
+        text_config = json.dumps(config or {}, sort_keys=True)
         if not config:
             config = None
-        text_config = json.dumps(config, sort_keys=True) if config is not None else ""
         return SchedulerComponentArtifact(
-            load_id=_component_load_id("text_config", "scheduler", "", "", "", "", text_config),
+            load_id=_scheduler_load_id(
+                load_scheduler_component_node._SOURCE_TEXT_CONFIG, scheduler_class, text_config=text_config
+            ),
             source_type=ComponentSourceType.RAW_CONFIG,
             component="scheduler",
             scheduler_class=scheduler_class,
@@ -892,14 +1054,23 @@ def _scheduler_component_from_values(values: dict[str, Any]) -> SchedulerCompone
 
     if source_type == "HuggingFace Repo":
         repo_id = values.get("repo_id")
-        if not isinstance(repo_id, str) or not repo_id:
+        if not isinstance(repo_id, str) or not repo_id.strip():
             return None
         revision = values.get("revision") or "main"
         subfolder = values.get("subfolder") or "scheduler"
         if not isinstance(revision, str) or not isinstance(subfolder, str):
             return None
+        repo_id = repo_id.strip()
+        revision = revision.strip()
+        subfolder = subfolder.strip()
         return SchedulerComponentArtifact(
-            load_id=_component_load_id("hf_repo", "scheduler", "", "", repo_id, revision, subfolder),
+            load_id=_scheduler_load_id(
+                load_scheduler_component_node._SOURCE_HF_REPO,
+                scheduler_class,
+                repo_id=repo_id,
+                revision=revision,
+                subfolder=subfolder,
+            ),
             source_type=ComponentSourceType.HF_REPO,
             component="scheduler",
             scheduler_class=scheduler_class,
@@ -910,9 +1081,11 @@ def _scheduler_component_from_values(values: dict[str, Any]) -> SchedulerCompone
         config_path = values.get("config_path")
         if not isinstance(config_path, str) or not config_path:
             return None
-        config_path = _expand_component_path(config_path)
+        config_path = str(Path(_expand_component_path(config_path)).absolute())
         return SchedulerComponentArtifact(
-            load_id=_component_load_id("local_path", "scheduler", config_path, "", "", ""),
+            load_id=_scheduler_load_id(
+                load_scheduler_component_node._SOURCE_LOCAL_PATH, scheduler_class, config_source=config_path
+            ),
             source_type=ComponentSourceType.LOCAL_DIR,
             component="scheduler",
             scheduler_class=scheduler_class,
@@ -921,18 +1094,48 @@ def _scheduler_component_from_values(values: dict[str, Any]) -> SchedulerCompone
     return None
 
 
-def _component_load_id(
+def _model_component_load_id(
     source_type: str,
-    component: str,
-    path: str,
-    config_source: str,
-    repo_id: str,
-    revision: str,
+    slot: str,
+    *,
+    path: str = "",
+    config_source: str = "",
+    repo_id: str = "",
+    revision: str = "",
+    subfolder: str = "",
+) -> str:
+    """The ID Load Component gives this component, computed by the node's own function."""
+    return load_component_node._compute_load_id(
+        source_type=source_type,
+        component=slot,
+        path=path,
+        config_source=config_source,
+        repo_id=repo_id,
+        revision=revision,
+        subfolder=subfolder,
+    )
+
+
+def _scheduler_load_id(
+    source_type: str,
+    scheduler_class: str,
+    *,
+    config_source: str = "",
+    repo_id: str = "",
+    revision: str = "",
     subfolder: str = "",
     text_config: str = "",
 ) -> str:
-    payload = "|".join([source_type, component, path, config_source, repo_id, revision, subfolder, text_config])
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    """The ID Load Scheduler gives this scheduler, computed by the node's own function."""
+    return load_scheduler_component_node._compute_load_id(
+        source_type=source_type,
+        scheduler_class=scheduler_class,
+        config_source=config_source,
+        repo_id=repo_id,
+        revision=revision,
+        subfolder=subfolder,
+        text_config=text_config,
+    )
 
 
 def _expand_component_path(value: str) -> str:
@@ -947,26 +1150,10 @@ def _expand_component_path(value: str) -> str:
     return str(Path(workspace) / macro_match.group(1).lstrip("/\\"))
 
 
-def _resolve_component_overrides(
-    builder_node: str,
-    edges: list[tuple[str, str, str, str]],
-    component_artifacts: dict[str, Any],
-) -> dict[str, Any]:
-    overrides: dict[str, Any] = {}
-    for source_node, source_parameter, target_node, target_parameter in edges:
-        if target_node != builder_node or source_parameter != "component_output":
-            continue
-        if not target_parameter.startswith("component_"):
-            continue
-        artifact = component_artifacts.get(source_node)
-        if artifact is not None:
-            overrides[target_parameter.removeprefix("component_")] = artifact
-    return overrides
-
-
-def _build_new_workflow_artifact(
+def _artifact_from_builder_settings(
     values: dict[str, Any],
     component_overrides: dict[str, Any],
+    builder: str,
 ) -> DiffusionPipelineArtifact:
     provider_value = values["provider"]
     pipeline_type = values["pipeline_type"]
@@ -977,92 +1164,45 @@ def _build_new_workflow_artifact(
         or not isinstance(pipeline_type, str)
         or not pipeline_type
     ):
-        raise WorkflowExtractionError("Pipeline builder provider and pipeline_type must be non-empty strings.")
+        msg = f"Attempted to read {builder}. Failed because its provider and pipeline_type must be non-empty text."
+        raise WorkflowExtractionError(msg)
 
     try:
         provider = Provider(provider_value)
         pipeline_type_parameters = MODULAR_PIPELINE_TYPE_PROVIDER_MAP[provider]
         parameters_class = pipeline_type_parameters.get_pipeline_type_dict()[pipeline_type]
     except (ValueError, KeyError) as error:
-        raise WorkflowExtractionError(
-            f"Unsupported workflow pipeline selection provider='{provider_value}' pipeline_type='{pipeline_type}'."
-        ) from error
-
-    if not isinstance(model_value, str) or not model_value:
-        slots = parameters_class.get_component_slots()
-        if (
-            not parameters_class.supports_build_from_overrides_only()
-            or not slots
-            or not set(slots) <= set(component_overrides)
-        ):
-            raise WorkflowExtractionError(
-                "Pipeline builder model is required unless all required components are overridden."
-            )
-        repo_id = ""
-        revision = ""
-        build_data = {
-            "_component_overrides": component_overrides,
-            "_pipeline_cls": parameters_class.pipeline_cls(),
-            "_all_overrides": True,
-        }
-        return _build_artifact(
-            parameters_class,
-            pipeline_type,
-            provider_value,
-            "",
-            repo_id,
-            revision,
-            values,
-            build_data,
-            component_overrides,
+        msg = (
+            f"Attempted to read {builder}. Failed with provider='{provider_value}' pipeline_type='{pipeline_type}' "
+            "because that pipeline is not supported."
         )
+        raise WorkflowExtractionError(msg) from error
 
-    repo_id, pinned_revision = _parse_model_selection(model_value)
-    revision = pinned_revision or "main"
-    build_data = parameters_class.build_data(repo_id, revision)
-    return _build_artifact(
-        parameters_class,
-        pipeline_type,
-        provider_value,
-        model_value,
-        repo_id,
-        revision,
-        values,
-        build_data,
-        component_overrides,
+    # As in the builder node: once every component slot is overridden the pipeline is built from the
+    # overrides alone and the selected model is not used.
+    slots = parameters_class.get_component_slots()
+    all_overridden = bool(
+        parameters_class.supports_build_from_overrides_only() and slots and set(slots) <= set(component_overrides)
     )
+    model: str | None = None
+    if not all_overridden:
+        if not isinstance(model_value, str) or not model_value:
+            msg = (
+                f"Attempted to read {builder}. Failed because no model is selected and not every component "
+                "is overridden."
+            )
+            raise WorkflowExtractionError(msg)
+        model = model_value
+    return _build_artifact(parameters_class, provider_value, values, component_overrides, model)
 
 
-def _connected_controlnet_models(
-    controlnet_nodes: list[str],
-    edges: list[tuple[str, str, str, str]],
-    controlnet_models: dict[str, list[str]],
-) -> list[str]:
-    connected: list[str] = []
-    for controlnet_node in controlnet_nodes:
-        target_nodes = {
-            target_node
-            for source_node, source_parameter, target_node, target_parameter in edges
-            if source_node == controlnet_node
-            and source_parameter == "control_net"
-            and target_parameter.startswith("control_nets_")
-        }
-        if target_nodes:
-            connected.extend(controlnet_models.get(controlnet_node, []))
-    return connected
-
-
-def _add_runtime_loras(
-    artifact: DiffusionPipelineArtifact, runtime_loras: list[tuple[str, dict[str, Any]]]
-) -> DiffusionPipelineArtifact:
-    runtime_steps: list[PipelineRuntimeAdapterStep] = []
-    for _node_name, raw_lora in runtime_loras:
-        try:
-            specs = normalize_loras([raw_lora])
-        except (TypeError, ValueError) as error:
-            raise WorkflowExtractionError(f"Could not reconstruct runtime LoRA: {error}") from error
-        runtime_steps.append(LoraPipelineRuntimeAdapterStep(specs))
-    return artifact.with_additional_runtime_adapter_steps(runtime_steps)
+def _cached_revision(repo_id: str) -> str | None:
+    # As in the builder node: a model selected without a pinned revision resolves to the snapshot
+    # held in the local Hugging Face cache, which need not be what `main` points at.
+    cached = list_repo_revisions_in_cache(repo_id)
+    if not cached:
+        return None
+    return cached[0][1]
 
 
 def _add_controlnet_artifact(
@@ -1076,31 +1216,32 @@ def _add_controlnet_artifact(
     )
 
 
-def _parse_model_selection(value: str) -> tuple[str, str | None]:
+@dataclass(frozen=True)
+class _ModelSelection:
+    repo_id: str
+    # The snapshot a selection such as "org/model (<40-character commit>)" pins; None when it names the repo alone.
+    revision: str | None
+
+
+def _parse_model_selection(value: str) -> _ModelSelection:
     match = re.fullmatch(r"(.+?) \(([a-f0-9]{40})\)", value)
     if match is None:
-        return value, None
-    return match.group(1), match.group(2)
+        return _ModelSelection(value, None)
+    return _ModelSelection(match.group(1), match.group(2))
 
 
 def _build_artifact(
     parameters_class: type,
-    pipeline_type: str,
     provider: str,
-    model_value: str,
-    repo_id: str,
-    revision: str | None,
     values: dict[str, Any],
-    build_data: dict[str, Any],
     component_overrides: dict[str, Any],
+    model: str | None,
 ) -> DiffusionPipelineArtifact:
-    lora_values = values.get("loras", [])
-    if not isinstance(lora_values, list):
-        raise WorkflowExtractionError("Pipeline builder 'loras' value must be a list.")
-    try:
-        loras = {path: spec.weight for path, spec in normalize_loras(lora_values).items()}
-    except (TypeError, ValueError) as error:
-        raise WorkflowExtractionError(f"Could not reconstruct pipeline LoRAs: {error}") from error
+    """Describe the pipeline the way the builder node does.
+
+    `model` is None when every component is overridden and the pipeline is built from the overrides alone.
+    """
+    loras = {spec.path: spec.weight for spec in values["loras"]}
 
     optimization_kwargs = {
         "memory_optimization_strategy": values.get("memory_optimization_strategy", "Manual"),
@@ -1111,34 +1252,30 @@ def _build_artifact(
         "cpu_offload_strategy": values.get("cpu_offload_strategy", "None"),
         "quantization_mode": values.get("quantization_mode", "None"),
     }
-    pipeline_name = parameters_class.pipeline_name()
-    if build_data.get("_all_overrides"):
-        config_kwargs = {"provider": provider}
-        for slot, artifact in component_overrides.items():
-            config_kwargs[f"component_override_{slot}"] = artifact.load_id
-        identity = BasePipelineIdentity(
-            pipeline_name=pipeline_name,
-            config_kwargs=config_kwargs,
-            loras=loras,
-            optimization_kwargs=optimization_kwargs,
-            torch_dtype="bfloat16",
-        )
-        return DiffusionPipelineArtifact(
-            pipeline_name=pipeline_name,
-            config_hash=identity.cache_key(),
-            builder_module=parameters_class.__module__,
-            builder_class_name=parameters_class.__name__,
-            build_data=build_data,
-            loras=loras,
-            optimization_kwargs=optimization_kwargs,
-            is_prequantized=any(artifact.is_quantized for artifact in component_overrides.values()),
-            supports_layerwise_casting=parameters_class.supports_layerwise_casting(),
-            requires_device_map=parameters_class.requires_device_map(),
-        )
-    config_kwargs = parameters_class.config_kwargs(model_value)
+    # A quantized override (GGUF) marks the whole pipeline pre-quantized and rules out layerwise
+    # casting, exactly as the builder node decides it.
+    override_is_quantized = any(artifact.is_quantized for artifact in component_overrides.values())
+
+    if model is None:
+        # As in the builder node: the selected model stays in the identity even though it is not loaded.
+        config_kwargs: dict[str, Any] = parameters_class.config_kwargs(values.get("model"))
+        build_data: dict[str, Any] = {"_component_overrides": component_overrides, "_all_overrides": True}
+        is_prequantized = override_is_quantized
+        supports_layerwise_casting = not override_is_quantized
+    else:
+        selection = _parse_model_selection(model)
+        revision = selection.revision or _cached_revision(selection.repo_id) or "main"
+        config_kwargs = parameters_class.config_kwargs(model)
+        build_data = parameters_class.build_data(selection.repo_id, revision)
+        if component_overrides:
+            build_data = {**build_data, "_component_overrides": component_overrides}
+        is_prequantized = parameters_class.is_prequantized_repo(selection.repo_id) or override_is_quantized
+        supports_layerwise_casting = parameters_class.supports_layerwise_casting() and not override_is_quantized
     config_kwargs["provider"] = provider
     for slot, artifact in component_overrides.items():
         config_kwargs[f"component_override_{slot}"] = artifact.load_id
+
+    pipeline_name = parameters_class.pipeline_name()
     identity = BasePipelineIdentity(
         pipeline_name=pipeline_name,
         config_kwargs=config_kwargs,
@@ -1146,33 +1283,44 @@ def _build_artifact(
         optimization_kwargs=optimization_kwargs,
         torch_dtype="bfloat16",
     )
-    prequantized = parameters_class.is_prequantized_repo(repo_id)
-    requires_device_map = parameters_class.requires_device_map()
-
     return DiffusionPipelineArtifact(
         pipeline_name=pipeline_name,
         config_hash=identity.cache_key(),
         builder_module=parameters_class.__module__,
         builder_class_name=parameters_class.__name__,
-        build_data={**build_data, "_component_overrides": component_overrides} if component_overrides else build_data,
+        build_data=build_data,
         loras=loras,
         optimization_kwargs=optimization_kwargs,
-        is_prequantized=prequantized,
-        supports_layerwise_casting=parameters_class.supports_layerwise_casting(),
-        requires_device_map=requires_device_map,
+        is_prequantized=is_prequantized,
+        supports_layerwise_casting=supports_layerwise_casting,
+        requires_device_map=parameters_class.requires_device_map(),
     )
 
 
-def _deduplicate_builders(builders: list[WorkflowBuilder]) -> list[WorkflowBuilder]:
-    unique: dict[tuple[str, str | None, int | None, int | None, int | None], WorkflowBuilder] = {}
-    for builder in builders:
-        dimensions = builder.dimensions
-        key = (
-            builder.artifact.pipeline_name,
-            builder.artifact.config_hash,
-            dimensions.width,
-            dimensions.height,
-            dimensions.num_frames,
+@dataclass(frozen=True)
+class _TargetIdentity:
+    """What makes two targets the same estimate."""
+
+    pipeline_name: str
+    config_hash: str | None
+    # The Apply Runtime LoRA steps as JSON text. They do not change the config hash, so they are named here.
+    runtime_lora_steps: str
+    width: int | None
+    height: int | None
+    num_frames: int | None
+
+
+def _deduplicate_targets(targets: list[WorkflowEstimateTarget]) -> list[WorkflowEstimateTarget]:
+    unique: dict[_TargetIdentity, WorkflowEstimateTarget] = {}
+    for target in targets:
+        runtime_steps = [step.metadata for step in target.artifact.runtime_adapter_steps()]
+        identity = _TargetIdentity(
+            pipeline_name=target.artifact.pipeline_name,
+            config_hash=target.artifact.config_hash,
+            runtime_lora_steps=json.dumps(runtime_steps, sort_keys=True),
+            width=target.dimensions.width,
+            height=target.dimensions.height,
+            num_frames=target.dimensions.num_frames,
         )
-        unique.setdefault(key, builder)
+        unique.setdefault(identity, target)
     return list(unique.values())

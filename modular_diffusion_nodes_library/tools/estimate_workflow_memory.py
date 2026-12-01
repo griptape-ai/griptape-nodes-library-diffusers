@@ -14,6 +14,7 @@ import torch  # type: ignore[reportMissingImports]
 from modular_diffusion_nodes_library.artifact_utils.latent_artifact import LatentArtifact
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
 from modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact import SchedulerComponentArtifact
+from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import get_component_class
 from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_factory import create_driver, get_driver_class
 from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import GeneratorState
 from modular_diffusion_nodes_library.memory_estimation.meta_device_builder import (
@@ -25,7 +26,6 @@ from modular_diffusion_nodes_library.memory_estimation.pipeline_memory_estimator
     estimate_pipeline_memory_from_artifact,
     resolve_pipeline_cls,
 )
-from modular_diffusion_nodes_library.tools.workflow_extraction import WorkflowBuilder as WorkflowBuilder
 from modular_diffusion_nodes_library.tools.workflow_extraction import (
     WorkflowDimensionAssignment,
     WorkflowExtractionError,
@@ -48,10 +48,10 @@ def _resolve_dimensions(
     resolved_height = height if height is not None else dimensions.height
     resolved_frames = num_frames if num_frames is not None else dimensions.num_frames
     if resolved_width is None or resolved_height is None:
-        raise WorkflowExtractionError(
-            f"Could not determine width and height for NoiseLatentNode '{dimensions.node_name}'. "
-            "Supply --width and --height."
-        )
+        msg = f"Could not determine width and height for noise node '{dimensions.node_name}'. Supply --width and --height."
+        if dimensions.missing_reason is not None:
+            msg = f"{msg} {dimensions.missing_reason}"
+        raise WorkflowExtractionError(msg)
     if resolved_width <= 0 or resolved_height <= 0:
         raise WorkflowExtractionError("Width and height must be positive integers.")
     if resolved_frames is not None and resolved_frames <= 0:
@@ -93,7 +93,8 @@ def _pipeline_repository(artifact: DiffusionPipelineArtifact) -> tuple[str, str 
     return repo_id, revision
 
 
-_SHAPE_COMPONENT_SLOTS = {"vae", "transformer", "transformer_2", "unet", "scheduler"}
+_SHAPE_MODEL_SLOTS = {"vae", "transformer", "transformer_2", "unet"}
+_SHAPE_COMPONENT_SLOTS = _SHAPE_MODEL_SLOTS | {"scheduler"}
 
 
 def _shape_component_slots(pipe: Any, pipeline_cls: type) -> list[str]:
@@ -138,15 +139,21 @@ def _build_shape_only_pipe(artifact: DiffusionPipelineArtifact) -> Any:
     driver_shell = driver_class.__new__(driver_class)
     driver_shell._pipe = cast(Any, SimpleNamespace(transformer_2=None))  # noqa: SLF001
     driver_shell._modular_pipe = None  # noqa: SLF001
+    pipeline_cls = resolve_pipeline_cls(artifact)
     try:
         pipe = driver_class._create_modular_pipe(driver_shell)  # noqa: SLF001
-    except NotImplementedError as error:
+    except NotImplementedError:
+        # A driver without a modular pipeline (LTX2) works out the latent shape itself, from the
+        # configs of the pipeline's own components.
+        return _build_config_only_pipe(artifact, pipeline_cls)
+    if pipe is driver_shell._pipe:  # noqa: SLF001
+        # The pipeline is modular end to end (Flux3, WanAnimate2, MiniMax-H3): its driver hands back
+        # the loaded pipeline itself, and here there is only the placeholder.
         raise WorkflowExtractionError(
-            f"Could not resolve latent shape for pipeline '{artifact.pipeline_name}' because its driver "
-            "does not expose a modular prepare-latents pipeline."
-        ) from error
+            f"Could not resolve latent shape for pipeline '{artifact.pipeline_name}' because it is a fully "
+            "modular pipeline, which this command cannot describe without loading it."
+        )
 
-    pipeline_cls = resolve_pipeline_cls(artifact)
     components: dict[str, Any] = {}
     overrides = artifact.build_data.get("_component_overrides", {})
     for slot in _shape_component_slots(pipe, pipeline_cls):
@@ -160,20 +167,38 @@ def _build_shape_only_pipe(artifact: DiffusionPipelineArtifact) -> Any:
         if isinstance(override, SchedulerComponentArtifact):
             components[slot] = override.materialize(pipeline_cls=pipeline_cls, slot=slot)
             continue
-        if override is not None:
-            config_dict = override.try_read_config()
-        else:
-            repo_id, revision = _pipeline_repository(artifact)
-            config_dict = resolve_base_component_config(repo_id, slot, revision)
-        if config_dict is None:
-            raise ComponentConfigNotCachedError(
-                f"Attempted to resolve latent geometry for pipeline '{artifact.pipeline_name}'. "
-                f"Failed because the '{slot}' config is not available in the local cache."
-            )
-        components[slot] = _build_shape_component(spec, config_dict, torch.bfloat16)
+        components[slot] = _build_shape_component(spec, _shape_component_config(artifact, slot), torch.bfloat16)
 
     pipe.update_components(**components)
     return pipe
+
+
+def _shape_component_config(artifact: DiffusionPipelineArtifact, slot: str) -> dict[str, Any]:
+    overrides = artifact.build_data.get("_component_overrides", {})
+    override = None
+    if isinstance(overrides, dict):
+        override = overrides.get(slot)
+    if override is not None:
+        config_dict = override.try_read_config()
+    else:
+        repo_id, revision = _pipeline_repository(artifact)
+        config_dict = resolve_base_component_config(repo_id, slot, revision)
+    if config_dict is None:
+        raise ComponentConfigNotCachedError(
+            f"Attempted to resolve latent geometry for pipeline '{artifact.pipeline_name}'. "
+            f"Failed because the '{slot}' config is not available in the local cache."
+        )
+    return config_dict
+
+
+def _build_config_only_pipe(artifact: DiffusionPipelineArtifact, pipeline_cls: type) -> Any:
+    declared_slots, _ = pipeline_cls._get_signature_keys(pipeline_cls)  # noqa: SLF001
+    components: dict[str, Any] = {}
+    for slot in sorted(_SHAPE_MODEL_SLOTS & set(declared_slots)):
+        component_cls = get_component_class(pipeline_cls, slot)
+        config_dict = _shape_component_config(artifact, slot)
+        components[slot] = build_component_on_meta_device(component_cls, config_dict, torch.bfloat16, cast_dtype=False)
+    return SimpleNamespace(device=torch.device("cpu"), **components)
 
 
 def resolve_noise_latent_shape(
@@ -230,26 +255,27 @@ def estimate_workflow(
     results: list[dict[str, Any]] = []
     warnings = [
         "Raw workflow dimensions were used without model-specific dimension snapping or validation; "
-        "latent shape was resolved through the cached Diffusers prepare-latents path."
+        "latent shape was resolved through the cached Diffusers prepare-latents path.",
+        *workflow.warnings,
     ]
-    for builder in workflow.builders:
+    for target in workflow.targets:
         resolved_width, resolved_height, resolved_frames = _resolve_dimensions(
-            builder.dimensions,
+            target.dimensions,
             width=width,
             height=height,
             num_frames=num_frames,
         )
-        latent = _make_latent(builder.artifact, resolved_width, resolved_height, resolved_frames)
+        latent = _make_latent(target.artifact, resolved_width, resolved_height, resolved_frames)
         # An offline estimate never has a built pipeline to measure.
-        estimate = estimate_pipeline_memory_from_artifact(builder.artifact, latent, resident_pipe=None)
+        estimate = estimate_pipeline_memory_from_artifact(target.artifact, latent, resident_pipe=None)
         estimate_data = estimate.to_dict()
         estimate_data.pop("pipeline_name", None)
         dimensions: dict[str, int | None] = {"width": resolved_width, "height": resolved_height}
-        if _is_video_artifact(builder.artifact):
+        if _is_video_artifact(target.artifact):
             dimensions["num_frames"] = resolved_frames
         results.append(
             {
-                "pipeline_name": builder.artifact.pipeline_name,
+                "pipeline_name": target.artifact.pipeline_name,
                 "dimensions": dimensions,
                 "estimate": estimate_data,
             }
