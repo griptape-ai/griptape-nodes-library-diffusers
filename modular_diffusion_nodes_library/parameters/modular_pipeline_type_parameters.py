@@ -10,8 +10,13 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from griptape_nodes.exe_types.node_types import BaseNode
 from griptape_nodes.exe_types.param_components.huggingface.huggingface_model_parameter import HuggingFaceModelParameter
 
-from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentArtifact
+from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
+    ComponentArtifact,
+    MaterializeContext,
+    base_repo_ref,
+)
 from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
+from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import model_types_for_pipeline
 
 if TYPE_CHECKING:
     from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type: ignore[reportMissingImports]
@@ -41,6 +46,8 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     # Holding the class would import diffusers when this module is imported, and the orchestrator
     # imports every parameter module to build node classes without ever running a pipeline.
     _pipeline_cls_path: ClassVar[str]
+    # Model repos offered by this pipeline type's "model" parameter.
+    _repo_ids: ClassVar[list[str]]
     # Component slots this pipeline exposes for override, in ALLOWED_COMPONENT_SLOTS order. Declared
     # rather than read off the pipeline's __init__ signature: reading it imports the pipeline class,
     # and the orchestrator builds these parameters for every Build Pipeline node it shows without the
@@ -91,6 +98,15 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
 
     def get_config_kwargs(self) -> dict:
         return self.config_kwargs(self._node.get_parameter_value("model"))
+
+    def get_selected_model_repo_id(self) -> str | None:
+        """Return the selected repo id even when no revision is cached locally."""
+        selected_model = self._node.get_parameter_value("model")
+        if not isinstance(selected_model, str) or not selected_model:
+            return None
+
+        # Every subclass assigns `_model_repo_parameter` (the "model" dropdown) in __init__.
+        return self._model_repo_parameter.repo_id_for_choice(selected_model)  # type: ignore[reportAttributeAccessIssue]
 
     @staticmethod
     def _modular_pipeline_cls() -> type[ModularPipeline]:
@@ -165,7 +181,15 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     def _materialize_overrides(cls, build_data: dict[str, Any], *, pipeline_cls: type) -> dict[str, Any]:
         """Extract and materialize component overrides from build_data."""
         raw: dict[str, ComponentArtifact] = build_data.get("_component_overrides", {})
-        return {slot: artifact.materialize(pipeline_cls=pipeline_cls, slot=slot) for slot, artifact in raw.items()}
+        context = MaterializeContext(
+            base_repo=base_repo_ref(build_data),
+            config_repos=tuple(cls._repo_ids),
+            model_types=model_types_for_pipeline(cls.pipeline_name()),
+        )
+        return {
+            slot: artifact.materialize(pipeline_cls=pipeline_cls, slot=slot, context=context)
+            for slot, artifact in raw.items()
+        }
 
     @classmethod
     def supports_build_from_overrides_only(cls) -> bool:

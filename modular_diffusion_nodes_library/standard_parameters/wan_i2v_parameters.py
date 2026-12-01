@@ -21,6 +21,11 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 class WanImageToVideoPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:WanImageToVideoPipeline"
+    _repo_ids: ClassVar[list[str]] = [
+        "Wan-AI/Wan2.1-I2V-14B-480P-Diffusers",
+        "Wan-AI/Wan2.1-I2V-14B-720P-Diffusers",
+        "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+    ]
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -34,11 +39,7 @@ class WanImageToVideoPipelineParameters(ModularDiffusionPipelineTypePipelinePara
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=[
-                "Wan-AI/Wan2.1-I2V-14B-480P-Diffusers",
-                "Wan-AI/Wan2.1-I2V-14B-720P-Diffusers",
-                "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
-            ],
+            repo_ids=self._repo_ids,
             parameter_name="model",
             list_all_models=list_all_models,
         )
