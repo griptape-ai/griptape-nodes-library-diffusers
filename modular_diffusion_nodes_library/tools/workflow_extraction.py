@@ -38,6 +38,7 @@ from modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact
 from modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artifact import TextEncoderComponentArtifact
 from modular_diffusion_nodes_library.artifact_utils.tokenizer_component_artifact import TokenizerComponentArtifact
 from modular_diffusion_nodes_library.component_loading.component_slots import SLOT_DISPLAY_NAMES
+from modular_diffusion_nodes_library.nodes import load_component_node, load_scheduler_component_node
 from modular_diffusion_nodes_library.parameters.pipelinetype_parameters import MODULAR_PIPELINE_TYPE_PROVIDER_MAP
 from modular_diffusion_nodes_library.parameters.providers import Provider
 from modular_diffusion_nodes_library.utils.lora_apply_utils import LoraPipelineRuntimeAdapterStep
@@ -969,24 +970,29 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         folder_path = values.get("folder_path")
         if not isinstance(folder_path, str) or not folder_path:
             return None
-        folder_path = _expand_component_path(folder_path)
+        folder_path = str(Path(_expand_component_path(folder_path)).absolute())
         return artifact_class(
-            load_id=_component_load_id("local_folder", slot, folder_path, "", "", ""),
+            load_id=_model_component_load_id(load_component_node._SOURCE_LOCAL_FOLDER, slot, path=folder_path),
             source_type=ComponentSourceType.LOCAL_DIR,
             component=slot,
-            file_path=_expand_component_path(folder_path),
+            file_path=folder_path,
         )
 
     if source_type == "HuggingFace Repo":
         repo_id = values.get("repo_id")
-        if not isinstance(repo_id, str) or not repo_id:
+        if not isinstance(repo_id, str) or not repo_id.strip():
             return None
         revision = values.get("revision") or "main"
         subfolder = values.get("subfolder") or ""
         if not isinstance(revision, str) or not isinstance(subfolder, str):
             return None
+        repo_id = repo_id.strip()
+        revision = revision.strip()
+        subfolder = subfolder.strip()
         return artifact_class(
-            load_id=_component_load_id("hf_repo", slot, "", "", repo_id, revision, subfolder),
+            load_id=_model_component_load_id(
+                load_component_node._SOURCE_HF_REPO, slot, repo_id=repo_id, revision=revision, subfolder=subfolder
+            ),
             source_type=ComponentSourceType.HF_REPO,
             component=slot,
             repo_ref=HFRepoRef(repo_id=repo_id, revision=revision, subfolder=subfolder),
@@ -999,11 +1005,13 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         config_source = values.get("config_source")
         if not isinstance(config_source, str) or not config_source:
             config_source = None
-        file_path = _expand_component_path(file_path)
+        file_path = str(Path(_expand_component_path(file_path)).absolute())
         if config_source is not None:
             config_source = _expand_component_path(config_source)
         return artifact_class(
-            load_id=_component_load_id("single_file", slot, file_path, config_source or "", "", ""),
+            load_id=_model_component_load_id(
+                load_component_node._SOURCE_SINGLE_FILE, slot, path=file_path, config_source=config_source or ""
+            ),
             source_type=ComponentSourceType.SINGLE_FILE,
             component=slot,
             file_path=file_path,
@@ -1030,13 +1038,14 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
             if not isinstance(config, dict):
                 msg = f"Attempted to read {node}. Failed because its text_config is not a JSON object."
                 raise WorkflowExtractionError(msg)
+        # As in the node: an empty config is hashed as `{}` and stored as no config.
+        text_config = json.dumps(config or {}, sort_keys=True)
         if not config:
             config = None
-        text_config = ""
-        if config is not None:
-            text_config = json.dumps(config, sort_keys=True)
         return SchedulerComponentArtifact(
-            load_id=_component_load_id("text_config", "scheduler", "", "", "", "", text_config),
+            load_id=_scheduler_load_id(
+                load_scheduler_component_node._SOURCE_TEXT_CONFIG, scheduler_class, text_config=text_config
+            ),
             source_type=ComponentSourceType.RAW_CONFIG,
             component="scheduler",
             scheduler_class=scheduler_class,
@@ -1045,14 +1054,23 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
 
     if source_type == "HuggingFace Repo":
         repo_id = values.get("repo_id")
-        if not isinstance(repo_id, str) or not repo_id:
+        if not isinstance(repo_id, str) or not repo_id.strip():
             return None
         revision = values.get("revision") or "main"
         subfolder = values.get("subfolder") or "scheduler"
         if not isinstance(revision, str) or not isinstance(subfolder, str):
             return None
+        repo_id = repo_id.strip()
+        revision = revision.strip()
+        subfolder = subfolder.strip()
         return SchedulerComponentArtifact(
-            load_id=_component_load_id("hf_repo", "scheduler", "", "", repo_id, revision, subfolder),
+            load_id=_scheduler_load_id(
+                load_scheduler_component_node._SOURCE_HF_REPO,
+                scheduler_class,
+                repo_id=repo_id,
+                revision=revision,
+                subfolder=subfolder,
+            ),
             source_type=ComponentSourceType.HF_REPO,
             component="scheduler",
             scheduler_class=scheduler_class,
@@ -1063,9 +1081,11 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
         config_path = values.get("config_path")
         if not isinstance(config_path, str) or not config_path:
             return None
-        config_path = _expand_component_path(config_path)
+        config_path = str(Path(_expand_component_path(config_path)).absolute())
         return SchedulerComponentArtifact(
-            load_id=_component_load_id("local_path", "scheduler", config_path, "", "", ""),
+            load_id=_scheduler_load_id(
+                load_scheduler_component_node._SOURCE_LOCAL_PATH, scheduler_class, config_source=config_path
+            ),
             source_type=ComponentSourceType.LOCAL_DIR,
             component="scheduler",
             scheduler_class=scheduler_class,
@@ -1074,18 +1094,48 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
     return None
 
 
-def _component_load_id(
+def _model_component_load_id(
     source_type: str,
-    component: str,
-    path: str,
-    config_source: str,
-    repo_id: str,
-    revision: str,
+    slot: str,
+    *,
+    path: str = "",
+    config_source: str = "",
+    repo_id: str = "",
+    revision: str = "",
+    subfolder: str = "",
+) -> str:
+    """The ID Load Component gives this component, computed by the node's own function."""
+    return load_component_node._compute_load_id(
+        source_type=source_type,
+        component=slot,
+        path=path,
+        config_source=config_source,
+        repo_id=repo_id,
+        revision=revision,
+        subfolder=subfolder,
+    )
+
+
+def _scheduler_load_id(
+    source_type: str,
+    scheduler_class: str,
+    *,
+    config_source: str = "",
+    repo_id: str = "",
+    revision: str = "",
     subfolder: str = "",
     text_config: str = "",
 ) -> str:
-    payload = "|".join([source_type, component, path, config_source, repo_id, revision, subfolder, text_config])
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    """The ID Load Scheduler gives this scheduler, computed by the node's own function."""
+    return load_scheduler_component_node._compute_load_id(
+        source_type=source_type,
+        scheduler_class=scheduler_class,
+        config_source=config_source,
+        repo_id=repo_id,
+        revision=revision,
+        subfolder=subfolder,
+        text_config=text_config,
+    )
 
 
 def _expand_component_path(value: str) -> str:
@@ -1207,7 +1257,8 @@ def _build_artifact(
     override_is_quantized = any(artifact.is_quantized for artifact in component_overrides.values())
 
     if model is None:
-        config_kwargs: dict[str, Any] = {}
+        # As in the builder node: the selected model stays in the identity even though it is not loaded.
+        config_kwargs: dict[str, Any] = parameters_class.config_kwargs(values.get("model"))
         build_data: dict[str, Any] = {"_component_overrides": component_overrides, "_all_overrides": True}
         is_prequantized = override_is_quantized
         supports_layerwise_casting = not override_is_quantized
