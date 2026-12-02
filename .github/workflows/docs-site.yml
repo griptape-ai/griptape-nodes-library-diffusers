@@ -42,7 +42,11 @@ jobs:
         working-directory: engine
         env:
           LIBRARY_DOCS_DIFFUSERS_PATH: ${{ github.workspace }}/diffusers/docs
-        run: uv run mkdocs build --strict
+        # Without the engine's library docs hook the build ignores LIBRARY_DOCS_DIFFUSERS_PATH and passes.
+        run: |
+          uv run mkdocs build --strict
+          test -f site/libraries/diffusers/index.html
+          ! grep -q "Redirecting" site/libraries/diffusers/index.html
 
   trigger-rtd-build:
     if: github.event_name == 'push'
