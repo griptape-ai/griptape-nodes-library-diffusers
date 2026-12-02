@@ -1229,6 +1229,93 @@
           }
         ]
       }
+    },
+    {
+      "class_name": "DiffusionStartFlowNode",
+      "file_path": "./modular_diffusion_nodes_library/nodes/diffusion_start_flow_node.py",
+      "metadata": {
+        "category": "Diffusion/Preconfigured",
+        "description": "Define the start of a preconfigured Diffusion workflow. Carries Build Pipeline's linked provider, pipeline type and model dropdowns, with a download button for a missing model, so a workflow node built from the workflow can offer them. Add further inputs such as prompt and seed as you would on Start Flow.",
+        "display_name": "Start Diffusion Flow",
+        "group": "diffusion",
+        "tags": [
+          "start flow",
+          "subflow",
+          "model selection",
+          "preconfigured"
+        ],
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "ALPHA"
+          },
+          {
+            "type": "model_usage",
+            "model_ids": [
+              "md_flux_1_dev",
+              "md_flux_1_fill_dev",
+              "md_flux_1_kontext_dev",
+              "md_flux_1_krea_dev",
+              "md_flux_1_schnell",
+              "md_flux_2_dev",
+              "md_flux_2_dev_bnb_4bit",
+              "md_flux_2_klein_4b",
+              "md_flux_2_klein_4b_fp8",
+              "md_flux_2_klein_4b_nvfp4",
+              "md_flux_2_klein_9b",
+              "md_flux_2_klein_9b_fp8",
+              "md_flux_2_klein_9b_nvfp4",
+              "md_flux_2_klein_base_4b",
+              "md_flux_2_klein_base_9b",
+              "md_flux_3_image_klein_base",
+              "md_flux_3_image_klein_distilled",
+              "md_flux_3_image_klein_pup",
+              "md_hunyuan_video_1_5_480p_i2v",
+              "md_hunyuan_video_1_5_480p_i2v_distilled",
+              "md_hunyuan_video_1_5_480p_i2v_step_distilled",
+              "md_hunyuan_video_1_5_480p_t2v",
+              "md_hunyuan_video_1_5_480p_t2v_distilled",
+              "md_hunyuan_video_1_5_720p_i2v",
+              "md_hunyuan_video_1_5_720p_i2v_distilled",
+              "md_hunyuan_video_1_5_720p_t2v",
+              "md_ltx_2",
+              "md_ltx_2_3_diffusers",
+              "md_ltx_2_3_distilled_diffusers",
+              "md_ltx_2_5_diffusers",
+              "md_ltx_video",
+              "md_ltx_video_0_9_7_dev",
+              "md_ltx_video_0_9_7_distilled",
+              "md_ltx_video_0_9_8_13b_distilled",
+              "md_minimax_h3",
+              "md_qwen_image",
+              "md_qwen_image_edit",
+              "md_qwen_image_edit_2509",
+              "md_qwen_image_edit_2511",
+              "md_qwen_image_21",
+              "md_qwen_image_21_turbo",
+              "md_sd3_5_large",
+              "md_sd3_5_large_turbo",
+              "md_sd3_5_medium",
+              "md_sd3_medium",
+              "md_sdxl_base_1_0",
+              "md_sdxl_inpainting_0_1",
+              "md_sdxl_refiner_1_0",
+              "md_wan_2_1_i2v_14b_480p",
+              "md_wan_2_1_i2v_14b_720p",
+              "md_wan_2_1_t2v_14b",
+              "md_wan_2_1_t2v_1_3b",
+              "md_wan_2_1_vace_14b",
+              "md_wan_2_1_vace_1_3b",
+              "md_wan_2_2_animate_14b",
+              "md_wan_2_2_animate_2_14b",
+              "md_wan_2_2_animate_2_14b_distilled",
+              "md_wan_2_2_i2v_a14b",
+              "md_wan_2_2_t2v_a14b",
+              "md_z_image_turbo"
+            ]
+          }
+        ]
+      }
     }
   ],
   "workflow_nodes": [
