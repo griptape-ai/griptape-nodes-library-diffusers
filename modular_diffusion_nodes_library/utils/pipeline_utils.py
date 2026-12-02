@@ -40,12 +40,14 @@ def _remove_pipeline_hooks(pipe: DiffusionPipeline) -> None:
             setattr(pipe, attr_name, None)
 
 
-def detect_offload_method(pipe: DiffusionPipeline) -> str | None:
+def detect_offload_method(pipe: DiffusionPipeline, components: dict[str, Any] | None = None) -> str | None:
     """Detect which CPU offload strategy is active on a pipeline.
 
     Returns 'sequential', 'model', or None.
     """
-    for _name, component in pipe.components.items():
+    if components is None:
+        components = pipe.components
+    for _name, component in components.items():
         if component is None or not hasattr(component, "_hf_hook"):
             continue
         hook_class_name = type(component._hf_hook).__name__
@@ -73,6 +75,40 @@ def apply_vae_memory_options(vae: Any | None, *, slicing: bool, tiling: bool) ->
         vae.use_framewise_encoding = True
 
 
+def _create_quantized_pipe_variant(
+    source_pipe: DiffusionPipeline,
+    target_class: type[DiffusionPipeline],
+) -> DiffusionPipeline:
+    """Build a variant without casting quantized components to another dtype (from_pipe minus its dtype cast)."""
+    from diffusers.models.modeling_utils import ModelMixin  # type: ignore[reportMissingImports]
+
+    expected_modules, optional_parameters = target_class._get_signature_keys(target_class)
+    component_types = target_class._get_signature_types()
+    components = {
+        name: component
+        for name, component in source_pipe.components.items()
+        if name in expected_modules
+        and (not isinstance(component, ModelMixin) or type(component) in component_types[name])
+    }
+
+    # Preserve optional init args (including ones stashed under a private name) and the config the target doesn't consume.
+    original_config = dict(source_pipe.config)
+    parameters = {name: value for name, value in original_config.items() if name in optional_parameters}
+    for name in optional_parameters - parameters.keys():
+        if f"_{name}" in original_config:
+            parameters[name] = original_config.pop(f"_{name}")
+
+    new_pipe = target_class(**components, **parameters)
+    new_pipe.register_to_config(
+        **{
+            f"{'' if name.startswith('_') else '_'}{name}": value
+            for name, value in original_config.items()
+            if name not in components and name not in parameters
+        }
+    )
+    return new_pipe
+
+
 def create_pipe_variant(
     source_pipe: DiffusionPipeline,
     target_class: type[DiffusionPipeline],
@@ -84,10 +120,17 @@ def create_pipe_variant(
     via target_class.from_pipe(), and re-applies the same offload to it.
     The offload device is propagated from the source pipeline.
     """
-    offload_method = detect_offload_method(source_pipe)
+    source_components = source_pipe.components
+    offload_method = detect_offload_method(source_pipe, source_components)
     offload_device = getattr(source_pipe, "_offload_device", None)
 
-    new_pipe = target_class.from_pipe(source_pipe, torch_dtype=torch_dtype)
+    has_quantized_components = any(
+        getattr(component, "is_quantized", False) for component in source_components.values() if component is not None
+    )
+    if has_quantized_components:
+        new_pipe = _create_quantized_pipe_variant(source_pipe, target_class)
+    else:
+        new_pipe = target_class.from_pipe(source_pipe, torch_dtype=torch_dtype)
 
     offload_kwargs = {"device": offload_device} if offload_device is not None else {}
     if offload_method == "sequential":

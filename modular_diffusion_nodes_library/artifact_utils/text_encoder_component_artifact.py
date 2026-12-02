@@ -54,4 +54,20 @@ class TextEncoderComponentArtifact(ModelComponentArtifact):
             "local_files_only": True,
             "torch_dtype": getattr(torch, self.torch_dtype),
         }
+        if component_cls.__name__ == "Gemma3ForConditionalGeneration":
+            from transformers import Gemma3Config, Gemma3TextConfig  # type: ignore[reportMissingImports]
+
+            text_config = Gemma3TextConfig.from_pretrained(
+                str(file_path.parent),
+                gguf_file=file_path.name,
+                local_files_only=True,
+            )
+            # TODO: The GGUF contains the text model's settings, but Transformers defaults the outer
+            # Gemma config to Gemma 3 4B. Use the GGUF settings so LTX-2 loads the intended model.
+            # This is a temporary workaround that should be reviewed or reworked when we add another
+            # model that uses Gemma 3.
+            config = Gemma3Config(text_config=text_config, vision_config={"num_hidden_layers": 0})
+            config.num_hidden_layers = text_config.num_hidden_layers
+            kwargs["config"] = config
+
         return component_cls.from_pretrained(str(file_path.parent), **kwargs)
