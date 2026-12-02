@@ -4,11 +4,11 @@ from unittest.mock import Mock
 import pytest
 
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import (
+from modular_diffusion_nodes_library.nodes.load_pipeline_node import LoadPipelineNode
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import (
     deserialize_pipeline_artifact,
     serialize_pipeline_artifact,
 )
-from modular_diffusion_nodes_library.nodes.load_pipeline_node import LoadPipelineNode
 
 
 def _pipeline_with_optimization(

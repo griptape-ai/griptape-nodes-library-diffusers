@@ -234,7 +234,7 @@ def test_full_pipeline_process_builds_with_the_node_and_checks_offload_even_when
     # The object store is reached through the node, so the build has to be given it.
     pipeline.get_or_build_pipeline.assert_called_once_with(node)
     save_mock.assert_called_once_with(pipe, pipeline, destination, runtime_lora_copies=[])
-    node._release_pipeline_if_offload_was_lost.assert_called_once_with(pipeline, pipe, "model")
+    node._release_pipeline_if_offload_was_lost.assert_called_once_with(pipe, "model")
 
 
 @pytest.mark.parametrize(
@@ -245,30 +245,18 @@ def test_cached_pipeline_is_released_only_when_the_bake_lost_its_cpu_offload(
     offload_after: str | None,
     is_released: bool,
 ) -> None:
-    pipeline = MagicMock()
     pipe = MagicMock()
     node = MagicMock()
     node.name = "Save Pipeline"
+    module = "modular_diffusion_nodes_library.nodes.save_pipeline_node"
 
-    with patch(
-        "modular_diffusion_nodes_library.nodes.save_pipeline_node.detect_offload_method",
-        return_value=offload_after,
+    with (
+        patch(f"{module}.detect_offload_method", return_value=offload_after),
+        patch(f"{module}.release_held_pipelines") as release_mock,
     ):
-        SavePipelineNode._release_pipeline_if_offload_was_lost(node, pipeline, pipe, "model")
+        SavePipelineNode._release_pipeline_if_offload_was_lost(node, pipe, "model")
 
     if is_released:
-        pipeline.release_pipeline.assert_called_once_with(node)
+        release_mock.assert_called_once_with(node)
     else:
-        pipeline.release_pipeline.assert_not_called()
-
-
-def test_artifact_releases_its_own_pipeline_from_the_node_object_store() -> None:
-    artifact = DiffusionPipelineArtifact(pipeline_name="TestPipeline", config_hash="TestPipeline-abc-0")
-    node = MagicMock()
-    node.local_objects.key_for.return_value = "library/TestPipeline-abc-0"
-    node.local_objects.drop.return_value = True
-
-    assert artifact.release_pipeline(node) is True
-
-    node.local_objects.key_for.assert_called_once_with("TestPipeline-abc-0")
-    node.local_objects.drop.assert_called_once_with("library/TestPipeline-abc-0")
+        release_mock.assert_not_called()

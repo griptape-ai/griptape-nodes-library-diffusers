@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import torch
+    from diffusers.pipelines.pipeline_utils import DiffusionPipeline  # type: ignore[reportMissingImports]
     from torch import nn
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
@@ -25,12 +26,6 @@ QUANT_MAP_FILENAME = "quantization_map.json"
 
 def _state_has_packed_weights(keys: Iterable[str]) -> bool:
     return any(key.endswith("weight._data") for key in keys)
-
-
-def _module_has_packed_weights(component: Any) -> bool:
-    if not hasattr(component, "state_dict"):
-        return False
-    return _state_has_packed_weights(component.state_dict())
 
 
 def component_quantization_map(component: Any) -> dict[str, dict[str, str]]:
@@ -61,13 +56,13 @@ def read_quantization_map(folder: Path) -> dict[str, dict[str, str]]:
     return data
 
 
-def write_packed_quant_maps(pipe: Any, folder: Path) -> list[str]:
+def write_packed_quant_maps(pipe: DiffusionPipeline, folder: Path) -> list[str]:
     """Write a map under each component slot that actually has QModules."""
     folder = Path(folder)
     written: list[str] = []
     for name, component in _iter_components(pipe):
         qmap = component_quantization_map(component)
-        if not qmap or not _module_has_packed_weights(component):
+        if not qmap or not _state_has_packed_weights(component.state_dict()):
             continue
         write_quantization_map(folder / name, qmap)
         written.append(name)

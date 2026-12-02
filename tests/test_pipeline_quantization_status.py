@@ -7,14 +7,18 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ModelComponentArtifact,
 )
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import _write_baked_config, make_baked_artifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import (
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import (
+    _write_baked_config,
+    make_baked_artifact,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import (
     QuantizationStatus,
     collect_quantization_status,
     format_baked_pipeline_summary,
     format_pipeline_artifact_summary,
     format_quantization_status_lines,
 )
+from tests.pipeline_type_cases import STANDARD_PIPELINE_TYPE
 
 
 def _gguf_override(slot: str = "transformer") -> ModelComponentArtifact:
@@ -114,8 +118,8 @@ def test_baked_artifact_exposes_quant_fields_for_status(tmp_path) -> None:
     (tmp_path / "model_index.json").write_text('{"_class_name": "StableDiffusionXLPipeline"}\n', encoding="utf-8")
     artifact = DiffusionPipelineArtifact(
         pipeline_name="StableDiffusionXLPipeline",
-        builder_module="mod",
-        builder_class_name="Cls",
+        builder_module=STANDARD_PIPELINE_TYPE.__module__,
+        builder_class_name=STANDARD_PIPELINE_TYPE.__name__,
         optimization_kwargs={"quantization_mode": "int8"},
     )
     _write_baked_config(tmp_path, artifact, "bfloat16", packed_quant_slots=["unet", "vae"])

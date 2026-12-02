@@ -5,7 +5,7 @@ import os
 import secrets
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO, cast
 
 from griptape_nodes.exe_types.core_types import Parameter, ParameterMode
 from griptape_nodes.exe_types.node_types import SuccessFailureNode
@@ -13,19 +13,22 @@ from griptape_nodes.traits.options import Options
 from griptape_nodes.utils import resolve_workspace_path
 
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
-    DiffusionPipelineArtifact,
     normalize_diffusion_pipeline_value,
+    release_held_pipelines,
 )
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import (
+from modular_diffusion_nodes_library.mixins.success_failure_execution_mixin import SuccessFailureExecutionMixin
+from modular_diffusion_nodes_library.parameters.file_path_parameter import FilePathParameter
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import (
     plan_runtime_lora_copies,
     save_baked_pipeline,
 )
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import serialize_pipeline_artifact
-from modular_diffusion_nodes_library.mixins.success_failure_execution_mixin import SuccessFailureExecutionMixin
-from modular_diffusion_nodes_library.parameters.file_path_parameter import FilePathParameter
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import serialize_pipeline_artifact
 from modular_diffusion_nodes_library.utils.config_utils import get_workspace_path
 from modular_diffusion_nodes_library.utils.path_macros import expand_path_macros
 from modular_diffusion_nodes_library.utils.pipeline_utils import detect_offload_method
+
+if TYPE_CHECKING:
+    from diffusers.pipelines.pipeline_utils import DiffusionPipeline  # type: ignore[reportMissingImports]
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
@@ -153,10 +156,8 @@ class SavePipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         if reset_path:
             self.set_parameter_value("file_path", _RECIPE_DEFAULT_PATH, emit_change=False)
 
-    def _release_pipeline_if_offload_was_lost(
-        self, pipeline: DiffusionPipelineArtifact, pipe: Any, offload_before: str | None
-    ) -> None:
-        """Drop the cached pipeline when a bake left it without the CPU offload it had.
+    def _release_pipeline_if_offload_was_lost(self, pipe: DiffusionPipeline, offload_before: str | None) -> None:
+        """Release the cached pipelines when a bake left them without the CPU offload they had.
 
         Baking lifts CPU offload to materialize the weights and reinstalls it afterwards. If it did
         not come back, the cached pipeline would run without offload from then on, so release it
@@ -171,7 +172,9 @@ class SavePipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             offload_before,
         )
         try:
-            pipeline.release_pipeline(self)
+            # This releases every cached pipeline, not just this one. That is fine because only one is cached
+            # at a time (each build evicts the others). If that changes, release only this pipeline instead.
+            release_held_pipelines(self)
         except Exception:
             logger.exception("%s: Failed to release the cached pipeline after the bake.", self.name)
 
@@ -224,12 +227,13 @@ class SavePipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             if self.get_parameter_value("save_mode") == SaveMode.FULL_PIPELINE:
                 pipeline.check_full_pipeline_bake_policy()
                 runtime_lora_copies = plan_runtime_lora_copies(pipeline)
-                pipe: Any = pipeline.get_or_build_pipeline(self)
+                # The policy check above refused modular pipelines, so this is a standard one.
+                pipe = cast("DiffusionPipeline", pipeline.get_or_build_pipeline(self))
                 offload_before = detect_offload_method(pipe)
                 try:
                     save_baked_pipeline(pipe, pipeline, resolved_path, runtime_lora_copies=runtime_lora_copies)
                 finally:
-                    self._release_pipeline_if_offload_was_lost(pipeline, pipe, offload_before)
+                    self._release_pipeline_if_offload_was_lost(pipe, offload_before)
                 return resolved_path
 
             if resolved_path.suffix.lower() != ".yaml":

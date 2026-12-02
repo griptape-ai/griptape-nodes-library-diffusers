@@ -21,11 +21,11 @@ from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
     DEFAULT_BAKED_DTYPE,
     DiffusionPipelineArtifact,
 )
-from modular_diffusion_nodes_library.artifact_utils.recipe_codec import (
-    PIPELINE_RECIPE_SCHEMA_VERSION,
-    require_dict,
-)
 from modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact import SchedulerComponentArtifact
+from modular_diffusion_nodes_library.pipeline_persistence.recipe_codec import (
+    PIPELINE_RECIPE_SCHEMA_VERSION,
+    require,
+)
 from modular_diffusion_nodes_library.utils.lora_apply_utils import lora_adapter_name
 
 
@@ -46,7 +46,7 @@ def deserialize_pipeline_artifact(recipe_yaml: str) -> DiffusionPipelineArtifact
         msg = f"Invalid pipeline recipe YAML: {error}"
         raise ValueError(msg) from error
 
-    document_data = require_dict(document, "Pipeline recipe")
+    document_data = require(document, dict, "Pipeline recipe")
     schema_version = document_data.get("schema_version")
     if schema_version != PIPELINE_RECIPE_SCHEMA_VERSION:
         msg = f"Unsupported pipeline recipe schema version: {schema_version!r}"
@@ -221,8 +221,8 @@ def format_pipeline_artifact_summary(artifact: DiffusionPipelineArtifact) -> str
     return "\n".join(lines)
 
 
-def _override_quant_label(override: Any) -> str | None:
-    if not getattr(override, "is_quantized", False):
+def _override_quant_label(override: ComponentArtifact) -> str | None:
+    if not override.is_quantized:
         return None
     path = getattr(override, "file_path", None) or ""
     if str(path).lower().endswith(".gguf"):
