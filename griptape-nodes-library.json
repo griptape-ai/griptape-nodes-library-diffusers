@@ -1316,6 +1316,56 @@
           }
         ]
       }
+    },
+    {
+      "class_name": "DiffusionText2ImageNode",
+      "file_path": "./modular_diffusion_nodes_library/nodes/diffusion_workflow_node.py",
+      "metadata": {
+        "category": "Diffusion/Preconfigured",
+        "description": "Generate an image from a text prompt using a preconfigured Diffusion pipeline. Pick the provider, pipeline type and model with the same linked dropdowns as Build Pipeline; a button downloads a missing model. Offers image pipeline types only.",
+        "display_name": "Text to Image Dynamic",
+        "group": "diffusion",
+        "tags": [
+          "text to image",
+          "model selection",
+          "preconfigured",
+          "dynamic subflow"
+        ],
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "ALPHA"
+          },
+          {
+            "type": "model_usage",
+            "model_ids": [
+              "md_flux_1_dev",
+              "md_flux_1_kontext_dev",
+              "md_flux_1_krea_dev",
+              "md_flux_1_schnell",
+              "md_flux_2_dev",
+              "md_flux_2_dev_bnb_4bit",
+              "md_flux_2_klein_4b",
+              "md_flux_2_klein_4b_fp8",
+              "md_flux_2_klein_4b_nvfp4",
+              "md_flux_2_klein_9b",
+              "md_flux_2_klein_9b_fp8",
+              "md_flux_2_klein_9b_nvfp4",
+              "md_flux_2_klein_base_4b",
+              "md_flux_2_klein_base_9b",
+              "md_qwen_image",
+              "md_sd3_5_large",
+              "md_sd3_5_large_turbo",
+              "md_sd3_5_medium",
+              "md_sd3_medium",
+              "md_sdxl_base_1_0",
+              "md_sdxl_inpainting_0_1",
+              "md_sdxl_refiner_1_0",
+              "md_z_image_turbo"
+            ]
+          }
+        ]
+      }
     }
   ],
   "workflow_nodes": [

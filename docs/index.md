@@ -53,5 +53,6 @@ The editor groups the nodes under Diffusion.
 | Conditioning | Reference images and video that guide a generation. |
 | Encode & Decode | Moving between images or video and latents. |
 | IO | Saving latents and EXR sequences. |
+| Preconfigured | Ready-made workflow nodes such as [Text to Image Dynamic](nodes/DiffusionText2ImageNode.md), and [Start Diffusion Flow](nodes/DiffusionStartFlowNode.md) for authoring them. |
 
 Models that this library supports include Flux, Qwen-Image, Stable Diffusion, Z-Image, LTX, WAN and HunyuanVideo. Some models in the list are marked "not permitted". Your license does not cover them, so they cannot be run.

@@ -23,6 +23,7 @@ from modular_diffusion_nodes_library.parameters.pipelinetype_parameters import (
 
 if TYPE_CHECKING:
     from modular_diffusion_nodes_library.nodes.diffusion_start_flow_node import DiffusionStartFlowNode
+    from modular_diffusion_nodes_library.nodes.diffusion_workflow_node import DiffusionWorkflowNode
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
@@ -34,7 +35,7 @@ MODEL_SELECTION_PARAMETERS: tuple[str, ...] = ("provider", "pipeline_type", "mod
 class ModelSelectionParameters:
     def __init__(
         self,
-        node: DiffusionStartFlowNode,
+        node: DiffusionStartFlowNode | DiffusionWorkflowNode,
         *,
         supported_pipeline_types: list[str] | None,
         modes: set[ParameterMode],
