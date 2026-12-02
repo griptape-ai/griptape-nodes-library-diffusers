@@ -144,6 +144,38 @@ def test_z_image_text_encoder_loads_from_local_dir(tmp_path: Path) -> None:
     assert isinstance(text_encoder, Qwen3Model)
 
 
+def test_ltx2_gemma3_gguf_uses_its_nested_text_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from diffusers.pipelines.ltx2.pipeline_ltx2 import LTX2Pipeline
+    from transformers import Gemma3ForConditionalGeneration, Gemma3TextConfig
+
+    gguf_file = tmp_path / "gemma-3-12b-it-Q4_K_M.gguf"
+    gguf_file.touch()
+    text_config = Gemma3TextConfig(hidden_size=3840, num_hidden_layers=48)
+    monkeypatch.setattr(
+        Gemma3TextConfig,
+        "from_pretrained",
+        classmethod(lambda _cls, *_args, **_kwargs: text_config),
+    )
+    monkeypatch.setattr(
+        Gemma3ForConditionalGeneration,
+        "from_pretrained",
+        classmethod(lambda _cls, _path, **kwargs: kwargs),
+    )
+    artifact = TextEncoderComponentArtifact(
+        load_id="ltx2-gemma3-gguf",
+        source_type=ComponentSourceType.SINGLE_FILE,
+        component="text_encoder",
+        file_path=str(gguf_file),
+        torch_dtype="float32",
+    )
+
+    loaded_kwargs = artifact.materialize(pipeline_cls=LTX2Pipeline)
+    config = loaded_kwargs["config"]
+
+    assert loaded_kwargs["gguf_file"] == gguf_file.name
+    assert (config.text_config.hidden_size, config.text_config.num_hidden_layers) == (3840, 48)
+
+
 def test_single_file_config_comes_from_the_base_repo_before_the_default_repo(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
