@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-from modular_diffusion_nodes_library.artifact_utils.baked_file_overrides import iter_pipe_components
+from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import iter_pipe_components
 from modular_diffusion_nodes_library.utils.torch_utils import (
     get_best_device,
     get_free_cuda_memory,

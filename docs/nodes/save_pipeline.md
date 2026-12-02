@@ -2,12 +2,13 @@
 
 **Writes a Pipeline Builder config as a recipe, or writes the built weights and a manifest to a folder.**
 
-Category: `ModularDiffusion/Pipeline`
+Category: `Diffusion/Pipeline`
 
 ## TL;DR
 - **Config Only** writes a small YAML recipe that records how to rebuild the pipeline (model, fused and runtime LoRAs, quantisation). Load rebuilds, re-fuses, re-quantises, and re-attaches runtime LoRAs.
 - **Full Pipeline** writes the built weights to a folder, including fused LoRAs and post-hoc quantised weights. Runtime LoRAs are copied into `loras/` and re-attached on load.
 - **Full Pipeline does not support pre-quantised Hub repos** (for example bitsandbytes 4-bit or NVFP4 Flux.2 weights). Use Config Only for those.
+- **Full Pipeline does not support modular pipelines yet** (Flux3, WAN Animate 2 and MiniMax-H3). Use Config Only for those.
 - Connect `pipeline` from Pipeline Builder. The destination picker is a `.yaml` file for Config Only and a folder for Full Pipeline.
 
 ## Typical workflow position
@@ -18,7 +19,7 @@ Load Pipeline → Generate Media Latents → Decode Media Latent
 
 ## Node preview
 
-<!-- TODO: add docs/assets/nodes/save-pipeline.png screenshot -->
+![Save Pipeline node](../assets/nodes/save-pipeline.png)
 
 ## Inputs
 
@@ -48,7 +49,7 @@ it; for a ControlNet wrapper, save the base pipeline and reconnect ControlNet af
 | Config | Behavior |
 | --- | --- |
 | Pre-quantised Hub repo | Refused. The Hub weights (for example `diffusers/FLUX.2-dev-bnb-4bit`, `black-forest-labs/FLUX.2-dev-NVFP4`) are not verified to round-trip through a Full Pipeline save. |
-| MiniMax-H3 | Refused. The builder marks MiniMax as pre-quantised so Full Pipeline takes the same path. |
+| Modular pipeline (Flux3, WAN Animate 2, MiniMax-H3) | Refused. Full Pipeline cannot save or load a modular pipeline yet. |
 | ControlNet pipeline | Refused. Save the base pipeline instead. |
 | GGUF denoiser plus fused LoRAs | Refused. The `.gguf` file is copied as-is and fused LoRAs modify that slot. Runtime LoRAs remain supported. |
 

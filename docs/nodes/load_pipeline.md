@@ -2,7 +2,7 @@
 
 **Reconstructs a Pipeline Config from a Config Only or Full Pipeline manifest.**
 
-Category: `ModularDiffusion/Pipeline`
+Category: `Diffusion/Pipeline`
 
 ## TL;DR
 - Point `file_path` at a `.yaml` manifest.
@@ -18,7 +18,7 @@ Save Pipeline → [Load Pipeline] → Generate Media Latents → Decode Media La
 
 ## Node preview
 
-<!-- TODO: add docs/assets/nodes/load-pipeline.png screenshot -->
+![Load Pipeline node](../assets/nodes/load-pipeline.png)
 
 ## Inputs
 
@@ -51,7 +51,7 @@ Save Pipeline → [Load Pipeline] → Generate Media Latents → Decode Media La
 - **A Config Only YAML still needs the model and LoRAs on this machine.** If a Hugging Face revision is not in the local cache, or a LoRA file is missing, the run fails and lists what it could not find.
 - **A Full Pipeline folder does not fuse LoRAs or quantise again.** Fused LoRAs are already in the weights. Runtime LoRAs are loaded from the baked folder and activated around each generation with their saved strengths.
 - **Quantisation is preserved but not exposed as an override.** Load Pipeline keeps the source artifact's quantisation configuration.
-- **Select `baked-config.yaml`, not the baked folder or a Diffusers JSON index.** The node recognizes it as baked only when its parent contains `model_index.json` or `modular_model_index.json`.
+- **Select `baked-config.yaml`, not the baked folder or a Diffusers JSON index.** The node recognizes it as baked only when its parent contains `model_index.json`.
 - **Run the node after an in-place re-save to the same path.** Changing only the folder contents may not refresh downstream nodes until Load Pipeline runs again.
 
 ## See also

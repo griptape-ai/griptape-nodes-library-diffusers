@@ -17,15 +17,15 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     MaterializeContext,
     base_repo_ref,
 )
-from modular_diffusion_nodes_library.artifact_utils.packed_quant_io import (
-    apply_packed_quant_from_folder,
-    load_packed_quant_components,
-    place_on_assigned_devices,
-)
 from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
     get_loadable_component_class,
     model_types_for_pipeline,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (
+    apply_packed_quant_from_folder,
+    load_packed_quant_components,
+    place_on_assigned_devices,
 )
 
 if TYPE_CHECKING:
@@ -142,6 +142,11 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     def pipeline_name(cls) -> str:
         """Read off the configured path, so naming a pipeline never imports diffusers."""
         return cls._pipeline_cls_path.rpartition(":")[2]
+
+    @classmethod
+    def builds_modular_pipeline(cls) -> bool:
+        """Read off the configured path, so asking never imports diffusers."""
+        return cls._pipeline_cls_path.startswith("diffusers.modular_pipelines.")
 
     @staticmethod
     def _extract_text_conditioning_width(config: dict[str, Any] | None) -> int | None:
@@ -282,46 +287,45 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         return cls._build_pipeline_from_repo(build_data, overrides)
 
     @classmethod
-    def _build_pipeline_from_baked(
-        cls, build_data: dict[str, Any], *, pipeline_cls: type
-    ) -> ModularPipeline | DiffusionPipeline | Any | None:
+    def _build_pipeline_from_baked(cls, build_data: dict[str, Any], *, pipeline_cls: type) -> DiffusionPipeline:
         """Rebuild from a local baked (save_pretrained'd) folder.
 
-        Default: from_pretrained the folder directly, plus load_components() for
-        ModularPipeline subclasses. Override for pipeline types with special load
-        requirements.
+        Default: from_pretrained the folder directly. Override for pipeline types with
+        special load requirements. Modular pipelines are refused, because Full Pipeline
+        doesn't support them yet.
         """
         import torch  # type: ignore[reportMissingImports]
         from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type: ignore[reportMissingImports]
+
+        if issubclass(pipeline_cls, ModularPipeline):
+            msg = (
+                f"Attempted to load a Full Pipeline folder for {pipeline_cls.__name__}. Failed because "
+                "Full Pipeline doesn't support modular pipelines yet."
+            )
+            raise ValueError(msg)
 
         baked_path = build_data["_baked_path"]
         dtype = getattr(torch, build_data.get("_baked_dtype") or "bfloat16", torch.bfloat16)
         overrides = cls._materialize_overrides(build_data, pipeline_cls=pipeline_cls)
         prebuilt: dict[str, Any] = {}
-        if issubclass(pipeline_cls, ModularPipeline):
-            pipe = pipeline_cls.from_pretrained(baked_path)
-            if overrides:
-                pipe.update_components(**overrides)
-            pipe.load_components(dtype=dtype)
-        else:
-            load_kwargs = {
-                "torch_dtype": dtype,
-                "local_files_only": True,
-                **overrides,
-            }
-            if build_data["_baked_requires_device_map"] is True:
-                load_kwargs["device_map"] = "balanced"
-                # Packed slots cannot go through the device-mapped load: their quantized layers have
-                # no plain `weight` to dispatch. Restore them on CPU and pass them in ready-made.
-                prebuilt = load_packed_quant_components(
-                    Path(baked_path),
-                    partial(get_loadable_component_class, pipeline_cls),
-                    dtype=dtype,
-                    exclude=overrides,
-                )
-                load_kwargs.update(prebuilt)
-            pipe = pipeline_cls.from_pretrained(baked_path, **load_kwargs)
-            place_on_assigned_devices(pipe, prebuilt)
+        load_kwargs = {
+            "torch_dtype": dtype,
+            "local_files_only": True,
+            **overrides,
+        }
+        if build_data["_baked_requires_device_map"] is True:
+            load_kwargs["device_map"] = "balanced"
+            # Packed slots cannot go through the device-mapped load: their quantized layers have
+            # no plain `weight` to dispatch. Restore them on CPU and pass them in ready-made.
+            prebuilt = load_packed_quant_components(
+                Path(baked_path),
+                partial(get_loadable_component_class, pipeline_cls),
+                dtype=dtype,
+                exclude=overrides,
+            )
+            load_kwargs.update(prebuilt)
+        pipe = pipeline_cls.from_pretrained(baked_path, **load_kwargs)
+        place_on_assigned_devices(pipe, prebuilt)
         apply_packed_quant_from_folder(pipe, Path(baked_path), unpacked_dtype=dtype, skip=prebuilt)
         return pipe
 

@@ -1,4 +1,4 @@
-"""Save/load a built pipeline as a local Diffusers/modular repo ("baking").
+"""Save/load a built pipeline as a local Diffusers repo ("baking").
 
 Baking persists fused LoRAs and (eventually) quantised weights via diffusers'
 own `save_pretrained`/`from_pretrained` APIs, so a session's model prep does
@@ -14,63 +14,47 @@ import os
 import shutil
 import tempfile
 from dataclasses import dataclass
-from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from modular_diffusion_nodes_library.artifact_utils.baked_file_overrides import (
-    assert_baked_save_feasible,
-    copy_gguf_override,
-    gguf_overrides_from_artifact,
-    is_gguf_quantizer_component,
-    iter_pipe_components,
-    noop_official_saves,
-    skip_official_save_slots,
-)
-from modular_diffusion_nodes_library.artifact_utils.packed_quant_io import (
-    QUANT_MAP_FILENAME,
-    write_packed_quant_maps,
-)
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
     DEFAULT_BAKED_DTYPE,
     DiffusionPipelineArtifact,
 )
-from modular_diffusion_nodes_library.artifact_utils.recipe_codec import (
+from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import (
+    assert_baked_save_feasible,
+    copy_gguf_override,
+    find_gguf_slots,
+    gguf_overrides_from_artifact,
+    noop_official_saves,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (
+    QUANT_MAP_FILENAME,
+    write_packed_quant_maps,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.recipe_codec import (
     PIPELINE_RECIPE_SCHEMA_VERSION,
 )
 from modular_diffusion_nodes_library.utils.lora_apply_utils import lora_adapter_name
 from modular_diffusion_nodes_library.utils.pipeline_utils import prepare_pipeline_for_baked_save
 
+if TYPE_CHECKING:
+    from diffusers.pipelines.pipeline_utils import DiffusionPipeline  # type: ignore[reportMissingImports]
+
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
 _MODEL_INDEX = "model_index.json"
-_MODULAR_MODEL_INDEX = "modular_model_index.json"
 BAKED_CONFIG_FILENAME = "baked-config.yaml"
 _RUNTIME_LORA_FOLDER = Path("loras")
 _TEMP_BAKE_SUFFIX = ".tmp-bake"
 _PREVIOUS_BAKE_SUFFIX = ".previous-bake"
 
 
-class BakedLayout(Enum):
-    """Which diffusers repo layout a baked folder uses."""
-
-    STANDARD = "standard"
-    MODULAR = "modular"
-
-    def index_filename(self) -> str:
-        if self is BakedLayout.MODULAR:
-            return _MODULAR_MODEL_INDEX
-        return _MODEL_INDEX
-
-
-def detect_baked_layout(folder: Path) -> BakedLayout | None:
-    """Return the repo layout of `folder`, or None if it isn't a recognizable Diffusers/modular repo."""
-    for layout in (BakedLayout.MODULAR, BakedLayout.STANDARD):
-        if (folder / layout.index_filename()).is_file():
-            return layout
-    return None
+def has_model_index(folder: Path) -> bool:
+    """Return whether `folder` holds a Diffusers `model_index.json`."""
+    return (folder / _MODEL_INDEX).is_file()
 
 
 def _validate_replaceable_bake_directory(folder: Path, *, role: str) -> None:
@@ -81,7 +65,7 @@ def _validate_replaceable_bake_directory(folder: Path, *, role: str) -> None:
         raise NotADirectoryError(msg)
     if next(folder.iterdir(), None) is None:
         return
-    if detect_baked_layout(folder) is not None and (folder / BAKED_CONFIG_FILENAME).is_file():
+    if has_model_index(folder) and (folder / BAKED_CONFIG_FILENAME).is_file():
         return
     msg = (
         f"Cannot use baked pipeline {role} '{folder}' because it is nonempty and is not a generated "
@@ -133,7 +117,7 @@ def plan_runtime_lora_copies(artifact: DiffusionPipelineArtifact) -> list[Runtim
 
 
 def save_baked_pipeline(
-    pipe: Any,
+    pipe: DiffusionPipeline,
     artifact: DiffusionPipelineArtifact,
     folder: Path,
     *,
@@ -166,12 +150,12 @@ def save_baked_pipeline(
 
 
 def _write_baked_pipeline_contents(
-    pipe: Any,
+    pipe: DiffusionPipeline,
     artifact: DiffusionPipelineArtifact,
     folder: Path,
     runtime_lora_copies: list[RuntimeLoraCopy],
 ) -> None:
-    skip_slots = skip_official_save_slots(pipe, artifact)
+    skip_slots = find_gguf_slots(pipe, artifact)
     assert_baked_save_feasible(pipe, artifact, skip_slots)
     with prepare_pipeline_for_baked_save(pipe):
         if skip_slots:
@@ -181,7 +165,7 @@ def _write_baked_pipeline_contents(
             )
         with noop_official_saves(pipe, skip_slots):
             pipe.save_pretrained(str(folder))
-        file_overrides = _write_skipped_slots(pipe, artifact, folder, skip_slots)
+        file_overrides = _copy_gguf_overrides(artifact, folder)
         packed_slots = write_packed_quant_maps(pipe, folder)
 
     runtime_loras = _copy_runtime_loras(runtime_lora_copies, folder)
@@ -210,22 +194,30 @@ def _recover_previous_bake(folder: Path, backup_dir: Path) -> None:
         raise FileExistsError(msg)
     _validate_replaceable_bake_directory(backup_dir, role="recovery path")
     logger.warning("Restoring interrupted baked pipeline installation from %s", backup_dir)
-    os.replace(backup_dir, folder)
+    try:
+        os.replace(backup_dir, folder)
+    except OSError as error:
+        msg = (
+            f"Attempted to save Full Pipeline. Failed with Output Folder '{folder}' because its previous contents, "
+            f"left at '{backup_dir}' by an earlier save that did not finish, could not be moved back: {error}."
+        )
+        raise OSError(msg) from error
 
 
 def _restore_previous_destination(
     backup_dir: Path,
     folder: Path,
     *,
-    operation: str,
-    error: BaseException,
+    failure: str,
+    error: OSError,
 ) -> None:
     try:
         os.replace(backup_dir, folder)
-    except BaseException as restore_error:
+    except OSError as restore_error:
         msg = (
-            f"{operation} failed, and restoring the previous destination also failed. "
-            f"The previous bake remains at '{backup_dir}'. Original error: {error}"
+            f"Attempted to save Full Pipeline. Failed with Output Folder '{folder}' because {failure}, and the "
+            f"folder's previous contents could not then be moved back: {restore_error}. They are kept at "
+            f"'{backup_dir}'. Original error: {error}"
         )
         raise RuntimeError(msg) from restore_error
 
@@ -240,29 +232,40 @@ def _install_completed_bake(tmp_dir: Path, folder: Path, backup_dir: Path) -> No
                 "Preserving both directories; remove or relocate the recovery path before retrying."
             )
             raise FileExistsError(msg)
-        os.replace(folder, backup_dir)
+        try:
+            os.replace(folder, backup_dir)
+        except OSError as error:
+            msg = (
+                f"Attempted to save Full Pipeline. Failed with Output Folder '{folder}' because the folder already "
+                f"exists and could not be moved aside: {error}."
+            )
+            raise OSError(msg) from error
         try:
             _validate_replaceable_bake_directory(backup_dir, role="previous destination")
-        except BaseException as validation_error:
+        except OSError as validation_error:
             _restore_previous_destination(
                 backup_dir,
                 folder,
-                operation=f"Validating the previous destination at '{backup_dir}'",
+                failure="the folder could not be confirmed as safe to replace after it was moved aside",
                 error=validation_error,
             )
             raise
 
     try:
         os.replace(tmp_dir, folder)
-    except BaseException as install_error:
+    except OSError as install_error:
         if had_previous_bake:
             _restore_previous_destination(
                 backup_dir,
                 folder,
-                operation=f"Installing baked pipeline to '{folder}'",
+                failure="the new save could not be moved into place",
                 error=install_error,
             )
-        raise
+        msg = (
+            f"Attempted to save Full Pipeline. Failed with Output Folder '{folder}' because the new save could not "
+            f"be moved into place: {install_error}."
+        )
+        raise OSError(msg) from install_error
 
     if had_previous_bake:
         try:
@@ -292,30 +295,16 @@ def _copy_runtime_loras(copies: list[RuntimeLoraCopy], folder: Path) -> list[dic
     return entries
 
 
-def _write_skipped_slots(
-    pipe: Any,
-    artifact: DiffusionPipelineArtifact,
-    folder: Path,
-    skip_slots: set[str],
-) -> dict[str, Any]:
-    """Fill skipped slots: copy GGUF, or raise if there is no file to copy."""
+def _copy_gguf_overrides(artifact: DiffusionPipelineArtifact, folder: Path) -> dict[str, Any]:
+    """Copy each GGUF override into its slot folder. Return the manifest's `file_overrides` section.
+
+    These are exactly the slots whose official save was skipped: `assert_baked_save_feasible` has
+    already rejected a GGUF slot with no recorded file.
+    """
     gguf = gguf_overrides_from_artifact(artifact)
-    components = dict(iter_pipe_components(pipe))
     file_overrides: dict[str, Any] = {}
-    for name in sorted(set(skip_slots) | set(gguf)):
-        if name in gguf:
-            file_overrides[name] = copy_gguf_override(gguf[name], folder / name, folder)
-            continue
-        component = components.get(name)
-        if component is None:
-            continue
-        if is_gguf_quantizer_component(component):
-            msg = (
-                f"Attempted to bake slot '{name}'. Failed because it is GGUF and no file override was recorded to copy."
-            )
-            raise ValueError(msg)
-        msg = f"Attempted to bake slot '{name}'. Failed because official save was skipped and the slot is not GGUF."
-        raise ValueError(msg)
+    for name in sorted(gguf):
+        file_overrides[name] = copy_gguf_override(gguf[name], folder / name, folder)
     return file_overrides
 
 
@@ -355,9 +344,8 @@ def read_baked_config(folder: Path) -> dict[str, Any]:
 
 def make_baked_artifact(folder: Path) -> DiffusionPipelineArtifact:
     """Wrap a baked folder as a `DiffusionPipelineArtifact` pointed at the local folder."""
-    layout = detect_baked_layout(folder)
-    if layout is None:
-        msg = f"Folder is not a baked Diffusers/modular repo: {folder}"
+    if not has_model_index(folder):
+        msg = f"Folder is not a baked Diffusers repo: {folder}"
         raise ValueError(msg)
 
     manifest = read_baked_config(folder)
@@ -378,14 +366,21 @@ def make_baked_artifact(folder: Path) -> DiffusionPipelineArtifact:
     # Fold a content signature into the cache key so re-baking the same folder invalidates
     # the in-session pipeline cache instead of returning a stale build.
     folder = folder.resolve()
-    signature = _baked_content_signature(folder, layout)
+    signature = _baked_content_signature(folder)
     config_hash = "baked-" + hashlib.sha256(f"{folder}::{signature}".encode()).hexdigest()
-    return DiffusionPipelineArtifact.from_baked_config_dict(config, baked_path=folder, config_hash=config_hash)
+    artifact = DiffusionPipelineArtifact.from_baked_config_dict(config, baked_path=folder, config_hash=config_hash)
+    if artifact.builds_modular_pipeline():
+        msg = (
+            f"Attempted to load a Full Pipeline folder for {artifact.pipeline_name}. Failed because "
+            "Full Pipeline doesn't support modular pipelines yet."
+        )
+        raise ValueError(msg)
+    return artifact
 
 
-def _baked_content_signature(folder: Path, layout: BakedLayout) -> str:
+def _baked_content_signature(folder: Path) -> str:
     """Fingerprint index + sidecar files so map-only edits invalidate the cache."""
-    paths = [folder / layout.index_filename()]
+    paths = [folder / _MODEL_INDEX]
     paths.append(folder / BAKED_CONFIG_FILENAME)
     paths.extend(sorted(folder.rglob(QUANT_MAP_FILENAME)))
     paths.extend(sorted(folder.rglob("*.gguf")))

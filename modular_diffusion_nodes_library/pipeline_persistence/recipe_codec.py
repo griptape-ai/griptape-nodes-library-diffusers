@@ -56,7 +56,7 @@ def recipe_safe(value: Any) -> Any:
 def resolve_recipe_value(value: Any) -> Any:
     """Recursively reverse :func:`recipe_safe`: expand macros and rebuild overrides."""
     if isinstance(value, dict) and value.get("type") == "component_override":
-        artifact_type = require_string(value.get("artifact_type"), "Component override artifact type")
+        artifact_type = require(value.get("artifact_type"), str, "Component override artifact type")
         deserializer = COMPONENT_DESERIALIZERS.get(artifact_type)
         if deserializer is None:
             msg = f"Unsupported component override artifact type: {artifact_type}"
@@ -71,18 +71,19 @@ def resolve_recipe_value(value: Any) -> Any:
     return value
 
 
-def require_dict(value: Any, label: str) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return value
-    msg = f"{label} must be an object."
-    raise ValueError(msg)
+# The recipe author's word for each type `require` accepts, not Python's.
+_TYPE_WORDING: dict[type, str] = {dict: "an object", bool: "a boolean", str: "a non-empty string"}
 
 
-def require_string(value: Any, label: str) -> str:
-    if isinstance(value, str) and value:
-        return value
-    msg = f"{label} must be a non-empty string."
-    raise ValueError(msg)
+# T is constrained so that a call for an unrelated type fails type checking, and a
+# `dict` argument comes back as `dict[str, Any]`.
+def require[T: (dict[str, Any], bool, str)](value: object, expected_type: type[T], label: str) -> T:
+    """Return ``value`` if it is an ``expected_type``; a string must also be non-empty."""
+    is_empty_string = isinstance(value, str) and not value
+    if not isinstance(value, expected_type) or is_empty_string:
+        msg = f"{label} must be {_TYPE_WORDING[expected_type]}."
+        raise ValueError(msg)
+    return value
 
 
 def optional_string(value: Any, label: str) -> str | None:
@@ -94,22 +95,8 @@ def optional_string(value: Any, label: str) -> str | None:
     raise ValueError(msg)
 
 
-def require_bool(value: Any, label: str) -> bool:
-    if isinstance(value, bool):
-        return value
-    msg = f"{label} must be a boolean."
-    raise ValueError(msg)
-
-
-def require_string_list(value: Any, label: str) -> list[str]:
-    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        msg = f"{label} must be a list of strings."
-        raise ValueError(msg)
-    return value
-
-
 def require_loras(value: Any) -> dict[str, float]:
-    loras = require_dict(value, "Pipeline LoRAs")
+    loras = require(value, dict, "Pipeline LoRAs")
     if not all(isinstance(path, str) and isinstance(weight, int | float) for path, weight in loras.items()):
         msg = "Pipeline LoRAs must map paths to numeric weights."
         raise ValueError(msg)
@@ -174,4 +161,4 @@ def require_runtime_loras(value: Any) -> list[dict[str, Any]]:
 def optional_dict(value: Any, label: str) -> dict[str, Any] | None:
     if value is None:
         return None
-    return require_dict(value, label)
+    return require(value, dict, label)

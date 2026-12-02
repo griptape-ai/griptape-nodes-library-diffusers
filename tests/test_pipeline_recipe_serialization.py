@@ -5,7 +5,6 @@ from typing import Any
 import pytest
 import yaml
 
-from modular_diffusion_nodes_library.artifact_utils import pipeline_recipe
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentArtifact,
     ComponentSourceType,
@@ -16,18 +15,37 @@ from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
     ControlNetDiffusionPipelineArtifact,
     DiffusionPipelineArtifact,
 )
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import _write_baked_config
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import (
-    deserialize_pipeline_artifact,
-    format_pipeline_artifact_summary,
-    serialize_pipeline_artifact,
-    validate_pipeline_recipe_dependencies,
-)
 from modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact import SchedulerComponentArtifact
 from modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artifact import TextEncoderComponentArtifact
 from modular_diffusion_nodes_library.artifact_utils.tokenizer_component_artifact import TokenizerComponentArtifact
 from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (
     ModularDiffusionPipelineTypePipelineParameters,
+)
+from modular_diffusion_nodes_library.pipeline_persistence import pipeline_recipe
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import (
+    _write_baked_config,
+    make_baked_artifact,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import (
+    deserialize_pipeline_artifact,
+    format_pipeline_artifact_summary,
+    serialize_pipeline_artifact,
+    validate_pipeline_recipe_dependencies,
+)
+from modular_diffusion_nodes_library.standard_parameters.flux3_parameters import (
+    Flux3DistilledPipelineParameters,
+    Flux3PipelineParameters,
+)
+from modular_diffusion_nodes_library.standard_parameters.ltx2_parameters import LTX2PipelineParameters
+from modular_diffusion_nodes_library.standard_parameters.minimax_h3_parameters import MiniMaxH3PipelineParameters
+from modular_diffusion_nodes_library.standard_parameters.minimax_h3_ref2va_parameters import (
+    MiniMaxH3Ref2VAPipelineParameters,
+)
+from modular_diffusion_nodes_library.standard_parameters.qwen_image21_parameters import (
+    QwenImage21PipelineParameters,
+)
+from modular_diffusion_nodes_library.standard_parameters.wan_animate_2_parameters import (
+    WanAnimate2PipelineParameters,
 )
 from modular_diffusion_nodes_library.utils.lora_apply_utils import (
     LoraPipelineRuntimeAdapterStep,
@@ -35,6 +53,7 @@ from modular_diffusion_nodes_library.utils.lora_apply_utils import (
 )
 from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec
 from modular_diffusion_nodes_library.utils.pipeline_runtime_adapter_step import PipelineRuntimeAdapterStep
+from tests.pipeline_type_cases import STANDARD_PIPELINE_TYPE, selectable_pipeline_types
 
 
 def test_serialize_base_pipeline_artifact() -> None:
@@ -77,11 +96,11 @@ def test_recipe_safe_only_maps_absolute_string_paths(monkeypatch: pytest.MonkeyP
         return macro_path
 
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         map_absolute_path,
     )
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.expand_path_macros",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.expand_path_macros",
         lambda value: absolute_path if value == macro_path else value,
     )
     artifact = DiffusionPipelineArtifact(
@@ -127,11 +146,11 @@ def test_recipe_safe_preserves_existing_macro_string_path(monkeypatch: pytest.Mo
         pytest.fail(f"Existing macro path was remapped: {value}")
 
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         fail_if_remapped,
     )
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.expand_path_macros",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.expand_path_macros",
         lambda value: absolute_path if value == macro_path else value,
     )
     artifact = DiffusionPipelineArtifact(
@@ -166,8 +185,8 @@ def test_config_only_and_baked_manifests_share_artifact_shape(tmp_path) -> None:
     artifact = DiffusionPipelineArtifact(
         pipeline_name="TestPipeline",
         config_hash="pipeline-hash",
-        builder_module="test.module",
-        builder_class_name="TestParameters",
+        builder_module=STANDARD_PIPELINE_TYPE.__module__,
+        builder_class_name=STANDARD_PIPELINE_TYPE.__name__,
         build_data={"repo_id": "org/model", "revision": "commit-hash"},
         optimization_kwargs={"vae_slicing": True},
     )
@@ -189,17 +208,23 @@ def test_config_only_and_baked_manifests_share_artifact_shape(tmp_path) -> None:
     assert baked["packed_quant_slots"] == ["unet"]
 
 
-@pytest.mark.parametrize("is_distilled", [False, True])
-def test_baked_artifact_preserves_allowlisted_runtime_metadata(tmp_path, *, is_distilled: bool) -> None:
+@pytest.mark.parametrize(
+    ("pipeline_type_cls", "key"),
+    [(LTX2PipelineParameters, "is_distilled"), (QwenImage21PipelineParameters, "is_turbo")],
+)
+@pytest.mark.parametrize("value", [False, True])
+def test_baked_artifact_preserves_allowlisted_runtime_metadata(
+    tmp_path, *, pipeline_type_cls: type, key: str, value: bool
+) -> None:
     artifact = DiffusionPipelineArtifact(
-        pipeline_name="LTX2Pipeline",
+        pipeline_name=pipeline_type_cls.pipeline_name(),
         config_hash="pipeline-hash",
-        builder_module="test.module",
-        builder_class_name="LTX2Parameters",
+        builder_module=pipeline_type_cls.__module__,
+        builder_class_name=pipeline_type_cls.__name__,
         build_data={
             "base_repo_id": "org/model",
             "base_revision": "commit-hash",
-            "is_distilled": is_distilled,
+            key: value,
         },
     )
 
@@ -210,8 +235,8 @@ def test_baked_artifact_preserves_allowlisted_runtime_metadata(tmp_path, *, is_d
         config_hash="baked-hash",
     )
 
-    assert baked_config["runtime_metadata"] == {"is_distilled": is_distilled}
-    assert loaded.metadata["build_data"]["is_distilled"] is is_distilled
+    assert baked_config["runtime_metadata"] == {key: value}
+    assert loaded.metadata["build_data"][key] is value
     assert "base_repo_id" not in loaded.build_data
     assert "base_revision" not in loaded.build_data
 
@@ -260,6 +285,84 @@ def test_serialize_controlnet_pipeline_artifact_is_refused() -> None:
     with pytest.raises(ValueError, match=recovery):
         serialize_pipeline_artifact(artifact)
     with pytest.raises(ValueError, match=recovery):
+        artifact.check_full_pipeline_bake_policy()
+
+
+def _artifact_built_by(
+    pipeline_type_cls: type[ModularDiffusionPipelineTypePipelineParameters], *, is_prequantized: bool = False
+) -> DiffusionPipelineArtifact:
+    return DiffusionPipelineArtifact(
+        pipeline_name=pipeline_type_cls.pipeline_name(),
+        builder_module=pipeline_type_cls.__module__,
+        builder_class_name=pipeline_type_cls.__name__,
+        is_prequantized=is_prequantized,
+    )
+
+
+# Written out by hand, so that these tests do not ask the code they test which pipeline types are modular.
+_MODULAR_PIPELINE_TYPES = [
+    Flux3PipelineParameters,
+    Flux3DistilledPipelineParameters,
+    WanAnimate2PipelineParameters,
+    MiniMaxH3PipelineParameters,
+    MiniMaxH3Ref2VAPipelineParameters,
+]
+
+
+@pytest.mark.parametrize(
+    ("case_id", "pipeline_type_cls"), selectable_pipeline_types(), ids=lambda v: v if isinstance(v, str) else ""
+)
+def test_full_pipeline_policy_refuses_exactly_the_modular_pipeline_types(
+    case_id: str, pipeline_type_cls: type[ModularDiffusionPipelineTypePipelineParameters]
+) -> None:
+    if pipeline_type_cls not in _MODULAR_PIPELINE_TYPES:
+        _artifact_built_by(pipeline_type_cls).check_full_pipeline_bake_policy()
+        return
+    # The modular pipeline types also report themselves as pre-quantised, which is not why they are refused.
+    artifact = _artifact_built_by(pipeline_type_cls, is_prequantized=True)
+    refusal = f"doesn't support modular pipelines yet, and {pipeline_type_cls.pipeline_name()} is one"
+    with pytest.raises(ValueError, match=refusal):
+        artifact.check_full_pipeline_bake_policy()
+
+
+@pytest.mark.parametrize("pipeline_type_cls", _MODULAR_PIPELINE_TYPES, ids=lambda cls: cls.__name__)
+def test_full_pipeline_folder_of_a_modular_pipeline_type_is_refused(
+    tmp_path, pipeline_type_cls: type[ModularDiffusionPipelineTypePipelineParameters]
+) -> None:
+    # Save Pipeline refuses to write this folder, so write one for a standard pipeline type and rename its builder.
+    (tmp_path / "model_index.json").write_text("{}", encoding="utf-8")
+    _write_baked_config(tmp_path, _artifact_built_by(STANDARD_PIPELINE_TYPE), "float16")
+    config_path = tmp_path / "baked-config.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config.update(
+        pipeline_name=pipeline_type_cls.pipeline_name(),
+        builder_module=pipeline_type_cls.__module__,
+        builder_class_name=pipeline_type_cls.__name__,
+    )
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    refusal = f"Full Pipeline folder for {pipeline_type_cls.pipeline_name()}. Failed because Full Pipeline doesn't"
+    with pytest.raises(ValueError, match=refusal):
+        make_baked_artifact(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("builder_module", "builder_class_name"),
+    [
+        ("test.module", "TestParameters"),  # no such module
+        ("os", "TestParameters"),  # no such class
+        ("os", "path"),  # not a pipeline type
+    ],
+)
+def test_full_pipeline_policy_reports_an_unusable_pipeline_type(builder_module: str, builder_class_name: str) -> None:
+    artifact = DiffusionPipelineArtifact(
+        pipeline_name="TestPipeline",
+        builder_module=builder_module,
+        builder_class_name=builder_class_name,
+    )
+
+    unusable = rf"{builder_module}\.{builder_class_name} could not be used as its pipeline type"
+    with pytest.raises(ValueError, match=unusable):
         artifact.check_full_pipeline_bake_policy()
 
 
@@ -313,11 +416,11 @@ def test_fused_lora_recipe_round_trips_macro_path_keys(monkeypatch: pytest.Monke
     absolute_path = "/workspace/project/loras/style.safetensors"
     macro_path = "{project_dir}/loras/style.safetensors"
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         lambda value: macro_path if value == absolute_path else value,
     )
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.expand_path_macros",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.expand_path_macros",
         lambda value: absolute_path if value == macro_path else value,
     )
     artifact = DiffusionPipelineArtifact(
@@ -337,7 +440,7 @@ def test_fused_lora_recipe_rejects_paths_that_collide_after_macro_conversion(
 ) -> None:
     macro_path = "{project_dir}/loras/style.safetensors"
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         lambda _value: macro_path,
     )
     artifact = DiffusionPipelineArtifact(
@@ -359,7 +462,7 @@ def test_fused_lora_recipe_rejects_paths_that_collide_after_macro_expansion(
         expanded_path: 0.75,
     }
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.expand_path_macros",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.expand_path_macros",
         lambda _value: expanded_path,
     )
 
@@ -741,7 +844,7 @@ def test_component_artifact_recipe_preserves_config_repo_id(monkeypatch: pytest.
         return value
 
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         record_mapped_path,
     )
     override = ModelComponentArtifact(

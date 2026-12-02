@@ -11,16 +11,16 @@ torch = pytest.importorskip("torch", reason="Requires execution dependencies; ru
 diffusers = pytest.importorskip("diffusers", reason="Requires execution dependencies; run `make test/exec`.")
 quanto = pytest.importorskip("optimum.quanto", reason="Requires execution dependencies; run `make test/exec`.")
 
-from modular_diffusion_nodes_library.artifact_utils.packed_quant_io import (  # noqa: E402
-    write_packed_quant_maps,
-    write_quantization_map,
-)
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (  # noqa: E402
     DiffusionPipelineArtifact,
 )
 from modular_diffusion_nodes_library.artifact_utils.pipeline_build_steps import LoadPipelineStep  # noqa: E402
 from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (  # noqa: E402
     ModularDiffusionPipelineTypePipelineParameters,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (  # noqa: E402
+    write_packed_quant_maps,
+    write_quantization_map,
 )
 
 ConfigMixin = diffusers.ConfigMixin
@@ -234,3 +234,14 @@ def test_standard_baked_loader_leaves_slot_with_map_but_plain_weights_alone(
     assert not any(key.endswith("weight._data") for key in built.model.state_dict())
     assert "Skipping requantize for model" in caplog.text
     assert torch.allclose(_linear_output(built.model), expected, atol=1e-6)
+
+
+def test_baked_loader_refuses_modular_pipeline(tmp_path: Path) -> None:
+    class _TinyModularPipeline(diffusers.ModularPipeline):
+        pass
+
+    with pytest.raises(ValueError, match="_TinyModularPipeline. Failed because Full Pipeline doesn't support modular"):
+        ModularDiffusionPipelineTypePipelineParameters._build_pipeline_from_baked(
+            _baked_build_data(tmp_path, requires_device_map=False),
+            pipeline_cls=_TinyModularPipeline,
+        )

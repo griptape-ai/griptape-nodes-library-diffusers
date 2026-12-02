@@ -9,9 +9,10 @@ from griptape_nodes.exe_types.node_types import NodeResolutionState
 from griptape_nodes.traits.file_system_picker import FileSystemPicker
 
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import _write_baked_config
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import serialize_pipeline_artifact
 from modular_diffusion_nodes_library.nodes.load_pipeline_node import LoadPipelineNode
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import _write_baked_config
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import serialize_pipeline_artifact
+from tests.pipeline_type_cases import STANDARD_PIPELINE_TYPE
 
 
 def _load_from_path(path: Path) -> tuple[MagicMock, DiffusionPipelineArtifact]:
@@ -134,8 +135,8 @@ def test_loads_config_only_recipe_from_custom_yaml_filename(tmp_path: Path) -> N
     artifact = DiffusionPipelineArtifact(
         pipeline_name="TestPipeline",
         config_hash="config-hash",
-        builder_module="test.module",
-        builder_class_name="TestBuilder",
+        builder_module=STANDARD_PIPELINE_TYPE.__module__,
+        builder_class_name=STANDARD_PIPELINE_TYPE.__name__,
     )
     recipe_path.write_text(serialize_pipeline_artifact(artifact), encoding="utf-8")
 
@@ -146,15 +147,14 @@ def test_loads_config_only_recipe_from_custom_yaml_filename(tmp_path: Path) -> N
     assert node._loaded_from_baked_dir is False
 
 
-@pytest.mark.parametrize("index_filename", ["model_index.json", "modular_model_index.json"])
-def test_loads_baked_manifest_through_containing_folder(tmp_path: Path, index_filename: str) -> None:
+def test_loads_baked_manifest_through_containing_folder(tmp_path: Path) -> None:
     baked_folder = tmp_path / "baked"
     baked_folder.mkdir()
-    (baked_folder / index_filename).write_text("{}\n", encoding="utf-8")
+    (baked_folder / "model_index.json").write_text("{}\n", encoding="utf-8")
     artifact = DiffusionPipelineArtifact(
         pipeline_name="TestPipeline",
-        builder_module="test.module",
-        builder_class_name="TestBuilder",
+        builder_module=STANDARD_PIPELINE_TYPE.__module__,
+        builder_class_name=STANDARD_PIPELINE_TYPE.__name__,
     )
     _write_baked_config(baked_folder, artifact, "float32")
 
@@ -171,8 +171,8 @@ def test_rebaked_manifest_changes_loaded_cache_key(tmp_path: Path) -> None:
     (baked_folder / "model_index.json").write_text("{}\n", encoding="utf-8")
     artifact = DiffusionPipelineArtifact(
         pipeline_name="TestPipeline",
-        builder_module="test.module",
-        builder_class_name="TestBuilder",
+        builder_module=STANDARD_PIPELINE_TYPE.__module__,
+        builder_class_name=STANDARD_PIPELINE_TYPE.__name__,
     )
     _write_baked_config(baked_folder, artifact, "float32")
     manifest_path = baked_folder / "baked-config.yaml"

@@ -54,7 +54,6 @@ class TextEncoderComponentArtifact(ModelComponentArtifact):
             "local_files_only": True,
             "torch_dtype": getattr(torch, self.torch_dtype),
         }
-        config = None
         if self.config_source:
             from transformers import AutoConfig
 
@@ -84,46 +83,4 @@ class TextEncoderComponentArtifact(ModelComponentArtifact):
             config.num_hidden_layers = text_config.num_hidden_layers
             kwargs["config"] = config
 
-        try:
-            return component_cls.from_pretrained(str(file_path.parent), **kwargs)
-        except (ValueError, OSError, RuntimeError) as exc:
-            if "not supported yet" not in str(exc):
-                raise
-            return self._materialize_gguf_hf_keys(component_cls, file_path, exc, config)
-
-    def _materialize_gguf_hf_keys(
-        self,
-        component_cls: type,
-        file_path: Path,
-        official_exc: Exception,
-        config: Any | None = None,
-    ) -> Any:
-        """Load a city96-style GGUF whose tensors still use Hugging Face key names.
-
-        transformers `from_pretrained(..., gguf_file=)` only accepts llama.cpp
-        architectures. A converted CLIP still has `text_model.*` / `encoder.*` keys.
-        """
-        import torch  # type: ignore[reportMissingImports]
-        from diffusers.models.model_loading_utils import load_gguf_checkpoint
-        from transformers import AutoConfig
-
-        from modular_diffusion_nodes_library.artifact_utils.packed_quant_io import align_state_dict_to_module_keys
-
-        if config is None:
-            config_source = str(file_path.parent)
-            try:
-                config = AutoConfig.from_pretrained(config_source, local_files_only=True)
-            except (OSError, ValueError) as config_exc:
-                msg = (
-                    f"Attempted to materialize {self.component} as {component_cls.__name__} from '{file_path}'. "
-                    f"Failed because transformers rejected the GGUF ({official_exc}) and config source "
-                    f"'{config_source}' could not be loaded."
-                )
-                raise ValueError(msg) from config_exc
-        builder = getattr(component_cls, "from_config", None) or component_cls._from_config
-        model = builder(config)
-        state = load_gguf_checkpoint(str(file_path))
-        target = set(model.state_dict())
-        aligned = align_state_dict_to_module_keys(state, target)
-        model.load_state_dict({key: aligned[key] for key in target}, strict=True)
-        return model.to(getattr(torch, self.torch_dtype))
+        return component_cls.from_pretrained(str(file_path.parent), **kwargs)

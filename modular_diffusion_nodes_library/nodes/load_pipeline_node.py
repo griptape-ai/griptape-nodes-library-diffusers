@@ -15,17 +15,6 @@ from griptape_nodes.traits.button import Button, ButtonDetailsMessagePayload
 from griptape_nodes.utils import resolve_workspace_path
 
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import (
-    BAKED_CONFIG_FILENAME,
-    detect_baked_layout,
-    make_baked_artifact,
-)
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import (
-    deserialize_pipeline_artifact,
-    format_baked_pipeline_summary,
-    format_pipeline_artifact_summary,
-    validate_pipeline_recipe_dependencies,
-)
 from modular_diffusion_nodes_library.mixins.success_failure_execution_mixin import SuccessFailureExecutionMixin
 from modular_diffusion_nodes_library.nodes.load_pipeline_optimization import (
     ReconciledOptimizationSettings,
@@ -34,6 +23,17 @@ from modular_diffusion_nodes_library.nodes.load_pipeline_optimization import (
 )
 from modular_diffusion_nodes_library.parameters.file_path_parameter import FilePathParameter
 from modular_diffusion_nodes_library.parameters.huggingface_pipeline_parameter import HuggingFacePipelineParameter
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import (
+    BAKED_CONFIG_FILENAME,
+    has_model_index,
+    make_baked_artifact,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import (
+    deserialize_pipeline_artifact,
+    format_baked_pipeline_summary,
+    format_pipeline_artifact_summary,
+    validate_pipeline_recipe_dependencies,
+)
 from modular_diffusion_nodes_library.utils.config_utils import get_workspace_path
 from modular_diffusion_nodes_library.utils.path_macros import expand_path_macros
 
@@ -431,7 +431,7 @@ class LoadPipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         if not resolved_path.is_file():
             raise FileNotFoundError(f"Pipeline manifest does not exist: {resolved_path}")
 
-        if resolved_path.name == BAKED_CONFIG_FILENAME and detect_baked_layout(resolved_path.parent) is not None:
+        if resolved_path.name == BAKED_CONFIG_FILENAME and has_model_index(resolved_path.parent):
             self._loaded_from_baked_dir = True
             return make_baked_artifact(resolved_path.parent)
 
