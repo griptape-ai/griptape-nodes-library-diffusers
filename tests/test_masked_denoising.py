@@ -104,6 +104,23 @@ def test_differential_releases_mask_values_as_schedule_advances() -> None:
     assert blend(3) == [1.0, 1.0, 1.0, 1.0]
 
 
+def test_video_differential_mask_can_vary_by_frame() -> None:
+    torch = pytest.importorskip("torch", reason=TORCH_SKIP_REASON)
+    latents = torch.ones(1, 1, 2, 1, 1)
+    source = torch.zeros_like(latents)
+    mask = torch.tensor([[[[[0.0]], [[1.0]]]]])
+
+    blended = blend_differential_diffusion_latents(
+        latents=latents,
+        source=source,
+        mask=mask,
+        absolute_step=0,
+        num_inference_steps=2,
+    )
+
+    assert blended.flatten().tolist() == [0.0, 1.0]
+
+
 def test_mismatched_shapes_are_rejected() -> None:
     torch = pytest.importorskip("torch", reason=TORCH_SKIP_REASON)
 

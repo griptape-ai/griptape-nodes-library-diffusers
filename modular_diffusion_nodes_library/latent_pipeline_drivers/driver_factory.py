@@ -104,12 +104,14 @@ _DRIVER_REGISTRY: dict[str, DriverSpec] = {
         produces_video=True,
         video_fps=25,
         supports_inpainting=False,
+        supports_masked_denoising=True,
     ),
     "LTX2Pipeline": DriverSpec(
         "ltx2:LTX2PipelineDriver",
         produces_video=True,
         video_fps=24,
         supports_inpainting=False,
+        supports_masked_denoising=True,
     ),
     "MiniMaxH3ModularPipeline": DriverSpec(
         "minimax_h3:MiniMaxH3LatentPipelineDriver",
@@ -163,6 +165,7 @@ _DRIVER_REGISTRY: dict[str, DriverSpec] = {
         produces_video=True,
         video_fps=16,
         supports_inpainting=False,
+        supports_masked_denoising=True,
     ),
     "WanImageToVideoPipeline": DriverSpec(
         "wan_i2v:WanImageToVideoLatentPipelineDriver",

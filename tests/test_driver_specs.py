@@ -34,6 +34,35 @@ def test_the_spec_matches_the_driver_it_describes(pipeline_class: str, spec: Dri
     assert spec.supports_inpainting == (driver_class._inpaint_pipeline_class is not None)  # noqa: SLF001
 
 
+@pytest.mark.parametrize("pipeline_class", ["LTXPipeline", "LTX2Pipeline", "WanPipeline"])
+def test_selected_video_pipelines_advertise_masked_denoising(pipeline_class: str) -> None:
+    spec = get_driver_spec(pipeline_class)
+
+    assert spec is not None
+    assert spec.supports_masked_denoising
+
+
+@pytest.mark.parametrize(
+    "pipeline_class",
+    [
+        "HunyuanVideo15Pipeline",
+        "HunyuanVideo15ImageToVideoPipeline",
+        "MiniMaxH3ModularPipeline",
+        "MiniMaxH3Ref2VAModularPipeline",
+        "WanImageToVideoPipeline",
+        "WanAnimatePipeline",
+        "WanAnimate2Pipeline",
+        "WanVACEPipeline",
+    ],
+)
+def test_other_video_pipelines_do_not_advertise_masked_denoising_yet(pipeline_class: str) -> None:
+    spec = get_driver_spec(pipeline_class)
+
+    assert spec is not None
+    assert spec.produces_video
+    assert not spec.supports_masked_denoising
+
+
 def test_every_declared_target_resolves() -> None:
     """A typo in `target` would read as "unsupported pipeline" rather than as a broken driver."""
     unresolvable = [name for name in supported_pipeline_classes() if get_driver_class(name) is None]

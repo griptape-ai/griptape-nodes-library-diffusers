@@ -1,13 +1,13 @@
 ---
-description: Bundles an encoded image with a mask so only the masked areas are redone when the model generates.
-when_to_use: Use it when you want to repaint part of an image, such as a clean-up patch or a replaced prop, and keep the rest close to the original.
+description: Bundles an encoded image or video with a mask so only the selected areas are redone when the model generates.
+when_to_use: Use it when you want to repaint part of an image or video, such as a clean-up patch or a replaced prop, and keep the rest close to the original.
 ---
 
 ## When to use it
 
-This node tells the model which parts of an image to redo and which to keep. It bundles an encoded image, which is a [latent](../guides/what-is-a-latent.md), with a mask. A latent is the compressed form of an image or video that the model works on.
+This node tells the model which parts of an image or video to redo and which to keep. It bundles an encoded latent with a mask. A latent is the compressed form of an image or video that the model works on.
 
-You have an encoded image and a mask that marks what to change. White is redone, black is kept, and gray is redone partially. Connect `output_latent` to [Generate Latent](DiffusionPipelineGenerateLatentNode.md) with `add_noise` on. Only the masked areas are regenerated. This is differential diffusion. It does not switch the model to a separate inpainting (redrawing part of an image) pipeline.
+You have an encoded image or video and a mask that marks what to change. White is redone, black is kept, and gray is redone partially. Connect `output_latent` to [Generate Latent](DiffusionPipelineGenerateLatentNode.md) with `add_noise` on. Only the masked areas are regenerated. This is differential diffusion. It does not switch the model to a separate inpainting pipeline.
 
 ## Where it fits
 
@@ -19,9 +19,9 @@ Paint Mask ───────────┘
 
 ## What it needs
 
-- A 4-D image latent or a 5-D video latent from [Encode Media](VaeEncodeNode.md). Anything else stops the run with a message. None of the video pipelines in this library support masked denoising, so in practice this is for images.
-- A mask image. Without one the run stops with a message.
-- A pipeline that supports masked denoising: Flux.1 (including Kontext), Flux2, Flux3, Qwen-Image, Qwen-Image-Edit, Stable Diffusion 3, SDXL and Z-Image. Flux Fill and the video models do not.
+- A 4-D image latent or a 5-D video latent from [Encode Media](VaeEncodeNode.md). A video mask requires a 5-D video latent.
+- A mask image or video. An image mask repeats on every frame; a video mask changes over time. Video-mask frames are resized to the video, then matched to the shorter video timeline the model uses. The first mask frame stays with the first video frame; later groups of mask frames are averaged together. If the mask is too long, extra frames at the end are dropped; if it is too short, its last frame is repeated.
+- A pipeline that supports masked denoising: Flux.1 (including Kontext), Flux2, Flux3, Qwen-Image, Qwen-Image-Edit, Stable Diffusion 3, SDXL, Z-Image, LTX, LTX2, and WAN Text-to-Video. Flux Fill, Hunyuan Video, MiniMax-H3, WAN Image-to-Video, WAN Animate, WAN Animate 2 and WAN VACE do not support this masked-denoising path. The image/video media conditions of LTX and LTX2, and LTX2’s IC-LoRA variants, cannot be combined with masked denoising.
 - A scheduler of order 1 on the pipeline. Other schedulers stop the run with a message.
 - The latent connected to Generate Latent must have the same size as the one you gave this node.
 
@@ -31,11 +31,11 @@ Paint Mask ───────────┘
 
 ### input_latent
 
-The latent to repaint. If it is a video latent, the same mask applies to every frame.
+The latent to repaint. An image latent accepts either mask type. A video mask requires a video latent; an image mask repeats over every frame.
 
 ### mask
 
-The mask. White is fully selected, black is not selected, and gray is partial. The mask is resized to the latent size when the latent is prepared.
+The image or video mask. White is fully selected, black is not selected, and gray is partial. The mask is resized to the latent’s spatial size. For video masks, the first mask frame controls the first video frame; later groups of mask frames are averaged to match the latent’s time axis. If the frame counts do not line up, extra frames at the end are dropped or the last frame is repeated. The `output_mask` preview shows the first processed frame of a video mask.
 
 ### channel
 

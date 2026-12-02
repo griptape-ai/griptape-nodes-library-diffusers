@@ -300,6 +300,7 @@ class StableDiffusionXLLatentPipelineDriver(LatentPipelineDriver):
         end_step: int,
         return_fully_denoised: bool,
         kwargs: dict[str, Any],
+        masked_denoising_generator_state: GeneratorState | None = None,
     ) -> PreparedMaskedDenoising:
         """Scale noise latents by ``init_noise_sigma``, as SDXL stores them normalized."""
         prepared = super()._prepare_masked_denoising(
@@ -311,6 +312,7 @@ class StableDiffusionXLLatentPipelineDriver(LatentPipelineDriver):
             end_step=end_step,
             return_fully_denoised=return_fully_denoised,
             kwargs=kwargs,
+            masked_denoising_generator_state=masked_denoising_generator_state,
         )
         if read_driver_meta(latent, _KIND_META_KEY, self.driver_namespace, "") != "noise":
             return prepared

@@ -90,6 +90,7 @@ def make_masked_denoising_callback(
     start_step: int,
     num_inference_steps: int,
     callback: StepEndCallback | None,
+    prepare_callback_latents: Callable[[torch.Tensor], torch.Tensor] | None = None,
 ) -> StepEndCallback:
     """Build a step-end callback that applies the masked denoising update.
 
@@ -103,6 +104,7 @@ def make_masked_denoising_callback(
         start_step: Absolute index of callback step zero.
         num_inference_steps: Full schedule length.
         callback: Optional callback invoked after blending.
+        prepare_callback_latents: Converts callback latents into the layout used by source latents and masks.
 
     Returns:
         A pipeline-compatible step-end callback.
@@ -139,11 +141,15 @@ def make_masked_denoising_callback(
                 f"of type '{type(latents).__name__}' because it must be a torch.Tensor."
             )
 
+        public_latents = latents
+        if prepare_callback_latents is not None:
+            public_latents = prepare_callback_latents(public_latents)
+
         if is_final_step:
-            blended_latents = latents
+            blended_latents = public_latents
         else:
             blended_latents = blend_differential_diffusion_latents(
-                latents=latents,
+                latents=public_latents,
                 source=noised_sources[absolute_step],
                 mask=mask,
                 absolute_step=absolute_step,

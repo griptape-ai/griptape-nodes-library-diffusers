@@ -255,6 +255,18 @@ class LTXLatentPipelineDriver(LatentPipelineDriver):
         return self._unpack_latents(latents_from_pipe, height, width, num_frames)
 
     @override
+    def _prepare_input_latent(self, latents: torch.Tensor, latents_source_shape: tuple[int, ...]) -> torch.Tensor:
+        """Pack a public 5D latent into the 2D token layout ``LTXPipeline`` takes."""
+        return self._pack_latents(latents)
+
+    @override
+    def _prepare_callback_latent(self, latents: torch.Tensor, latents_source_shape: tuple[int, ...]) -> torch.Tensor:
+        """Pass packed callback latents through and pack public source latents and masks."""
+        if latents.ndim == 3:
+            return latents
+        return self._pack_latents(latents)
+
+    @override
     def _extract_latents_from_output(self, pipe_output: Any) -> PipelineOutput:
         """LTX pipeline with output_type='latent' returns packed latents under .frames."""
         return PipelineOutput(media=pipe_output.frames)
@@ -419,9 +431,18 @@ class LTXLatentPipelineDriver(LatentPipelineDriver):
         media_gen_conditioning_payloads = normalize_to_payloads(kwargs.pop(MediaGenConditioningKey.OUTPUT, None))
         original_pipe = self._pipe
 
+        if media_gen_conditioning_payloads is not None and kwargs.get("_masked_latent_artifact") is not None:
+            raise NotImplementedError(
+                f"Attempted to run masked denoising with {self.driver_namespace}. Failed with media conditioning "
+                "connected because LTX video conditioning does not support masked denoising yet."
+            )
+
         if media_gen_conditioning_payloads is not None:
             video_condition_list = self._build_video_conditions(media_gen_conditioning_payloads, source_shape)
             kwargs["conditions"] = video_condition_list
+            # LTXConditionPipeline takes the public 5D latent; packing is for LTXPipeline only.
+            device, dtype = self._get_device_and_type()
+            kwargs["latents"] = latent.to_torch(device=device, dtype=dtype)
             torch_dtype = self._get_torch_type(self._pipe)
             self._pipe = create_pipe_variant(original_pipe, LTXConditionPipeline, torch_dtype=torch_dtype)
         else:

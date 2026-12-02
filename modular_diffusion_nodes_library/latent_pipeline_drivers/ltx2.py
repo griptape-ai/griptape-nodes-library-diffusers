@@ -307,9 +307,7 @@ class LTX2PipelineDriver(LatentPipelineDriver):
     def prepare_output_latent(
         self, latents_from_pipe: torch.Tensor, latents_source_shape: tuple[int, ...]
     ) -> torch.Tensor:
-        """Pass through: the pipeline already unpacks (3-D→5-D) and denormalizes before returning output latents.
-        Also handles 3-D callbacks latents from mid-loop callbacks for preview.
-        """
+        """Return public normalized video latents; unpack packed callback tensors for preview and masked blending."""
         import torch  # type: ignore[reportMissingImports]
 
         device, _ = self._get_device_and_type()
@@ -323,6 +321,14 @@ class LTX2PipelineDriver(LatentPipelineDriver):
             self.pipe.vae.latents_mean,
             self.pipe.vae.latents_std,
             self.pipe.vae.config.scaling_factor,
+        )
+
+    def _prepare_callback_latent(self, latents: torch.Tensor, latents_source_shape: tuple[int, ...]) -> torch.Tensor:
+        """Pass packed callback latents through and pack public source latents."""
+        if latents.ndim == 3:
+            return latents
+        return self.pipe._pack_latents(
+            latents, self.pipe.transformer_spatial_patch_size, self.pipe.transformer_temporal_patch_size
         )
 
     def _unpack_callback_latents(
@@ -342,6 +348,11 @@ class LTX2PipelineDriver(LatentPipelineDriver):
         latent_num_frames = (pixel_num_frames - 1) // vae_temporal_ratio + 1
         latent_height = pixel_height // vae_spatial_ratio
         latent_width = pixel_width // vae_spatial_ratio
+        if latent_num_frames <= 0 or latent_height <= 0 or latent_width <= 0:
+            raise ValueError(
+                f"Attempted to unpack LTX2 callback latents. Failed with source_shape={latents_source_shape} "
+                "because its dimensions are smaller than the VAE compression ratios."
+            )
 
         patch_size = self.pipe.transformer_spatial_patch_size
         patch_size_t = self.pipe.transformer_temporal_patch_size
@@ -569,6 +580,16 @@ class LTX2PipelineDriver(LatentPipelineDriver):
             end_step=end_step,
             return_fully_denoised=return_fully_denoised,
         )
+
+        has_masked_latent = kwargs.get("_masked_latent_artifact") is not None
+        if has_masked_latent and self.is_hdr_lora_active:
+            raise NotImplementedError("LTX2 HDR IC-LoRA does not support masked denoising yet.")
+        if has_masked_latent and self._PIPELINE_CLASS_META_KEY in kwargs:
+            raise NotImplementedError("LTX2 pipeline-class overrides do not support masked denoising yet.")
+        if has_masked_latent and self._IC_LORA_REFERENCE_KEY in kwargs:
+            raise NotImplementedError("LTX2 IC-LoRA reference conditioning does not support masked denoising yet.")
+        if has_masked_latent and MediaGenConditioningKey.OUTPUT in kwargs:
+            raise NotImplementedError("LTX2 video conditioning does not support masked denoising yet.")
 
         if self.is_hdr_lora_active:
             return self._denoise_with_hdr_lora(latent, **kwargs)
