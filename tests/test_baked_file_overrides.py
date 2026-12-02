@@ -23,10 +23,11 @@ AutoConfig = transformers.AutoConfig
 CLIPTextConfig = transformers.CLIPTextConfig
 
 from modular_diffusion_nodes_library.artifact_utils.baked_file_overrides import (  # noqa: E402
+    assert_baked_save_feasible,
     component_refuses_official_save,
+    find_gguf_slots,
     is_gguf_quantizer_component,
     is_torchao_quantizer_component,
-    skip_official_save_slots,
 )
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (  # noqa: E402
     ComponentSourceType,
@@ -477,6 +478,33 @@ def test_bake_preserves_hf_repo_config_source_without_copying_sibling(tmp_path: 
     assert not (dest / "transformer" / "config.json").exists()
 
 
+def test_bake_without_config_source_does_not_copy_sibling_config(tmp_path: Path) -> None:
+    src = _write_dummy_gguf(tmp_path / "src")
+    assert (src.parent / "config.json").is_file()
+    override = ModelComponentArtifact(
+        source_type=ComponentSourceType.SINGLE_FILE,
+        component="transformer",
+        torch_dtype="bfloat16",
+        file_path=str(src),
+    )
+    pipe = _IndexLastPipe({"transformer": _RefusingSlot(), "vae": _MarkerSlot()})
+    artifact = DiffusionPipelineArtifact(
+        pipeline_name="FluxPipeline",
+        builder_module="mod",
+        builder_class_name="Cls",
+        build_data={"_component_overrides": {"transformer": override}},
+    )
+    dest = tmp_path / "baked"
+
+    save_baked_pipeline(pipe, artifact, dest)
+
+    manifest = yaml.safe_load((dest / "baked-config.yaml").read_text(encoding="utf-8"))
+    recorded = manifest["file_overrides"]["transformer"]
+    assert recorded.get("config_source") is None
+    assert (dest / "transformer" / src.name).is_file()
+    assert not (dest / "transformer" / "config.json").exists()
+
+
 def _bake_with_explicit_config_file(tmp_path: Path) -> Path:
     """Bake a GGUF transformer whose config_source is a file not named config.json."""
     weights_dir = tmp_path / "weights"
@@ -598,7 +626,7 @@ def test_bake_raises_on_refuse_save_that_is_not_gguf(tmp_path: Path) -> None:
         builder_class_name="Cls",
     )
     dest = tmp_path / "baked"
-    with pytest.raises(ValueError, match="not serializable and is not GGUF"):
+    with pytest.raises(ValueError, match=r"slot 'text_encoder'.*Use Config Only"):
         save_baked_pipeline(pipe, artifact, dest)
     assert refusing.save_calls == 0
     assert not dest.exists()
@@ -619,13 +647,13 @@ def test_bake_raises_on_property_refuse_save_that_is_not_gguf(tmp_path: Path) ->
         builder_class_name="Cls",
     )
     dest = tmp_path / "baked"
-    with pytest.raises(ValueError, match="not serializable and is not GGUF"):
+    with pytest.raises(ValueError, match=r"slot 'transformer' .*_PropertyQuantizer.*Use Config Only"):
         save_baked_pipeline(pipe, artifact, dest)
     assert refusing.save_calls == 0
     assert not dest.exists()
 
 
-def test_skip_official_save_slots_is_gguf_only() -> None:
+def test_find_gguf_slots_is_gguf_only() -> None:
     pipe = _IndexLastPipe(
         {
             "transformer": _GgufQuantizerSlot(),
@@ -638,7 +666,7 @@ def test_skip_official_save_slots_is_gguf_only() -> None:
         builder_module="mod",
         builder_class_name="Cls",
     )
-    assert skip_official_save_slots(pipe, artifact) == {"transformer"}
+    assert find_gguf_slots(pipe, artifact) == {"transformer"}
     assert is_gguf_quantizer_component(pipe.components["transformer"])
     assert not is_gguf_quantizer_component(pipe.components["text_encoder"])
 
@@ -649,7 +677,7 @@ def test_skip_official_save_slots_is_gguf_only() -> None:
         builder_class_name="Cls",
         build_data={"_component_overrides": {"unet": _gguf_override(src, slot="unet")}},
     )
-    assert skip_official_save_slots(_IndexLastPipe({"unet": _MarkerSlot()}), artifact_override) == {"unet"}
+    assert find_gguf_slots(_IndexLastPipe({"unet": _MarkerSlot()}), artifact_override) == {"unet"}
 
 
 def test_bake_raises_on_torchao_before_official_save(tmp_path: Path) -> None:
@@ -664,8 +692,8 @@ def test_bake_raises_on_torchao_before_official_save(tmp_path: Path) -> None:
     dest = tmp_path / "baked"
     assert is_torchao_quantizer_component(torchao_slot)
     assert not component_refuses_official_save(torchao_slot)
-    assert skip_official_save_slots(pipe, artifact) == set()
-    with pytest.raises(ValueError, match="torchao"):
+    assert find_gguf_slots(pipe, artifact) == set()
+    with pytest.raises(ValueError, match=r"slot 'text_encoder' .*\(torchao\).*Use Config Only"):
         save_baked_pipeline(pipe, artifact, dest)
     assert torchao_slot.save_calls == 0
     assert not dest.exists()
@@ -680,7 +708,18 @@ def test_bake_raises_on_gguf_quantizer_without_file(tmp_path: Path) -> None:
         builder_class_name="Cls",
     )
     dest = tmp_path / "baked"
-    with pytest.raises(ValueError, match="GGUF and no file"):
+    with pytest.raises(ValueError, match=r"slot 'transformer' .*no source \.gguf file was recorded"):
         save_baked_pipeline(pipe, artifact, dest)
     assert gguf_slot.save_calls == 0
     assert not dest.exists()
+
+
+def test_feasibility_raises_when_gguf_slot_not_excluded_from_save() -> None:
+    pipe = _IndexLastPipe({"transformer": _GgufQuantizerSlot(), "vae": _MarkerSlot()})
+    artifact = DiffusionPipelineArtifact(
+        pipeline_name="FluxPipeline",
+        builder_module="mod",
+        builder_class_name="Cls",
+    )
+    with pytest.raises(ValueError, match=r"slot 'transformer' .*was not excluded from save_pretrained"):
+        assert_baked_save_feasible(pipe, artifact, skip_slots=set())

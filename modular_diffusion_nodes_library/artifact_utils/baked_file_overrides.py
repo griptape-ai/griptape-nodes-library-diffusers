@@ -75,7 +75,8 @@ def iter_pipe_components(pipe: BuiltPipeline) -> list[tuple[str, PipeComponent]]
     return []
 
 
-def skip_official_save_slots(pipe: BuiltPipeline, artifact: DiffusionPipelineArtifact) -> set[str]:
+def find_gguf_slots(pipe: BuiltPipeline, artifact: DiffusionPipelineArtifact) -> set[str]:
+    """Slot names that hold GGUF weights: recorded GGUF file overrides plus GGUF-quantised built components."""
     names = set(gguf_overrides_from_artifact(artifact))
     for name, component in iter_pipe_components(pipe):
         if is_gguf_quantizer_component(component):
@@ -89,23 +90,35 @@ def assert_baked_save_feasible(pipe: BuiltPipeline, artifact: DiffusionPipelineA
     for name, component in iter_pipe_components(pipe):
         if name in gguf or is_gguf_quantizer_component(component):
             if name not in skip_slots:
-                msg = f"Attempted to bake slot '{name}'. Failed because it is GGUF and official save was not skipped."
+                msg = (
+                    f"Attempted to save Full Pipeline. Failed with slot '{name}' because of an internal error: "
+                    "the slot holds GGUF weights but was not excluded from save_pretrained. "
+                    "Config Only save still works."
+                )
                 raise ValueError(msg)
             if name not in gguf:
                 msg = (
-                    f"Attempted to bake slot '{name}'. Failed because it is GGUF and no file "
-                    "override was recorded to copy."
+                    f"Attempted to save Full Pipeline. Failed with slot '{name}' because of an internal error: "
+                    "the slot holds GGUF weights but no source .gguf file was recorded to copy. "
+                    "Config Only save still works."
                 )
                 raise ValueError(msg)
             continue
         if is_torchao_quantizer_component(component):
+            quantizer_name = type(component.hf_quantizer).__name__
             msg = (
-                f"Attempted to bake slot '{name}'. Failed because it is torchao "
-                "and cannot use official save_pretrained."
+                f"Attempted to save Full Pipeline. Failed with slot '{name}' because it is quantised with "
+                f"{quantizer_name} (torchao), which Full Pipeline save does not support. "
+                "Use Config Only, or load that component unquantised or as a GGUF file."
             )
             raise ValueError(msg)
         if component_refuses_official_save(component):
-            msg = f"Attempted to bake slot '{name}'. Failed because it is not serializable and is not GGUF."
+            quantizer_name = type(component.hf_quantizer).__name__
+            msg = (
+                f"Attempted to save Full Pipeline. Failed with slot '{name}' because it is quantised with "
+                f"{quantizer_name}, whose weights cannot be written to a baked folder. "
+                "Use Config Only, or load that component unquantised or as a GGUF file."
+            )
             raise ValueError(msg)
 
 
@@ -147,7 +160,7 @@ def copy_gguf_override(override: ModelComponentArtifact, slot_dir: Path, baked_r
     dest = slot_dir / src.name
     shutil.copy2(src, dest)
 
-    copied_config = _copy_override_config(override, src, slot_dir)
+    copied_config = _copy_override_config(override, slot_dir)
     recipe = override.to_recipe_dict()
     recipe["file_path"] = dest.relative_to(baked_root).as_posix()
     if copied_config is not None:
@@ -155,10 +168,11 @@ def copy_gguf_override(override: ModelComponentArtifact, slot_dir: Path, baked_r
     return recipe
 
 
-def _copy_override_config(override: ModelComponentArtifact, src: Path, slot_dir: Path) -> Path | None:
+def _copy_override_config(override: ModelComponentArtifact, slot_dir: Path) -> Path | None:
     config_name = component_config_filename(override.component)
     config_source = override.config_source
-    # An explicit config source is authoritative; only use a sibling config when none was supplied.
+    # An explicit config source is copied. Without one, the loader resolves the canonical
+    # HF-cache config for the checkpoint's model type.
     if config_source:
         cfg = Path(config_source)
         if cfg.is_file():
@@ -181,9 +195,6 @@ def _copy_override_config(override: ModelComponentArtifact, src: Path, slot_dir:
         )
         raise FileNotFoundError(msg)
 
-    sibling = src.parent / config_name
-    if sibling.is_file():
-        return _copy_config_file(sibling, slot_dir)
     return None
 
 

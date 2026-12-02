@@ -23,11 +23,11 @@ import yaml
 from modular_diffusion_nodes_library.artifact_utils.baked_file_overrides import (
     assert_baked_save_feasible,
     copy_gguf_override,
+    find_gguf_slots,
     gguf_overrides_from_artifact,
     is_gguf_quantizer_component,
     iter_pipe_components,
     noop_official_saves,
-    skip_official_save_slots,
 )
 from modular_diffusion_nodes_library.artifact_utils.packed_quant_io import (
     QUANT_MAP_FILENAME,
@@ -171,7 +171,7 @@ def _write_baked_pipeline_contents(
     folder: Path,
     runtime_lora_copies: list[RuntimeLoraCopy],
 ) -> None:
-    skip_slots = skip_official_save_slots(pipe, artifact)
+    skip_slots = find_gguf_slots(pipe, artifact)
     assert_baked_save_feasible(pipe, artifact, skip_slots)
     with prepare_pipeline_for_baked_save(pipe):
         if skip_slots:
