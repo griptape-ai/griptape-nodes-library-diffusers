@@ -1,0 +1,38 @@
+name: Docs Site
+
+on:
+  pull_request:
+    paths: ["docs/**"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          path: diffusers
+
+      - name: Checkout griptape-nodes-engine
+        uses: actions/checkout@v4
+        with:
+          repository: griptape-ai/griptape-nodes-engine
+          ref: main
+          path: engine
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install engine docs dependencies
+        working-directory: engine
+        run: uv sync --group docs
+
+      - name: Build docs site
+        working-directory: engine
+        env:
+          LIBRARY_DOCS_DIFFUSERS_PATH: ${{ github.workspace }}/diffusers/docs
+        run: uv run mkdocs build --strict
