@@ -17,6 +17,8 @@ description: How the Diffusion Library gets its models from Hugging Face, and ho
 - A repo is a named folder of files on Hugging Face. A model is named by its repo, such as `black-forest-labs/FLUX.1-dev`. That name is what you see in the node pickers and in the Load Component repo field.
 - Model Manager downloads a model from Hugging Face into your local Hugging Face cache (the cache, explained below). Build Pipeline loads from that cache and never downloads anything itself. If the model is missing, Build Pipeline shows an **Open Model Manager to Download** button.
 
+Build Pipeline loads a model only in this format, by its repo. It can't load a single checkpoint file, such as a `.safetensors` file from a model site, as the whole model. Look for a Diffusers-format repo of the same model on Hugging Face instead. [Load Component](../nodes/LoadComponent.md) can take a single file for one part of the model, as described in [Models that are not on Hugging Face](#models-that-are-not-on-hugging-face).
+
 ## Gated models
 
 Some models, such as FLUX.1 dev, need you to accept the model's terms on its Hugging Face page before you can download it. To set that up:
