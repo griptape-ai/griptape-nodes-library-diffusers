@@ -31,6 +31,7 @@ Top-level layout of this repository:
     - `nodes/` — node implementations (Pipeline, Create, Processing, Transform, Conditioning, Encode/Decode, IO, etc.)
     - `latent_pipeline_drivers/` — per-model latent pipeline drivers (Flux, Flux Fill, LTX, LTX2, Qwen, Z-Image, etc.)
     - `artifact_utils/` — shared artifact types (`LatentArtifact`, `InpaintMaskArtifact`, …)
+    - `pipeline_persistence/` — saving and loading pipelines (Config Only recipes and Full Pipeline baked folders)
     - `parameters/` — reusable parameter components used by nodes
     - `standard_parameters/` — Pipeline builder parameters
     - `runtime_parameters/` — runtime-resolved parameter helpers for each provider

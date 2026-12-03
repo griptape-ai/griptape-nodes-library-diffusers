@@ -2,7 +2,7 @@
 
 **Writes a Pipeline Builder config as a recipe, or writes the built weights and a manifest to a folder.**
 
-Category: `ModularDiffusion/Pipeline`
+Category: `Diffusion/Pipeline`
 
 ## TL;DR
 - **Config Only** writes a small YAML recipe that records how to rebuild the pipeline (model, fused and runtime LoRAs, quantisation). Load rebuilds, re-fuses, re-quantises, and re-attaches runtime LoRAs.
@@ -18,7 +18,7 @@ Load Pipeline → Generate Media Latents → Decode Media Latent
 
 ## Node preview
 
-<!-- TODO: add docs/assets/nodes/save-pipeline.png screenshot -->
+![Save Pipeline node](../assets/nodes/save-pipeline.png)
 
 ## Inputs
 

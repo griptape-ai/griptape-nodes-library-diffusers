@@ -22,21 +22,25 @@ from modular_diffusion_nodes_library.artifact_utils.pipeline_build_steps import 
     LoadPipelineStep,
     run_build_steps,
 )
-from modular_diffusion_nodes_library.artifact_utils.recipe_codec import (
+from modular_diffusion_nodes_library.component_loading.component_slots import slot_component_kind
+from modular_diffusion_nodes_library.pipeline_persistence.baked_config import (
+    baked_file_override_build_data,
+    baked_runtime_loras,
+    baked_runtime_metadata_for_load,
+    baked_runtime_metadata_for_save,
+    optimization_kwargs_for_baked,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.recipe_codec import (
     optional_string,
     recipe_safe,
     recipe_safe_loras,
-    require_bool,
-    require_dict,
+    require,
     require_runtime_loras,
-    require_string,
     resolve_recipe_loras,
     resolve_recipe_value,
 )
-from modular_diffusion_nodes_library.component_loading.component_slots import slot_component_kind
 from modular_diffusion_nodes_library.utils.lora_apply_utils import (
     LoraPipelineRuntimeAdapterStep,
-    lora_adapter_name,
 )
 from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec
 from modular_diffusion_nodes_library.utils.pipeline_runtime_adapter_step import (
@@ -53,7 +57,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
 DEFAULT_BAKED_DTYPE = "bfloat16"
-_BAKED_RUNTIME_METADATA_KEYS = frozenset({"is_distilled"})
 
 
 #: Marks a dict as an encoded artifact and names which class to rebuild. Present in the wire form only.
@@ -140,86 +143,6 @@ def structure_pipeline_artifact(data: dict[str, Any]) -> DiffusionPipelineArtifa
         )
         raise ValueError(msg)
     return artifact_cls._structure_fields(data)  # noqa: SLF001 - the inverse of this module's own encoding
-
-
-def _optimization_kwargs_for_baked(data: dict[str, Any]) -> dict[str, Any]:
-    """Never re-apply UI quant on load when the folder already holds packed tensors."""
-    kwargs = dict(data.get("optimization") or {})
-    if data.get("baked_quantization_mode") or data.get("packed_quant_slots"):
-        kwargs["quantization_mode"] = "None"
-    return kwargs
-
-
-def _baked_runtime_metadata_for_save(build_data: dict[str, Any]) -> dict[str, Any]:
-    metadata: dict[str, Any] = {}
-    if "is_distilled" in build_data:
-        metadata["is_distilled"] = require_bool(
-            build_data["is_distilled"],
-            "Pipeline is_distilled runtime metadata",
-        )
-    return metadata
-
-
-def _baked_runtime_metadata_for_load(data: dict[str, Any]) -> dict[str, Any]:
-    metadata = require_dict(data.get("runtime_metadata", {}), "Baked pipeline runtime metadata")
-    unsupported_keys = set(metadata) - _BAKED_RUNTIME_METADATA_KEYS
-    if unsupported_keys:
-        names = ", ".join(sorted(str(key) for key in unsupported_keys))
-        msg = f"Baked pipeline contains unsupported runtime metadata: {names}"
-        raise ValueError(msg)
-
-    if "is_distilled" not in metadata:
-        return {}
-    return {
-        "is_distilled": require_bool(
-            metadata["is_distilled"],
-            "Baked pipeline is_distilled runtime metadata",
-        )
-    }
-
-
-def _baked_file_override_build_data(data: dict[str, Any], baked_path: Path) -> dict[str, Any]:
-    file_overrides = data.get("file_overrides") or {}
-    if not isinstance(file_overrides, dict) or not file_overrides:
-        return {}
-    from modular_diffusion_nodes_library.artifact_utils.baked_file_overrides import resolve_file_overrides
-
-    return {"_component_overrides": resolve_file_overrides(file_overrides, baked_path)}
-
-
-def _resolve_baked_runtime_lora_path(raw_path: str, baked_root: Path) -> Path:
-    relative_path = Path(raw_path)
-    if relative_path.is_absolute():
-        msg = f"Baked runtime LoRA path must be relative to the baked folder: {raw_path}"
-        raise ValueError(msg)
-
-    resolved_path = (baked_root / relative_path).resolve()
-    if not resolved_path.is_relative_to(baked_root):
-        msg = f"Baked runtime LoRA path escapes the baked folder: {raw_path}"
-        raise ValueError(msg)
-
-    if not resolved_path.is_file():
-        adapter_name = lora_adapter_name(str(resolved_path))
-        msg = (
-            f"Runtime LoRA adapter '{adapter_name}' cannot be loaded because "
-            f"'{relative_path.as_posix()}' is missing from baked pipeline '{baked_root}'."
-        )
-        raise FileNotFoundError(msg)
-    return resolved_path
-
-
-def _baked_runtime_loras(data: dict[str, Any], baked_path: Path) -> dict[str, LoraSpec]:
-    entries = require_runtime_loras(data.get("runtime_loras", []))
-    baked_root = baked_path.resolve()
-    specs: dict[str, LoraSpec] = {}
-    for entry in entries:
-        resolved_path = _resolve_baked_runtime_lora_path(entry["path"], baked_root)
-        path = str(resolved_path)
-        if path in specs:
-            msg = f"Baked pipeline contains duplicate runtime LoRA path: {entry['path']}"
-            raise ValueError(msg)
-        specs[path] = LoraSpec(path=path, weight=float(entry["weight"]))
-    return specs
 
 
 def _digest(parts: dict[str, Any]) -> str:
@@ -460,7 +383,7 @@ class DiffusionPipelineArtifact:
         overrides = self.build_data.get("_component_overrides") or {}
         if not isinstance(overrides, dict):
             return []
-        return [str(slot) for slot, override in overrides.items() if getattr(override, "is_quantized", False)]
+        return [str(slot) for slot, override in overrides.items() if override.is_quantized]
 
     def check_full_pipeline_bake_policy(self) -> None:
         """Raise if Full Pipeline save is unsupported for this config (artifact-only; no build)."""
@@ -468,9 +391,8 @@ class DiffusionPipelineArtifact:
         gguf_slots = self._gguf_override_slots()
         if self.is_prequantized and not gguf_slots:
             msg = (
-                "Full Pipeline save does not yet support pre-quantised models "
-                "(e.g. bnb-4bit repos); their quantised weights are not verified to round-trip "
-                "through save_pretrained. Use Config Only instead."
+                "Full Pipeline save doesn't support pre-quantised models yet (for example bnb-4bit or NVFP4 repos). "
+                "Try setting Save Mode to Config Only."
             )
             raise ValueError(msg)
         gguf_denoisers = [slot for slot in gguf_slots if slot_component_kind(slot) in {"unet", "transformer"}]
@@ -501,7 +423,7 @@ class DiffusionPipelineArtifact:
             "builder_class_name": self.builder_class_name,
             "optimization": optimization_kwargs,
             "baked_quantization_mode": baked_quantization_mode if baked_quantization_mode != "None" else None,
-            "runtime_metadata": _baked_runtime_metadata_for_save(self.build_data),
+            "runtime_metadata": baked_runtime_metadata_for_save(self.build_data),
             "supports_layerwise_casting": self.supports_layerwise_casting,
             "requires_device_map": self.requires_device_map,
         }
@@ -515,7 +437,7 @@ class DiffusionPipelineArtifact:
         Rebuilding still goes through the pipeline type's own builder, so any
         pipeline-specific load behavior is preserved.
         """
-        requires_device_map = require_bool(data.get("requires_device_map"), "Baked pipeline requires_device_map flag")
+        requires_device_map = require(data.get("requires_device_map"), bool, "Baked pipeline requires_device_map flag")
         artifact = cls(
             pipeline_name=data.get("pipeline_name", baked_path.name),
             config_hash=config_hash,
@@ -526,15 +448,15 @@ class DiffusionPipelineArtifact:
                 "_baked_dtype": data.get("torch_dtype", DEFAULT_BAKED_DTYPE),
                 "_baked_quantization_mode": data.get("baked_quantization_mode"),
                 "_packed_quant_slots": list(data.get("packed_quant_slots") or []),
-                **_baked_runtime_metadata_for_load(data),
-                **_baked_file_override_build_data(data, baked_path),
+                **baked_runtime_metadata_for_load(data),
+                **baked_file_override_build_data(data, baked_path),
             },
             loras={},  # already fused into the saved weights
-            optimization_kwargs=_optimization_kwargs_for_baked(data),
+            optimization_kwargs=optimization_kwargs_for_baked(data),
             supports_layerwise_casting=data.get("supports_layerwise_casting", True),
             requires_device_map=requires_device_map,
         )
-        runtime_loras = _baked_runtime_loras(data, baked_path)
+        runtime_loras = baked_runtime_loras(data, baked_path)
         if not runtime_loras:
             return artifact
         return artifact.with_additional_runtime_adapter_steps([LoraPipelineRuntimeAdapterStep(runtime_loras)])
@@ -544,17 +466,17 @@ class DiffusionPipelineArtifact:
         """Reconstruct a base pipeline artifact from its recipe dict."""
         runtime_loras = require_runtime_loras(resolve_recipe_value(data.get("runtime_loras", [])))
         artifact = cls(
-            pipeline_name=require_string(data.get("pipeline_name"), "Pipeline name"),
+            pipeline_name=require(data.get("pipeline_name"), str, "Pipeline name"),
             builder_module=optional_string(data.get("builder_module"), "Pipeline builder module"),
             builder_class_name=optional_string(data.get("builder_class_name"), "Pipeline builder class name"),
-            build_data=require_dict(resolve_recipe_value(data.get("build_data")), "Pipeline build data"),
+            build_data=require(resolve_recipe_value(data.get("build_data")), dict, "Pipeline build data"),
             loras=resolve_recipe_loras(data.get("loras")),
-            optimization_kwargs=require_dict(resolve_recipe_value(data.get("optimization")), "Pipeline optimization"),
-            is_prequantized=require_bool(data.get("is_prequantized"), "Pipeline is_prequantized flag"),
-            supports_layerwise_casting=require_bool(
-                data.get("supports_layerwise_casting"), "Pipeline supports_layerwise_casting flag"
+            optimization_kwargs=require(resolve_recipe_value(data.get("optimization")), dict, "Pipeline optimization"),
+            is_prequantized=require(data.get("is_prequantized"), bool, "Pipeline is_prequantized flag"),
+            supports_layerwise_casting=require(
+                data.get("supports_layerwise_casting"), bool, "Pipeline supports_layerwise_casting flag"
             ),
-            requires_device_map=require_bool(data.get("requires_device_map"), "Pipeline requires_device_map flag"),
+            requires_device_map=require(data.get("requires_device_map"), bool, "Pipeline requires_device_map flag"),
         )
         artifact.config_hash = artifact._recipe_cache_key()
         if not runtime_loras:
@@ -580,15 +502,6 @@ class DiffusionPipelineArtifact:
         pipe = self._build_pipeline(log_params=log_params)
         _HELD_PIPELINE_KEYS.add(cache.put(pipe, key=self.config_hash, on_drop=clear_pipeline))
         return pipe
-
-    def release_pipeline(self, node: BaseNode) -> bool:
-        """Drop this artifact's built pipeline from the worker's object store; True if one was held."""
-        if not self.config_hash:
-            return False
-        cache = node.local_objects
-        key = cache.key_for(self.config_hash)
-        _HELD_PIPELINE_KEYS.discard(key)
-        return cache.drop(key)
 
     # --- Crossing a process boundary ------------------------------------------------------------
     #

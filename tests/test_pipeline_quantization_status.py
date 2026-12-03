@@ -7,8 +7,11 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ModelComponentArtifact,
 )
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import _write_baked_config, make_baked_artifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import (
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import (
+    _write_baked_config,
+    make_baked_artifact,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import (
     QuantizationStatus,
     collect_quantization_status,
     format_baked_pipeline_summary,

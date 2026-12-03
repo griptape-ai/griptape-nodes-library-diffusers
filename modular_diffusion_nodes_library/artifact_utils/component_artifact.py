@@ -11,14 +11,6 @@ from typing import Any, override
 
 from griptape_nodes.retained_mode.events.event_converter import converter
 
-from modular_diffusion_nodes_library.artifact_utils.recipe_codec import (
-    COMPONENT_DESERIALIZERS,
-    optional_string,
-    recipe_safe,
-    require_dict,
-    require_string,
-    resolve_recipe_value,
-)
 from modular_diffusion_nodes_library.component_loading.component_slots import component_config_filename
 from modular_diffusion_nodes_library.component_loading.config_resolver import (
     loadable_class_name,
@@ -30,6 +22,13 @@ from modular_diffusion_nodes_library.component_loading.pipeline_type_registry im
     MODEL_TYPE_TO_PIPELINE_TYPE,
     get_component_class,
     get_loadable_component_class,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.recipe_codec import (
+    COMPONENT_DESERIALIZERS,
+    optional_string,
+    recipe_safe,
+    require,
+    resolve_recipe_value,
 )
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
@@ -96,9 +95,9 @@ class HFRepoRef:
     def from_recipe_dict(cls, value: Any) -> HFRepoRef | None:
         if value is None:
             return None
-        data = require_dict(value, "Component override repository reference")
+        data = require(value, dict, "Component override repository reference")
         return cls(
-            repo_id=require_string(data.get("repo_id"), "Component override repository ID"),
+            repo_id=require(data.get("repo_id"), str, "Component override repository ID"),
             revision=optional_string(data.get("revision"), "Component override repository revision"),
             subfolder=optional_string(data.get("subfolder"), "Component override repository subfolder"),
         )
@@ -193,11 +192,9 @@ class ComponentArtifact(ABC):
     @classmethod
     def _common_kwargs(cls, data: dict[str, Any]) -> dict[str, Any]:
         return {
-            "source_type": ComponentSourceType(
-                require_string(data.get("source_type"), "Component override source type")
-            ),
-            "component": require_string(data.get("component"), "Component override component"),
-            "torch_dtype": require_string(data.get("torch_dtype"), "Component override torch dtype"),
+            "source_type": ComponentSourceType(require(data.get("source_type"), str, "Component override source type")),
+            "component": require(data.get("component"), str, "Component override component"),
+            "torch_dtype": require(data.get("torch_dtype"), str, "Component override torch dtype"),
         }
 
 

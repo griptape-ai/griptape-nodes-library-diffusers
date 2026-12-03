@@ -11,16 +11,16 @@ torch = pytest.importorskip("torch", reason="Requires execution dependencies; ru
 diffusers = pytest.importorskip("diffusers", reason="Requires execution dependencies; run `make test/exec`.")
 quanto = pytest.importorskip("optimum.quanto", reason="Requires execution dependencies; run `make test/exec`.")
 
-from modular_diffusion_nodes_library.artifact_utils.packed_quant_io import (  # noqa: E402
-    write_packed_quant_maps,
-    write_quantization_map,
-)
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (  # noqa: E402
     DiffusionPipelineArtifact,
 )
 from modular_diffusion_nodes_library.artifact_utils.pipeline_build_steps import LoadPipelineStep  # noqa: E402
 from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (  # noqa: E402
     ModularDiffusionPipelineTypePipelineParameters,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (  # noqa: E402
+    write_packed_quant_maps,
+    write_quantization_map,
 )
 
 ConfigMixin = diffusers.ConfigMixin

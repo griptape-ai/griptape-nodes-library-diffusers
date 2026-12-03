@@ -13,13 +13,13 @@ from griptape_nodes.exe_types.node_types import BaseNode
 from griptape_nodes.exe_types.param_components.huggingface.huggingface_model_parameter import HuggingFaceModelParameter
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentArtifact
-from modular_diffusion_nodes_library.artifact_utils.packed_quant_io import (
+from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
+from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import get_loadable_component_class
+from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (
     apply_packed_quant_from_folder,
     load_packed_quant_components,
     place_on_assigned_devices,
 )
-from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
-from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import get_loadable_component_class
 
 if TYPE_CHECKING:
     from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type: ignore[reportMissingImports]

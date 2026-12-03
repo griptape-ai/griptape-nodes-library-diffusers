@@ -5,7 +5,6 @@ from typing import Any
 import pytest
 import yaml
 
-from modular_diffusion_nodes_library.artifact_utils import pipeline_recipe
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentArtifact,
     ComponentSourceType,
@@ -16,18 +15,19 @@ from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
     ControlNetDiffusionPipelineArtifact,
     DiffusionPipelineArtifact,
 )
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import _write_baked_config
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import (
-    deserialize_pipeline_artifact,
-    format_pipeline_artifact_summary,
-    serialize_pipeline_artifact,
-    validate_pipeline_recipe_dependencies,
-)
 from modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact import SchedulerComponentArtifact
 from modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artifact import TextEncoderComponentArtifact
 from modular_diffusion_nodes_library.artifact_utils.tokenizer_component_artifact import TokenizerComponentArtifact
 from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (
     ModularDiffusionPipelineTypePipelineParameters,
+)
+from modular_diffusion_nodes_library.pipeline_persistence import pipeline_recipe
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import _write_baked_config
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import (
+    deserialize_pipeline_artifact,
+    format_pipeline_artifact_summary,
+    serialize_pipeline_artifact,
+    validate_pipeline_recipe_dependencies,
 )
 from modular_diffusion_nodes_library.utils.lora_apply_utils import (
     LoraPipelineRuntimeAdapterStep,
@@ -77,11 +77,11 @@ def test_recipe_safe_only_maps_absolute_string_paths(monkeypatch: pytest.MonkeyP
         return macro_path
 
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         map_absolute_path,
     )
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.expand_path_macros",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.expand_path_macros",
         lambda value: absolute_path if value == macro_path else value,
     )
     artifact = DiffusionPipelineArtifact(
@@ -127,11 +127,11 @@ def test_recipe_safe_preserves_existing_macro_string_path(monkeypatch: pytest.Mo
         pytest.fail(f"Existing macro path was remapped: {value}")
 
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         fail_if_remapped,
     )
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.expand_path_macros",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.expand_path_macros",
         lambda value: absolute_path if value == macro_path else value,
     )
     artifact = DiffusionPipelineArtifact(
@@ -313,11 +313,11 @@ def test_fused_lora_recipe_round_trips_macro_path_keys(monkeypatch: pytest.Monke
     absolute_path = "/workspace/project/loras/style.safetensors"
     macro_path = "{project_dir}/loras/style.safetensors"
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         lambda value: macro_path if value == absolute_path else value,
     )
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.expand_path_macros",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.expand_path_macros",
         lambda value: absolute_path if value == macro_path else value,
     )
     artifact = DiffusionPipelineArtifact(
@@ -337,7 +337,7 @@ def test_fused_lora_recipe_rejects_paths_that_collide_after_macro_conversion(
 ) -> None:
     macro_path = "{project_dir}/loras/style.safetensors"
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         lambda _value: macro_path,
     )
     artifact = DiffusionPipelineArtifact(
@@ -359,7 +359,7 @@ def test_fused_lora_recipe_rejects_paths_that_collide_after_macro_expansion(
         expanded_path: 0.75,
     }
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.expand_path_macros",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.expand_path_macros",
         lambda _value: expanded_path,
     )
 
@@ -741,7 +741,7 @@ def test_component_artifact_recipe_preserves_config_repo_id(monkeypatch: pytest.
         return value
 
     monkeypatch.setattr(
-        "modular_diffusion_nodes_library.artifact_utils.recipe_codec.resolve_path_to_macro",
+        "modular_diffusion_nodes_library.pipeline_persistence.recipe_codec.resolve_path_to_macro",
         record_mapped_path,
     )
     override = ModelComponentArtifact(

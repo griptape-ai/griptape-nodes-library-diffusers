@@ -9,9 +9,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from modular_diffusion_nodes_library.artifact_utils.recipe_codec import resolve_recipe_value
 from modular_diffusion_nodes_library.component_loading.component_slots import component_config_filename
 from modular_diffusion_nodes_library.component_loading.config_resolver import HF_REPO_ID_PATTERN
+from modular_diffusion_nodes_library.pipeline_persistence.recipe_codec import resolve_recipe_value
 
 if TYPE_CHECKING:
     from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type: ignore[reportMissingImports]
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from modular_diffusion_nodes_library.artifact_utils.component_artifact import ModelComponentArtifact
     from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
 
-type BuiltPipeline = ModularPipeline | DiffusionPipeline | Any
+type BuiltPipeline = ModularPipeline | DiffusionPipeline
 type PipeComponent = Any
 
 
@@ -93,14 +93,14 @@ def assert_baked_save_feasible(pipe: BuiltPipeline, artifact: DiffusionPipelineA
                 msg = (
                     f"Attempted to save Full Pipeline. Failed with slot '{name}' because of an internal error: "
                     "the slot holds GGUF weights but was not excluded from save_pretrained. "
-                    "Config Only save still works."
+                    "Try setting Save Mode to Config Only."
                 )
                 raise ValueError(msg)
             if name not in gguf:
                 msg = (
                     f"Attempted to save Full Pipeline. Failed with slot '{name}' because of an internal error: "
                     "the slot holds GGUF weights but no source .gguf file was recorded to copy. "
-                    "Config Only save still works."
+                    "Try setting Save Mode to Config Only."
                 )
                 raise ValueError(msg)
             continue
@@ -109,7 +109,7 @@ def assert_baked_save_feasible(pipe: BuiltPipeline, artifact: DiffusionPipelineA
             msg = (
                 f"Attempted to save Full Pipeline. Failed with slot '{name}' because it is quantised with "
                 f"{quantizer_name} (torchao), which Full Pipeline save does not support. "
-                "Use Config Only, or load that component unquantised or as a GGUF file."
+                "Try setting Save Mode to Config Only, or load that component unquantised or as a GGUF file."
             )
             raise ValueError(msg)
         if component_refuses_official_save(component):
@@ -117,7 +117,7 @@ def assert_baked_save_feasible(pipe: BuiltPipeline, artifact: DiffusionPipelineA
             msg = (
                 f"Attempted to save Full Pipeline. Failed with slot '{name}' because it is quantised with "
                 f"{quantizer_name}, whose weights cannot be written to a baked folder. "
-                "Use Config Only, or load that component unquantised or as a GGUF file."
+                "Try setting Save Mode to Config Only, or load that component unquantised or as a GGUF file."
             )
             raise ValueError(msg)
 

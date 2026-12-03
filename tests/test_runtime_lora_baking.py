@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import errno
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -7,23 +9,24 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from modular_diffusion_nodes_library.artifact_utils import pipeline_baking
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentSourceType,
     ModelComponentArtifact,
 )
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import (
+from modular_diffusion_nodes_library.pipeline_persistence import pipeline_baking
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import (
     make_baked_artifact,
     plan_runtime_lora_copies,
     save_baked_pipeline,
 )
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import format_baked_pipeline_summary
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import format_baked_pipeline_summary
 from modular_diffusion_nodes_library.utils.lora_apply_utils import LoraPipelineRuntimeAdapterStep
 from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec
 
 
-class _FakePipe:
+# Subclasses Any, as typeshed's Mock does, so the duck-typed fake type-checks as a built pipeline.
+class _FakePipe(Any):
     components: dict[str, Any] = {}
     dtype = "float32"
 
@@ -68,6 +71,22 @@ def _is_temporary_bake_path(path: Path, destination: Path) -> bool:
         and temporary_root.parent == destination.parent
         and temporary_root.name.startswith(f"{destination.name}.tmp-bake-")
     )
+
+
+def _folder_contents(folder: Path) -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
+
+
+def _deny_replace(monkeypatch: pytest.MonkeyPatch, is_denied: Callable[[Path, Path], bool]) -> None:
+    """Make os.replace fail the way a rename of a folder that is in use does, for the moves `is_denied` picks."""
+    real_replace = pipeline_baking.os.replace
+
+    def replace(source: str | Path, target: str | Path) -> None:
+        if is_denied(Path(source), Path(target)):
+            raise PermissionError(errno.EACCES, "Access is denied", str(source), None, str(target))
+        real_replace(source, target)
+
+    monkeypatch.setattr(pipeline_baking.os, "replace", replace)
 
 
 def _artifact_with_runtime_loras(
@@ -207,6 +226,63 @@ def test_full_pipeline_revalidates_destination_after_moving_to_backup(
     assert _temporary_bake_dirs(destination) == []
 
 
+def test_full_pipeline_explains_changed_folder_that_cannot_be_moved_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "baked"
+    _write_generated_bake(destination)
+    backup = destination.with_name("baked.previous-bake")
+    real_replace = pipeline_baking.os.replace
+
+    def invalidate_after_move_and_deny_restore(source: str | Path, target: str | Path) -> None:
+        if Path(source) == backup and Path(target) == destination:
+            raise PermissionError(errno.EACCES, "Access is denied", str(source), None, str(target))
+        real_replace(source, target)
+        if Path(source) == destination and Path(target) == backup:
+            (backup / "baked-config.yaml").unlink()
+
+    monkeypatch.setattr(pipeline_baking.os, "replace", invalidate_after_move_and_deny_restore)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        save_baked_pipeline(_FakePipe(), _base_artifact(), destination)
+
+    denied = exc_info.value.__cause__
+    assert isinstance(denied, PermissionError)
+    refused = denied.__context__
+    assert isinstance(refused, FileExistsError)
+    assert str(exc_info.value) == (
+        f"Attempted to save Full Pipeline. Failed with Output Folder '{destination}' because the folder could not "
+        "be confirmed as safe to replace after it was moved aside, and the folder's previous contents could not "
+        f"then be moved back: {denied}. They are kept at '{backup}'. Original error: {refused}"
+    )
+    assert not destination.exists()
+    assert (backup / "old.txt").read_text(encoding="utf-8") == "old"
+    assert _temporary_bake_dirs(destination) == []
+
+
+def test_full_pipeline_explains_existing_folder_that_cannot_be_moved_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "baked"
+    _write_generated_bake(destination)
+    existing_contents = _folder_contents(destination)
+    backup = destination.with_name("baked.previous-bake")
+    _deny_replace(monkeypatch, lambda source, target: source == destination and target == backup)
+
+    with pytest.raises(OSError) as exc_info:
+        save_baked_pipeline(_FakePipe(), _base_artifact(), destination)
+
+    denied = exc_info.value.__cause__
+    assert isinstance(denied, PermissionError)
+    assert str(exc_info.value) == (
+        f"Attempted to save Full Pipeline. Failed with Output Folder '{destination}' because the folder already "
+        f"exists and could not be moved aside: {denied}."
+    )
+    assert _folder_contents(destination) == existing_contents
+    assert not backup.exists()
+    assert _temporary_bake_dirs(destination) == []
+
+
 def test_full_pipeline_restores_existing_bake_when_installation_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -248,10 +324,88 @@ def test_full_pipeline_retains_backup_when_installation_and_restore_fail(
 
     monkeypatch.setattr(pipeline_baking.os, "replace", fail_install_and_restore)
 
-    with pytest.raises(RuntimeError, match="previous bake remains"):
+    with pytest.raises(RuntimeError) as exc_info:
         save_baked_pipeline(_FakePipe(), _base_artifact(), destination)
 
+    assert str(exc_info.value) == (
+        f"Attempted to save Full Pipeline. Failed with Output Folder '{destination}' because the new save could not "
+        "be moved into place, and the folder's previous contents could not then be moved back: restore failed. "
+        f"They are kept at '{backup}'. Original error: installation failed"
+    )
     assert not destination.exists()
+    assert (backup / "old.txt").read_text(encoding="utf-8") == "old"
+    assert _temporary_bake_dirs(destination) == []
+
+
+def test_full_pipeline_explains_new_bake_that_cannot_be_moved_over_existing_bake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "baked"
+    _write_generated_bake(destination)
+    existing_contents = _folder_contents(destination)
+    _deny_replace(
+        monkeypatch,
+        lambda source, target: _is_temporary_bake_path(source, destination) and target == destination,
+    )
+
+    with pytest.raises(OSError) as exc_info:
+        save_baked_pipeline(_FakePipe(), _base_artifact(), destination)
+
+    denied = exc_info.value.__cause__
+    assert isinstance(denied, PermissionError)
+    assert str(exc_info.value) == (
+        f"Attempted to save Full Pipeline. Failed with Output Folder '{destination}' because the new save could not "
+        f"be moved into place: {denied}."
+    )
+    assert _folder_contents(destination) == existing_contents
+    assert not destination.with_name("baked.previous-bake").exists()
+    assert _temporary_bake_dirs(destination) == []
+
+
+def test_full_pipeline_explains_new_bake_that_cannot_be_moved_into_new_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "baked"
+    _deny_replace(
+        monkeypatch,
+        lambda source, target: _is_temporary_bake_path(source, destination) and target == destination,
+    )
+
+    with pytest.raises(OSError) as exc_info:
+        save_baked_pipeline(_FakePipe(), _base_artifact(), destination)
+
+    denied = exc_info.value.__cause__
+    assert isinstance(denied, PermissionError)
+    assert str(exc_info.value) == (
+        f"Attempted to save Full Pipeline. Failed with Output Folder '{destination}' because the new save could not "
+        f"be moved into place: {denied}."
+    )
+    assert not destination.exists()
+    assert not destination.with_name("baked.previous-bake").exists()
+    assert _temporary_bake_dirs(destination) == []
+
+
+def test_full_pipeline_propagates_interrupt_raised_after_new_bake_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "baked"
+    _write_generated_bake(destination)
+    backup = destination.with_name("baked.previous-bake")
+    real_replace = pipeline_baking.os.replace
+
+    def install_then_interrupt(source: str | Path, target: str | Path) -> None:
+        real_replace(source, target)
+        if _is_temporary_bake_path(Path(source), destination) and Path(target) == destination:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(pipeline_baking.os, "replace", install_then_interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        save_baked_pipeline(_FakePipe(), _base_artifact(), destination)
+
+    config = yaml.safe_load((destination / "baked-config.yaml").read_text(encoding="utf-8"))
+    assert config["builder_class_name"] == "TestBuilder"
+    assert not (destination / "old.txt").exists()
     assert (backup / "old.txt").read_text(encoding="utf-8") == "old"
     assert _temporary_bake_dirs(destination) == []
 
@@ -290,6 +444,34 @@ def test_full_pipeline_recovers_orphaned_previous_bake_before_validating_new_sav
     assert _temporary_bake_dirs(destination) == []
 
 
+def test_full_pipeline_next_save_recovers_bake_orphaned_by_failed_install_and_restore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    destination = tmp_path / "baked"
+    _write_generated_bake(destination)
+    backup = destination.with_name("baked.previous-bake")
+
+    with monkeypatch.context() as interrupted_save:
+        # Nothing can be moved into the destination: neither the new bake nor, after that, the old one.
+        _deny_replace(interrupted_save, lambda source, target: target == destination)
+        with pytest.raises(RuntimeError, match="They are kept at"):
+            save_baked_pipeline(_FakePipe(), _base_artifact(), destination)
+
+    assert not destination.exists()
+    assert (backup / "old.txt").read_text(encoding="utf-8") == "old"
+
+    with caplog.at_level("WARNING", logger="modular_diffusers_nodes_library"):
+        save_baked_pipeline(_FakePipe(), _base_artifact(), destination)
+
+    assert f"Restoring interrupted baked pipeline installation from {backup}" in caplog.text
+    config = yaml.safe_load((destination / "baked-config.yaml").read_text(encoding="utf-8"))
+    assert config["builder_class_name"] == "TestBuilder"
+    assert (destination / "model_index.json").is_file()
+    assert not (destination / "old.txt").exists()
+    assert not backup.exists()
+    assert _temporary_bake_dirs(destination) == []
+
+
 def test_full_pipeline_refuses_unrecognized_orphaned_recovery_directory(tmp_path: Path) -> None:
     destination = tmp_path / "baked"
     backup = destination.with_name("baked.previous-bake")
@@ -304,6 +486,32 @@ def test_full_pipeline_refuses_unrecognized_orphaned_recovery_directory(tmp_path
 
     assert not destination.exists()
     assert marker.read_text(encoding="utf-8") == "keep"
+    pipe.save_pretrained.assert_not_called()
+    assert _temporary_bake_dirs(destination) == []
+
+
+def test_full_pipeline_explains_orphaned_previous_bake_that_cannot_be_moved_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "baked"
+    backup = destination.with_name("baked.previous-bake")
+    _write_generated_bake(backup, marker_name="previous.txt")
+    previous_contents = _folder_contents(backup)
+    pipe = _FakePipe()
+    pipe.save_pretrained = Mock(wraps=pipe.save_pretrained)
+    _deny_replace(monkeypatch, lambda source, target: source == backup and target == destination)
+
+    with pytest.raises(OSError) as exc_info:
+        save_baked_pipeline(pipe, _base_artifact(), destination)
+
+    denied = exc_info.value.__cause__
+    assert isinstance(denied, PermissionError)
+    assert str(exc_info.value) == (
+        f"Attempted to save Full Pipeline. Failed with Output Folder '{destination}' because its previous contents, "
+        f"left at '{backup}' by an earlier save that did not finish, could not be moved back: {denied}."
+    )
+    assert _folder_contents(backup) == previous_contents
+    assert not destination.exists()
     pipe.save_pretrained.assert_not_called()
     assert _temporary_bake_dirs(destination) == []
 

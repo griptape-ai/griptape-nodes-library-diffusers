@@ -9,9 +9,9 @@ from griptape_nodes.exe_types.node_types import NodeResolutionState
 from griptape_nodes.traits.file_system_picker import FileSystemPicker
 
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
-from modular_diffusion_nodes_library.artifact_utils.pipeline_baking import _write_baked_config
-from modular_diffusion_nodes_library.artifact_utils.pipeline_recipe import serialize_pipeline_artifact
 from modular_diffusion_nodes_library.nodes.load_pipeline_node import LoadPipelineNode
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import _write_baked_config
+from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import serialize_pipeline_artifact
 
 
 def _load_from_path(path: Path) -> tuple[MagicMock, DiffusionPipelineArtifact]:

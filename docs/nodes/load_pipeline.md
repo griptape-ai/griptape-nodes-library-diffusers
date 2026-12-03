@@ -2,7 +2,7 @@
 
 **Reconstructs a Pipeline Config from a Config Only or Full Pipeline manifest.**
 
-Category: `ModularDiffusion/Pipeline`
+Category: `Diffusion/Pipeline`
 
 ## TL;DR
 - Point `file_path` at a `.yaml` manifest.
@@ -18,7 +18,7 @@ Save Pipeline → [Load Pipeline] → Generate Media Latents → Decode Media La
 
 ## Node preview
 
-<!-- TODO: add docs/assets/nodes/load-pipeline.png screenshot -->
+![Load Pipeline node](../assets/nodes/load-pipeline.png)
 
 ## Inputs
 

@@ -10,14 +10,14 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentSourceType,
     HFRepoRef,
 )
-from modular_diffusion_nodes_library.artifact_utils.recipe_codec import (
+from modular_diffusion_nodes_library.component_loading.component_slots import SCHEDULER_CONFIG_FILENAME
+from modular_diffusion_nodes_library.pipeline_persistence.recipe_codec import (
     optional_dict,
     optional_string,
     recipe_safe,
-    require_string,
+    require,
     resolve_recipe_value,
 )
-from modular_diffusion_nodes_library.component_loading.component_slots import SCHEDULER_CONFIG_FILENAME
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,7 @@ class SchedulerComponentArtifact(ComponentArtifact):
     def _from_recipe_dict(cls, data: dict[str, Any]) -> SchedulerComponentArtifact:
         return cls(
             **cls._common_kwargs(data),
-            scheduler_class=require_string(data.get("scheduler_class"), "Scheduler component class"),
+            scheduler_class=require(data.get("scheduler_class"), str, "Scheduler component class"),
             config_source=optional_string(resolve_recipe_value(data.get("config_source")), "Scheduler config source"),
             repo_ref=HFRepoRef.from_recipe_dict(data.get("repo_ref")),
             text_config=optional_dict(resolve_recipe_value(data.get("text_config")), "Scheduler text config"),

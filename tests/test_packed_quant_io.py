@@ -7,7 +7,7 @@ torch = pytest.importorskip("torch", reason="Requires execution dependencies; ru
 nn = torch.nn
 pytest.importorskip("optimum.quanto", reason="Requires execution dependencies; run `make test/exec`.")
 
-from modular_diffusion_nodes_library.artifact_utils import packed_quant_io  # noqa: E402
+from modular_diffusion_nodes_library.pipeline_persistence import packed_quant_io  # noqa: E402
 
 
 def test_apply_packed_quant_reuses_loaded_slot_state(tmp_path, monkeypatch) -> None:

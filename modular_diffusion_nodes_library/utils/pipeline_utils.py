@@ -7,7 +7,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-from modular_diffusion_nodes_library.artifact_utils.baked_file_overrides import iter_pipe_components
+from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import (
+    BuiltPipeline,
+    iter_pipe_components,
+)
 from modular_diffusion_nodes_library.utils.torch_utils import (
     get_best_device,
     get_free_cuda_memory,
@@ -43,7 +46,7 @@ def _remove_pipeline_hooks(pipe: DiffusionPipeline) -> None:
             setattr(pipe, attr_name, None)
 
 
-def detect_offload_method(pipe: DiffusionPipeline) -> str | None:
+def detect_offload_method(pipe: BuiltPipeline) -> str | None:
     """Detect which CPU offload strategy is active on a pipeline.
 
     Returns 'sequential', 'model', or None.
@@ -76,7 +79,7 @@ def apply_vae_memory_options(vae: Any | None, *, slicing: bool, tiling: bool) ->
         vae.use_framewise_encoding = True
 
 
-def _apply_cpu_offload(pipe: DiffusionPipeline, offload_method: str | None, offload_device: Any = None) -> None:
+def _apply_cpu_offload(pipe: BuiltPipeline, offload_method: str | None, offload_device: Any = None) -> None:
     if offload_method is None:
         return
     offload_kwargs = {"device": offload_device} if offload_device is not None else {}
@@ -86,7 +89,7 @@ def _apply_cpu_offload(pipe: DiffusionPipeline, offload_method: str | None, offl
         pipe.enable_model_cpu_offload(**offload_kwargs)
 
 
-def find_meta_weight_slots(pipe: DiffusionPipeline) -> list[str]:
+def find_meta_weight_slots(pipe: BuiltPipeline) -> list[str]:
     """Move each component to CPU and return the slots whose weights are still on meta."""
     meta_slots: list[str] = []
     for name, component in iter_pipe_components(pipe):
@@ -105,7 +108,7 @@ def find_meta_weight_slots(pipe: DiffusionPipeline) -> list[str]:
 
 
 @contextmanager
-def prepare_pipeline_for_baked_save(pipe: DiffusionPipeline) -> Iterator[None]:
+def prepare_pipeline_for_baked_save(pipe: BuiltPipeline) -> Iterator[None]:
     """Temporarily materialize weights for ``save_pretrained``, then restore CPU offload.
 
     Sequential offload stores real weights on the hook and leaves parameters on ``meta``.
