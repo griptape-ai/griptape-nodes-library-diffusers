@@ -50,6 +50,8 @@ These settings help a large model fit on your graphics card. They appear when `m
 
 MiniMax-H3, Flux3 and WAN Animate 2 manage their own memory. `quantization_mode`, `transformer_layerwise_casting` and `cpu_offload_strategy` do nothing for them. Their notes are in [Build Pipeline by model](build-pipeline-by-model.md).
 
+The Diffusion Library and the Advanced Media Library each keep their own pipeline cache. Using both in the same session can hold two copies of a model's weights in memory at once, which makes an out-of-memory error more likely. Stick to one library per session where you can, or use [Clear Pipeline Cache](../nodes/ClearPipelineCacheNode.md) and the settings below to free up memory before switching.
+
 A model's weights are the numbers it learned in training. Some settings below store them in a more compact form to save memory.
 
 ### attention_slicing
