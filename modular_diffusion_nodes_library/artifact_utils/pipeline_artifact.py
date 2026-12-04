@@ -7,6 +7,7 @@ import logging
 from abc import ABC, abstractmethod
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from griptape_nodes.retained_mode.events.event_converter import converter
@@ -21,6 +22,27 @@ from modular_diffusion_nodes_library.artifact_utils.pipeline_build_steps import 
     LoadPipelineStep,
     run_build_steps,
 )
+from modular_diffusion_nodes_library.component_loading.component_slots import slot_component_kind
+from modular_diffusion_nodes_library.pipeline_persistence.baked_config import (
+    baked_file_override_build_data,
+    baked_runtime_loras,
+    baked_runtime_metadata_for_load,
+    baked_runtime_metadata_for_save,
+    optimization_kwargs_for_baked,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.recipe_codec import (
+    optional_string,
+    recipe_safe,
+    recipe_safe_loras,
+    require,
+    require_runtime_loras,
+    resolve_recipe_loras,
+    resolve_recipe_value,
+)
+from modular_diffusion_nodes_library.utils.lora_apply_utils import (
+    LoraPipelineRuntimeAdapterStep,
+)
+from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec
 from modular_diffusion_nodes_library.utils.pipeline_runtime_adapter_step import (
     PipelineRuntimeAdapterStep,
     rebuild_runtime_adapter_step,
@@ -33,6 +55,8 @@ if TYPE_CHECKING:
     from griptape_nodes.exe_types.node_types import BaseNode
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
+
+DEFAULT_BAKED_DTYPE = "bfloat16"
 
 
 #: Marks a dict as an encoded artifact and names which class to rebuild. Present in the wire form only.
@@ -70,7 +94,12 @@ def release_held_pipelines(node: BaseNode, *, keep: str | None = None) -> int:
 
 
 def _unstructure_build_data(build_data: dict[str, Any]) -> dict[str, Any]:
-    """`build_data` with live objects dropped and component descriptors encoded."""
+    """Return stable JSON-ready build data for wire encoding and cache keys.
+
+    Component descriptors otherwise fall back to order-sensitive ``repr``.
+    Unstructuring exposes their nested mappings to ``sort_keys=True`` while
+    retaining the descriptor type tag.
+    """
     out: dict[str, Any] = {}
     for key, value in build_data.items():
         if key in _UNSENDABLE_BUILD_DATA_KEYS:
@@ -286,6 +315,175 @@ class DiffusionPipelineArtifact:
             "runtime_adapter_steps": [step.metadata for step in self.runtime_adapter_steps()],
         }
 
+    def _ensure_recipe_serializable(self) -> None:
+        if self.build_data_error is not None:
+            msg = f"Pipeline cannot be saved because its build data is unavailable: {self.build_data_error}"
+            raise ValueError(msg)
+        steps = self.runtime_adapter_steps()
+        if len(steps) > 1:
+            msg = (
+                "Pipelines with more than one LoRA Pipeline node cannot be saved. "
+                "Connect all runtime LoRAs to a single LoRA Pipeline node."
+            )
+            raise ValueError(msg)
+        for step in steps:
+            if not isinstance(step, LoraPipelineRuntimeAdapterStep):
+                msg = f"Pipelines with a '{step.KIND}' runtime adapter cannot be saved."
+                raise ValueError(msg)
+
+    def runtime_loras(self) -> dict[str, LoraSpec]:
+        """LoRAs activated per generation by a LoRA Pipeline node; empty when there are none."""
+        specs: dict[str, LoraSpec] = {}
+        for step in self.runtime_adapter_steps():
+            if isinstance(step, LoraPipelineRuntimeAdapterStep):
+                specs.update(step.loras)
+        return specs
+
+    def _recipe_cache_key(self) -> str:
+        """Derive the base-pipeline cache key from resolved recipe inputs."""
+        return BasePipelineIdentity(
+            pipeline_name=self.pipeline_name,
+            config_kwargs={
+                "recipe_build": {
+                    "builder_module": self.builder_module,
+                    "builder_class_name": self.builder_class_name,
+                    "build_data": _unstructure_build_data(self.build_data),
+                    "is_prequantized": self.is_prequantized,
+                    "supports_layerwise_casting": self.supports_layerwise_casting,
+                    "requires_device_map": self.requires_device_map,
+                }
+            },
+            loras=self.loras,
+            optimization_kwargs=self.optimization_kwargs,
+            torch_dtype=DEFAULT_BAKED_DTYPE,
+        ).cache_key()
+
+    def to_recipe_dict(self) -> dict[str, Any]:
+        """Render this pipeline configuration as a recipe-safe dict."""
+        self._ensure_recipe_serializable()
+        if type(self) is not DiffusionPipelineArtifact:
+            msg = f"Unsupported pipeline artifact type: {type(self).__name__}"
+            raise ValueError(msg)
+        return {
+            "pipeline_name": self.pipeline_name,
+            "builder_module": self.builder_module,
+            "builder_class_name": self.builder_class_name,
+            "build_data": recipe_safe(self.build_data),
+            "loras": recipe_safe_loras(self.loras),
+            "runtime_loras": recipe_safe(
+                [{"path": spec.path, "weight": float(spec.weight)} for spec in self.runtime_loras().values()]
+            ),
+            "optimization": recipe_safe(self.optimization_kwargs),
+            "is_prequantized": self.is_prequantized,
+            "supports_layerwise_casting": self.supports_layerwise_casting,
+            "requires_device_map": self.requires_device_map,
+        }
+
+    def _gguf_override_slots(self) -> list[str]:
+        overrides = self.build_data.get("_component_overrides") or {}
+        if not isinstance(overrides, dict):
+            return []
+        return [str(slot) for slot, override in overrides.items() if override.is_quantized]
+
+    def check_full_pipeline_bake_policy(self) -> None:
+        """Raise if Full Pipeline save is unsupported for this config (artifact-only; no build)."""
+        self._ensure_recipe_serializable()
+        gguf_slots = self._gguf_override_slots()
+        if self.is_prequantized and not gguf_slots:
+            msg = (
+                "Full Pipeline save doesn't support pre-quantised models yet (for example bnb-4bit or NVFP4 repos). "
+                "Try setting Save Mode to Config Only."
+            )
+            raise ValueError(msg)
+        gguf_denoisers = [slot for slot in gguf_slots if slot_component_kind(slot) in {"unet", "transformer"}]
+        if self.loras and gguf_denoisers:
+            names = ", ".join(gguf_denoisers)
+            msg = (
+                f"Full Pipeline save cannot persist LoRAs together with a GGUF denoiser override "
+                f"({names}); the .gguf file is copied as-is and LoRAs usually fuse into that slot. "
+                "Use Config Only instead."
+            )
+            raise ValueError(msg)
+
+    def to_baked_config_dict(self) -> dict[str, Any]:
+        """Render the artifact-owned half of a baked folder's sidecar config.
+
+        Schema version and baked-only metadata, including layout and built-pipeline dtype, are added
+        by the caller, mirroring how
+        `serialize_pipeline_artifact` wraps `to_recipe_dict`.
+        """
+        self.check_full_pipeline_bake_policy()
+        optimization_kwargs = dict(self.optimization_kwargs)
+        baked_quantization_mode = optimization_kwargs.get("quantization_mode", "None")
+        if baked_quantization_mode != "None":
+            optimization_kwargs["quantization_mode"] = "None"
+        return {
+            "pipeline_name": self.pipeline_name,
+            "builder_module": self.builder_module,
+            "builder_class_name": self.builder_class_name,
+            "optimization": optimization_kwargs,
+            "baked_quantization_mode": baked_quantization_mode if baked_quantization_mode != "None" else None,
+            "runtime_metadata": baked_runtime_metadata_for_save(self.build_data),
+            "supports_layerwise_casting": self.supports_layerwise_casting,
+            "requires_device_map": self.requires_device_map,
+        }
+
+    @classmethod
+    def from_baked_config_dict(
+        cls, data: dict[str, Any], *, baked_path: Path, config_hash: str
+    ) -> DiffusionPipelineArtifact:
+        """Reconstruct an artifact that rebuilds from `baked_path` instead of a hub repo.
+
+        Rebuilding still goes through the pipeline type's own builder, so any
+        pipeline-specific load behavior is preserved.
+        """
+        requires_device_map = require(data.get("requires_device_map"), bool, "Baked pipeline requires_device_map flag")
+        artifact = cls(
+            pipeline_name=data.get("pipeline_name", baked_path.name),
+            config_hash=config_hash,
+            builder_module=optional_string(data.get("builder_module"), "Baked pipeline builder module"),
+            builder_class_name=optional_string(data.get("builder_class_name"), "Baked pipeline builder class name"),
+            build_data={
+                "_baked_path": str(baked_path),
+                "_baked_dtype": data.get("torch_dtype", DEFAULT_BAKED_DTYPE),
+                "_baked_quantization_mode": data.get("baked_quantization_mode"),
+                "_packed_quant_slots": list(data.get("packed_quant_slots") or []),
+                **baked_runtime_metadata_for_load(data),
+                **baked_file_override_build_data(data, baked_path),
+            },
+            loras={},  # already fused into the saved weights
+            optimization_kwargs=optimization_kwargs_for_baked(data),
+            supports_layerwise_casting=data.get("supports_layerwise_casting", True),
+            requires_device_map=requires_device_map,
+        )
+        runtime_loras = baked_runtime_loras(data, baked_path)
+        if not runtime_loras:
+            return artifact
+        return artifact.with_additional_runtime_adapter_steps([LoraPipelineRuntimeAdapterStep(runtime_loras)])
+
+    @classmethod
+    def from_recipe_dict(cls, data: dict[str, Any]) -> DiffusionPipelineArtifact:
+        """Reconstruct a base pipeline artifact from its recipe dict."""
+        runtime_loras = require_runtime_loras(resolve_recipe_value(data.get("runtime_loras", [])))
+        artifact = cls(
+            pipeline_name=require(data.get("pipeline_name"), str, "Pipeline name"),
+            builder_module=optional_string(data.get("builder_module"), "Pipeline builder module"),
+            builder_class_name=optional_string(data.get("builder_class_name"), "Pipeline builder class name"),
+            build_data=require(resolve_recipe_value(data.get("build_data")), dict, "Pipeline build data"),
+            loras=resolve_recipe_loras(data.get("loras")),
+            optimization_kwargs=require(resolve_recipe_value(data.get("optimization")), dict, "Pipeline optimization"),
+            is_prequantized=require(data.get("is_prequantized"), bool, "Pipeline is_prequantized flag"),
+            supports_layerwise_casting=require(
+                data.get("supports_layerwise_casting"), bool, "Pipeline supports_layerwise_casting flag"
+            ),
+            requires_device_map=require(data.get("requires_device_map"), bool, "Pipeline requires_device_map flag"),
+        )
+        artifact.config_hash = artifact._recipe_cache_key()
+        if not runtime_loras:
+            return artifact
+        specs = {entry["path"]: LoraSpec(path=entry["path"], weight=float(entry["weight"])) for entry in runtime_loras}
+        return artifact.with_additional_runtime_adapter_steps([LoraPipelineRuntimeAdapterStep(specs)])
+
     def get_or_build_pipeline(
         self, node: BaseNode, log_params: Any | None = None
     ) -> ModularPipeline | DiffusionPipeline | Any:
@@ -365,6 +563,21 @@ class DiffusionPipelineArtifact:
         clone._extra_runtime_adapter_steps = [*self.runtime_adapter_steps(), *steps]
         return clone
 
+    def with_optimization_overrides(self, overrides: dict[str, Any]) -> DiffusionPipelineArtifact:
+        """Return an artifact with merged optimization overrides and a matching cache key."""
+        optimization_kwargs = self.optimization_kwargs
+        optimization_kwargs.update(copy.deepcopy(overrides))
+        if optimization_kwargs == self._optimization_kwargs:
+            return self
+
+        clone = copy.copy(self)
+        clone._optimization_kwargs = optimization_kwargs
+        clone.config_hash = (
+            f"{self.pipeline_name}-"
+            f"{_digest({'source_config_hash': self.config_hash, 'optimization': optimization_kwargs})}-0"
+        )
+        return clone
+
     @contextmanager
     def activate(self, pipe: Any, *, node_name: str | None = None):
         """Fold `runtime_adapter_steps()` around `pipe` for one generation."""
@@ -386,11 +599,17 @@ class DiffusionPipelineArtifact:
 
     def _load_and_fuse_steps(self) -> list[BuildStep]:
         """Common prefix used by both base and subclass step compositions."""
+        build_data = self._build_data
+        if "_baked_path" in build_data:
+            build_data = {
+                **build_data,
+                "_baked_requires_device_map": self._requires_device_map,
+            }
         return [
             LoadPipelineStep(
                 builder_module=self._builder_module,
                 builder_class_name=self._builder_class_name,
-                build_data=self._build_data,
+                build_data=build_data,
                 build_data_error=self._build_data_error,
             ),
             FuseLorasStep(self._loras),
@@ -619,6 +838,18 @@ class ControlNetDiffusionPipelineArtifact(BaseDiffusionPipelineArtifact):
             }
         )
         return metadata
+
+    def _ensure_recipe_serializable(self) -> None:
+        msg = "ControlNet pipelines cannot be saved. Save the base pipeline and reconnect ControlNet after loading."
+        raise ValueError(msg)
+
+    def check_full_pipeline_bake_policy(self) -> None:
+        """Raise if Full Pipeline save is unsupported for this config (artifact-only; no build)."""
+        msg = (
+            "Full Pipeline save does not support ControlNet pipelines. "
+            "Save the base pipeline and reconnect ControlNet after loading."
+        )
+        raise ValueError(msg)
 
     def _get_reuse_log_context(self) -> str:
         return "control net"

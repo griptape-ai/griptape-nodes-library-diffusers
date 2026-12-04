@@ -30,7 +30,7 @@ class TextEncoderComponentArtifact(ModelComponentArtifact):
                 f"Attempted to materialize {self.component} as {component_cls.__name__}. "
                 f"Failed with file_path='{self.file_path}' because it is not a file. "
                 f"Provide the path to the GGUF file directly (e.g. /path/to/model-Q4_K_M.gguf); "
-                f"its parent directory must contain a config.json."
+                f"its parent directory must contain a config.json unless config_source is provided."
             )
             raise FileNotFoundError(msg)
 
@@ -48,4 +48,17 @@ class TextEncoderComponentArtifact(ModelComponentArtifact):
             "local_files_only": True,
             "torch_dtype": getattr(torch, self.torch_dtype),
         }
+        if self.config_source:
+            from transformers import AutoConfig
+
+            try:
+                config = AutoConfig.from_pretrained(self.config_source, local_files_only=True)
+            except (OSError, ValueError) as config_exc:
+                msg = (
+                    f"Attempted to materialize {self.component} as {component_cls.__name__} from '{file_path}'. "
+                    f"Failed because config source '{self.config_source}' could not be loaded."
+                )
+                raise ValueError(msg) from config_exc
+            # With gguf_file set, Transformers treats a string config path as a GGUF checkpoint.
+            kwargs["config"] = config
         return component_cls.from_pretrained(str(file_path.parent), **kwargs)

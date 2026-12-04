@@ -47,3 +47,4 @@ The build log, including the pipeline configuration hash.
 - LoRAs connected to Build Pipeline are merged into the model weights. Changing them rebuilds the pipeline. LoRAs on this node can change between runs without a rebuild.
 - When this node's output feeds [Estimate Pipeline Memory](PipelineMemoryEstimateNode.md), each distinct adapter file is counted once and its weight size is added to the transformer estimate. An adapter file that cannot be read adds nothing and produces a warning.
 - Use Build Pipeline's own LoRA input only when the same LoRAs apply to every generation.
+- The `lora_pipeline` output can be saved. Save Pipeline records its LoRAs as runtime LoRAs and Load Pipeline attaches them again, so they stay unmerged. Chained Apply Runtime LoRA nodes cannot be saved, so connect all LoRAs to one node.
