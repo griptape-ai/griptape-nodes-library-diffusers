@@ -33,7 +33,7 @@ Paint Mask ───────────┘
 
 The latent to repaint. If it is a video latent, the same mask applies to every frame.
 
-### mask_image
+### mask
 
 The mask. White is fully selected, black is not selected, and gray is partial. The mask is resized to the latent size when the latent is prepared.
 

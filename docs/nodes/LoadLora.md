@@ -32,7 +32,7 @@ Build Pipeline ─┐
 
 ## Preview
 
-![Load LoRA node with a file path, a weight slider and a loras output](../assets/nodes/load-lora.png)
+![Load LoRA node with a file path, a weight slider and an output_lora output](../assets/nodes/load-lora.png)
 
 ## Example
 
@@ -54,7 +54,7 @@ With Build Pipeline, the weight is fixed when the pipeline is built, so changing
 
 Hidden by default. A phrase the LoRA was trained to respond to. It is passed along with the LoRA but is not added to your prompt, so type the trigger word into the prompt yourself. The parameter also has an output, so you can connect it to a text input such as a prompt.
 
-### loras
+### output_lora
 
 The LoRA with its path, weight and trigger phrase. Connect it to the `loras` input of Build Pipeline or Apply Runtime LoRA.
 

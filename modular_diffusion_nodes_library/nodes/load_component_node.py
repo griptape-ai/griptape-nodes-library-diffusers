@@ -53,8 +53,8 @@ _TEXT_ENCODER_FILE_TYPES = [".gguf"]
 # Parameters that only apply to a given source-type branch. Used
 # to hide/show the right sub-parameters.
 _SOURCE_TYPE_PARAM_GROUPS: dict[str, tuple[str, ...]] = {
-    _SOURCE_SINGLE_FILE: ("file_path", "config_source"),
-    _SOURCE_LOCAL_FOLDER: ("folder_path",),
+    _SOURCE_SINGLE_FILE: ("file_path", "config"),
+    _SOURCE_LOCAL_FOLDER: ("component_folder",),
     _SOURCE_HF_REPO: ("repo_id", "repo_id_download", "revision", "subfolder"),
 }
 
@@ -120,7 +120,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             }
 
         config_source_param = Parameter(
-            name="config_source",
+            name="config",
             type="str",
             default_value="",
             tooltip=(
@@ -162,7 +162,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         # ------------------------------------------------------------------
         workspace_path = str(get_workspace_path())
         folder_path_param = Parameter(
-            name="folder_path",
+            name="component_folder",
             type="str",
             default_value="",
             tooltip="Absolute path to a diffusers-format component folder containing config.json + weights.",
@@ -242,7 +242,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
 
         self.add_parameter(
             Parameter(
-                name="component_output",
+                name="output_component",
                 type=default_artifact_type,
                 output_type=default_artifact_type,
                 default_value=None,
@@ -292,7 +292,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             self._update_source_type_choices()
         if param_name == "source_type" and isinstance(value, str):
             self._apply_source_type_visibility(value)
-        if param_name != "component_output":
+        if param_name != "output_component":
             self._rebuild_output()
 
     def _apply_source_type_visibility(self, source_type: str) -> None:
@@ -369,7 +369,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         component_slot = _LOADABLE_COMPONENTS[component_display_name]
         new_artifact_type = slot_artifact_type_name(component_slot)
 
-        output_param = self.get_parameter_by_name("component_output")
+        output_param = self.get_parameter_by_name("output_component")
         if output_param is None:
             return
 
@@ -380,7 +380,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         # Drop any existing outgoing connections - they're now type-incompatible
         drop_outgoing_connections(
             self,
-            "component_output",
+            "output_component",
             reason=f"component type changed to {new_artifact_type}",
         )
 
@@ -459,9 +459,9 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
 
     def _validate_local_folder(self) -> list[Exception]:
         errors: list[Exception] = []
-        raw_folder_path = self.get_parameter_value("folder_path")
+        raw_folder_path = self.get_parameter_value("component_folder")
         if not isinstance(raw_folder_path, str) or not raw_folder_path:
-            errors.append(ValueError("Attempted to run LoadComponent. Failed because folder_path is empty."))
+            errors.append(ValueError("Attempted to run LoadComponent. Failed because component_folder is empty."))
             return errors
 
         folder_path = Path(expand_path_macros(raw_folder_path)).absolute()
@@ -484,7 +484,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             if not config_file.is_file():
                 errors.append(
                     FileNotFoundError(
-                        f"Attempted to run LoadComponent. Failed with folder_path='{folder_path}' "
+                        f"Attempted to run LoadComponent. Failed with component_folder='{folder_path}' "
                         f"because it does not contain a 'tokenizer_config.json' file. Pick a "
                         f"diffusers-format tokenizer folder (e.g. '.../FLUX.1-dev/tokenizer/')."
                     )
@@ -494,7 +494,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             if not config_file.is_file():
                 errors.append(
                     FileNotFoundError(
-                        f"Attempted to run LoadComponent. Failed with folder_path='{folder_path}' "
+                        f"Attempted to run LoadComponent. Failed with component_folder='{folder_path}' "
                         f"because it does not contain a 'config.json' file. Pick a diffusers-format "
                         f"component folder (e.g. '.../FLUX.1-dev/transformer/')."
                     )
@@ -534,7 +534,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
     def _rebuild_output(self) -> None:
         component_display_name = self.get_parameter_value("component")
         if component_display_name not in _LOADABLE_COMPONENTS:
-            self.set_parameter_value("component_output", None)
+            self.set_parameter_value("output_component", None)
             return
 
         component_slot = _LOADABLE_COMPONENTS[component_display_name]
@@ -549,7 +549,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         else:
             artifact = None
 
-        self.set_parameter_value("component_output", artifact)
+        self.set_parameter_value("output_component", artifact)
 
     def _get_artifact_class(self, component_slot: str) -> type[ModelComponentArtifact]:
         kind = slot_component_kind(component_slot)
@@ -568,7 +568,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         # A Text Encoder reads its config from the GGUF, so a Config value left over from another component is ignored.
         config_source = None
         if not self._is_text_encoder_selected():
-            raw_config_source = self.get_parameter_value("config_source")
+            raw_config_source = self.get_parameter_value("config")
             if isinstance(raw_config_source, str) and raw_config_source:
                 config_source = expand_path_macros(raw_config_source)
 
@@ -592,7 +592,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         )
 
     def _build_local_folder_artifact(self, component_slot: str) -> ModelComponentArtifact | None:
-        raw_folder_path = self.get_parameter_value("folder_path")
+        raw_folder_path = self.get_parameter_value("component_folder")
         if not isinstance(raw_folder_path, str) or not raw_folder_path:
             return None
 

@@ -287,7 +287,7 @@ def test_generate_latent_keeps_saved_connection_to_runtime_parameter(
 
     # A saved workflow creates connections after structure and before values.
     name = _create_and_structure(serialized)
-    _connect(conditioning.name, "conditioning", name, "reference_images")
+    _connect(conditioning.name, "conditioning_output", name, "reference_images")
     with _assert_no_graph_requests(recorder, name):
         loaded = _set_values(serialized, name)
 
@@ -394,7 +394,7 @@ def _assert_builder_keeps_saved_transformer_override_connection(recorder: Reques
     serialized = _serialize_and_delete(node)
 
     name = _create_and_structure(serialized)
-    _connect(component.name, "component_output", name, "component_transformer")
+    _connect(component.name, "output_component", name, "component_transformer")
     with _assert_no_graph_requests(recorder, name):
         loaded: Any = _set_values(serialized, name)
 

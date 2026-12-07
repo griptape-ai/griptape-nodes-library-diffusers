@@ -15,4 +15,6 @@ The `display_name` in `griptape-nodes-library.json` follows three rules.
 
 Preconfigured workflow nodes take the form `<Input> to <Output>` (`Text to Image`). One that has no single input starts with a verb (`Inpaint Image`).
 
-Change only the `display_name`, never the class name or `node_type`: saved workflows refer to the class name, so renaming it breaks them. The same holds for parameters: change `display_name`, not `name`.
+Change only the `display_name`, never the class name or `node_type`: saved workflows refer to the class name, so renaming it breaks them.
+
+Parameters: a parameter's `name` should match its `display_name` (snake_case of the label). Prefer changing `display_name`. Renaming a `name` is breaking, so do it only deliberately, and in the same change: migrate `workflows/templates/` and `preconfigured_workflows/`, update the node's docs page, and add a `**Breaking:**` entry in `changelog.d/`. The engine has no parameter alias mechanism.

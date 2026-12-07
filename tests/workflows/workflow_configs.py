@@ -128,7 +128,7 @@ def first_last_conditioning_overrides(
         *builder_overrides(provider, pipeline_type, repo),
         ConnectOverride(
             source_node_name=CONDITIONING_NODE_NAME,
-            source_parameter_name="conditioning",
+            source_parameter_name="conditioning_output",
             target_node_name=GENERATE_NODE_NAME,
             target_parameter_name=conditioning_param,
         ),

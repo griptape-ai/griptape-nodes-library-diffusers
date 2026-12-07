@@ -11,7 +11,7 @@ This workflow makes an image from a text description, called a prompt, and follo
 1. Two [Load ControlNet](../nodes/ControlNetNode.md) nodes each set up one ControlNet with its model, guide image and strength. On the canvas they are named Configure ControlNet.
 1. Two [Load Component](../nodes/LoadComponent.md) nodes supply the text encoders, which read your prompt. One is `openai/clip-vit-large-patch14` and one is `google/t5-v1_1-xxl`. See [What are a text encoder and a tokenizer?](../guides/what-is-a-text-encoder.md).
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model with those text encoders.
-1. [Apply ControlNet](../nodes/ControlNetDiffusionPipelineBuilderNode.md) attaches both ControlNets to the pipeline. On the canvas it is named ControlNet Pipeline. Its `control_parameters` output also goes to Generate Latent.
+1. [Apply ControlNet](../nodes/ControlNetDiffusionPipelineBuilderNode.md) attaches both ControlNets to the pipeline. On the canvas it is named ControlNet Pipeline. Its `controlnet_parameters` output also goes to Generate Latent.
 1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the image size and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt and a negative prompt from two Text Input nodes and runs 20 steps. The negative prompt says what to steer away from.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.

@@ -1124,12 +1124,14 @@
       "metadata": {
         "category": "Diffusion/Conditioning",
         "description": "Conditioning node for media generation pipelines. Supports image or video conditioning inputs with configurable strength. Connect `conditioning` to the matching input on Generate Latent, which appears once the same pipeline is connected there (e.g. `conditioning_images` for WAN Image-to-Video, `media_conditions` for LTX / LTX2, `source_media` for WAN VACE).",
-        "display_name": "Reference Media",
+        "display_name": "Set Reference Media",
         "group": "diffusion",
         "tags": [
           "conditioning",
           "editing",
-          "media references"
+          "media references",
+          "reference media",
+          "reference images"
         ]
       }
     },

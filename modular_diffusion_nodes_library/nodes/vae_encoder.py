@@ -32,8 +32,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
-_INPUT_TYPE_BY_PARAMETER = {"image": "image", "input_video": "video"}
-_STALE_INPUT_BY_ADDED_PARAMETER = {"image": "input_video", "input_video": "image"}
+_INPUT_TYPE_BY_PARAMETER = {"input_image": "image", "input_video": "video"}
+_STALE_INPUT_BY_ADDED_PARAMETER = {"input_image": "input_video", "input_video": "input_image"}
 
 
 class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, SuccessFailureNode):
@@ -47,7 +47,7 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
 
         self.add_parameter(
             Parameter(
-                name="image",
+                name="input_image",
                 input_types=["ImageArtifact", "ImageUrlArtifact"],
                 type="ImageArtifact",
                 tooltip="Input image to encode into VAE latent space.",
@@ -57,8 +57,7 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
         )
         self.add_parameter(
             Parameter(
-                name="latent_tensor",
-                display_name="output_latent",
+                name="output_latent",
                 output_type="LatentArtifact",
                 tooltip="Encoded latent tensor from the pipeline VAE.",
                 allowed_modes={ParameterMode.OUTPUT},
@@ -80,13 +79,13 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
         """Add a parameter to the node.
 
         Input parameters can only be added during initialisation.
-        Input media parameters (image, input_video) may be swapped dynamically
+        Input media parameters (input_image, input_video) may be swapped dynamically
         based on the pipeline driver's produces_video property.
         """
         if self._initializing:
             return super().add_parameter(param)
 
-        is_input_media_param = param.name in {"image", "input_video"}
+        is_input_media_param = param.name in {"input_image", "input_video"}
         if not is_input_media_param:
             return
 
@@ -110,10 +109,10 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
         self._current_input_type = _INPUT_TYPE_BY_PARAMETER[added_name]
 
     def _move_input_media_above_output(self, media_name: str) -> None:
-        """Put the input media where ``image`` sits after ``__init__``, above the output latent."""
+        """Put the input media where ``input_image`` sits after ``__init__``, above the output latent."""
         all_params = [element.name for element in self.root_ui_element.children]
         all_params.remove(media_name)
-        all_params.insert(all_params.index("latent_tensor"), media_name)
+        all_params.insert(all_params.index("output_latent"), media_name)
         self.reorder_elements(all_params)
 
     def set_parameter_value(
@@ -152,7 +151,7 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
             with self.removing_locally_while_loading(initial_setup=initial_setup):
                 self._update_input_parameter()
 
-        fires_reactively = param_name in ("pipeline", "image", "input_video")
+        fires_reactively = param_name in ("pipeline", "input_image", "input_video")
         if initial_setup and fires_reactively:
             self.after_value_set(parameter, value)
 
@@ -172,7 +171,7 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
             return
 
         if new_input_type == "video":
-            self.remove_parameter_element_by_name("image")
+            self.remove_parameter_element_by_name("input_image")
             self.add_parameter(
                 Parameter(
                     name="input_video",
@@ -187,7 +186,7 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
             self.remove_parameter_element_by_name("input_video")
             self.add_parameter(
                 Parameter(
-                    name="image",
+                    name="input_image",
                     input_types=["ImageArtifact", "ImageUrlArtifact"],
                     type="ImageArtifact",
                     tooltip="Input image to encode into VAE latent space.",
@@ -200,7 +199,7 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
 
     def after_value_set(self, parameter: Parameter, value: Any) -> None:
         super().after_value_set(parameter, value)
-        if parameter.name in ("pipeline", "image", "input_video"):
+        if parameter.name in ("pipeline", "input_image", "input_video"):
             self._update_compatibility_message(build_if_needed=False)
 
     def validate_before_node_run(self) -> list[Exception] | None:
@@ -213,8 +212,8 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
         if self._current_input_type == "video":
             if self.get_parameter_value("input_video") is None:
                 errors.append(ValueError("Missing required 'input_video' input."))
-        elif self.get_parameter_value("image") is None:
-            errors.append(ValueError("Missing required 'image' input."))
+        elif self.get_parameter_value("input_image") is None:
+            errors.append(ValueError("Missing required 'input_image' input."))
 
         return errors or None
 
@@ -226,7 +225,7 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
         either fail to import diffusers or load a second multi-gigabyte copy of the model. When
         auto-resize is on, the node adjusts at run time instead of refusing here.
         """
-        media = "input_video" if self._current_input_type == "video" else "image"
+        media = "input_video" if self._current_input_type == "video" else "input_image"
         if self.get_parameter_value(media) is None:
             return None
 
@@ -280,8 +279,8 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
         latent_artifact = latents_pipeline_driver.encode_media(
             ImageMedia(image=image, source_shape=source_shape), generator_state
         )
-        self.set_parameter_value("latent_tensor", latent_artifact)
-        self.parameter_output_values["latent_tensor"] = latent_artifact
+        self.set_parameter_value("output_latent", latent_artifact)
+        self.parameter_output_values["output_latent"] = latent_artifact
 
     def convert_video_to_latent(self) -> None:
         pipe = self.pipe_params.get_pipeline()
@@ -335,13 +334,13 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
             ),
             generator_state,
         )
-        self.set_parameter_value("latent_tensor", latent_artifact)
-        self.parameter_output_values["latent_tensor"] = latent_artifact
+        self.set_parameter_value("output_latent", latent_artifact)
+        self.parameter_output_values["output_latent"] = latent_artifact
 
     def get_input_image(self) -> Image:
-        image_artifact = self.get_parameter_value("image")
+        image_artifact = self.get_parameter_value("input_image")
         if image_artifact is None:
-            msg = "Attempted to encode image. Failed with data image=None because input image was missing."
+            msg = "Attempted to encode image. Failed with data input_image=None because input image was missing."
             raise ValueError(msg)
 
         if isinstance(image_artifact, ImageUrlArtifact):
@@ -391,7 +390,7 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
             self._set_compatibility_message(result.message)
             return result
 
-        if self.get_parameter_value("image") is None:
+        if self.get_parameter_value("input_image") is None:
             self._set_compatibility_message(None)
             return None
 

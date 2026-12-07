@@ -28,9 +28,9 @@ Build Pipeline → Encode Media → [Estimate Pipeline Memory]
 
 The pipeline to measure.
 
-### latent
+### input_latent
 
-Shown as **input_latent**. Its shape gives the token count and resolution used for the working-memory estimate of the denoiser and the VAE.
+Its shape gives the token count and resolution used for the working-memory estimate of the denoiser and the VAE.
 
 ### memory_breakdown
 

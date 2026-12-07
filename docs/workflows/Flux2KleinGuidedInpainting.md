@@ -37,7 +37,7 @@ White areas are repainted and black areas are kept. Paint the mask at the same a
 
 ## Tips
 
-- To use more than one reference image, raise `num_images` on Reference Media. Flux2 Klein takes 1 to 8. Set it before you connect images, because changing it removes the connections. See [num_images](../nodes/MediaGenConditioningNode.md#num_images).
+- To use more than one reference image, raise `number_of_images` on Reference Media. Flux2 Klein takes 1 to 8. Set it before you connect images, because changing it removes the connections. See [num_images](../nodes/MediaGenConditioningNode.md#num_images).
 - The 4B model is faster and the 9B model gives higher quality. Both work for inpainting and reference images. To try 9B, change `model` on Build Pipeline.
 - Encode Masked Media prepares the noise itself, so Generate Latent hides its own Add Noise switch. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - Make the mask a little larger than the object you are replacing so the edges blend in.

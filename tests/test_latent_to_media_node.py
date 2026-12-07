@@ -2,6 +2,7 @@ from pathlib import Path
 from unittest.mock import ANY, MagicMock
 
 import pytest
+from griptape_nodes.exe_types.param_components.seed_parameter import SeedParameter
 
 pytest.importorskip(
     "torch", reason="Builds real tensors and diffusers classes; run `make test/exec` for the execution environment."
@@ -204,6 +205,7 @@ def test_chunked_neighborhood_attention_matches_flex_reference_with_short_axis()
 
 def test_node_publishes_video_from_decoded_frames(monkeypatch: pytest.MonkeyPatch) -> None:
     node = LatentToMediaNode.__new__(LatentToMediaNode)
+    node._seed_parameter = SeedParameter(node)
     node.name = "Latent to Media"
     node.decoder_params = MagicMock()
     node.decoder_params.spec = LatentToMediaSpec(media_type="video", fps=24)
@@ -211,7 +213,7 @@ def test_node_publishes_video_from_decoded_frames(monkeypatch: pytest.MonkeyPatc
     node.decoder_params.validate_before_node_run.return_value = None
     latent = LatentArtifact.from_torch(torch.zeros((1, 4, 2, 4, 4)), source_shape=(9, 32, 32, 3))
     node.get_parameter_value = lambda param_name: {
-        "latent_tensor": latent,
+        "input_latent": latent,
         "seed": 5,
         "fps": 30,
         "enable_raw_output": False,
@@ -246,6 +248,7 @@ def test_node_publishes_video_from_decoded_frames(monkeypatch: pytest.MonkeyPatc
 
 def test_node_switches_to_image_output_without_fps(monkeypatch: pytest.MonkeyPatch) -> None:
     node = LatentToMediaNode.__new__(LatentToMediaNode)
+    node._seed_parameter = SeedParameter(node)
     node.decoder_params = MagicMock()
     node.decoder_params.spec = LatentToMediaSpec(media_type="image")
     node._current_media_type = "video"
@@ -265,6 +268,7 @@ def test_node_switches_to_image_output_without_fps(monkeypatch: pytest.MonkeyPat
 
 def test_node_switches_to_video_output_with_spec_fps(monkeypatch: pytest.MonkeyPatch) -> None:
     node = LatentToMediaNode.__new__(LatentToMediaNode)
+    node._seed_parameter = SeedParameter(node)
     node.decoder_params = MagicMock()
     node.decoder_params.spec = LatentToMediaSpec(media_type="video", fps=24)
     node._current_media_type = "image"
@@ -285,13 +289,14 @@ def test_node_switches_to_video_output_with_spec_fps(monkeypatch: pytest.MonkeyP
 
 def test_node_publishes_image_from_decoded_frame(monkeypatch: pytest.MonkeyPatch) -> None:
     node = LatentToMediaNode.__new__(LatentToMediaNode)
+    node._seed_parameter = SeedParameter(node)
     node.name = "Latent to Media"
     node.decoder_params = MagicMock()
     node.decoder_params.spec = LatentToMediaSpec(media_type="image")
     node.decoder_params.decode.return_value = [Image.new("RGB", (4, 4))]
     latent = LatentArtifact.from_torch(torch.zeros((1, 4, 4, 4)), source_shape=(4, 4, 3))
     node.get_parameter_value = lambda param_name: {
-        "latent_tensor": latent,
+        "input_latent": latent,
         "seed": 0,
         "enable_raw_output": False,
     }[param_name]
@@ -312,6 +317,7 @@ def test_node_publishes_image_from_decoded_frame(monkeypatch: pytest.MonkeyPatch
 
 def test_node_raw_mode_preserves_float_media_and_clips_display_output(monkeypatch: pytest.MonkeyPatch) -> None:
     node = LatentToMediaNode.__new__(LatentToMediaNode)
+    node._seed_parameter = SeedParameter(node)
     node.name = "Latent to Media"
     node.decoder_params = MagicMock()
     node.decoder_params.spec = LatentToMediaSpec(media_type="image")
@@ -319,7 +325,7 @@ def test_node_raw_mode_preserves_float_media_and_clips_display_output(monkeypatc
     node.decoder_params.decode.return_value = decoded
     latent = LatentArtifact.from_torch(torch.zeros((1, 4, 4, 4)), source_shape=(1, 2, 3))
     node.get_parameter_value = lambda param_name: {
-        "latent_tensor": latent,
+        "input_latent": latent,
         "seed": 4,
         "enable_raw_output": True,
     }[param_name]
@@ -345,13 +351,14 @@ def test_node_raw_mode_preserves_float_media_and_clips_display_output(monkeypatc
 
 def test_node_raw_video_output_keeps_fps_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     node = LatentToMediaNode.__new__(LatentToMediaNode)
+    node._seed_parameter = SeedParameter(node)
     node.name = "Latent to Media"
     node.decoder_params = MagicMock()
     node.decoder_params.spec = LatentToMediaSpec(media_type="video", fps=24)
     node.decoder_params.decode.return_value = np.full((1, 2, 4, 4, 3), 0.5, dtype=np.float32)
     latent = LatentArtifact.from_torch(torch.zeros((1, 4, 2, 4, 4)), source_shape=(2, 32, 32, 3))
     node.get_parameter_value = lambda param_name: {
-        "latent_tensor": latent,
+        "input_latent": latent,
         "seed": 4,
         "fps": 30,
         "enable_raw_output": True,
@@ -388,10 +395,11 @@ def test_vae_decode_image_output_rejects_non_pil() -> None:
 
 def test_node_rejects_non_video_latents() -> None:
     node = LatentToMediaNode.__new__(LatentToMediaNode)
+    node._seed_parameter = SeedParameter(node)
     node.decoder_params = MagicMock()
     node.decoder_params.spec = LatentToMediaSpec(media_type="video", fps=24)
     node.get_parameter_value = lambda param_name: {
-        "latent_tensor": LatentArtifact.from_torch(torch.zeros((1, 4, 8, 8)), source_shape=(64, 64, 3)),
+        "input_latent": LatentArtifact.from_torch(torch.zeros((1, 4, 8, 8)), source_shape=(64, 64, 3)),
         "fps": 24,
     }[param_name]
 
