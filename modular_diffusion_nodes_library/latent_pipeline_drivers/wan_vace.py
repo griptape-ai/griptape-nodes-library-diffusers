@@ -240,7 +240,7 @@ class WanVaceLatentPipelineDriver(WanTextToVideoLatentPipelineDriver):
         if reference_payload is not None and source_media_payload is None:
             raise ValueError(
                 f"Attempted to denoise with WAN VACE (node '{self.driver_namespace}'). "
-                "Failed because `reference_images` were provided without `source_media`. "
+                "Failed because `reference_media` were provided without `source_media`. "
                 "Connect a source media conditioning or disconnect the reference images."
             )
 
@@ -267,7 +267,7 @@ class WanVaceLatentPipelineDriver(WanTextToVideoLatentPipelineDriver):
                     raise ValueError(
                         f"Attempted to denoise with WAN VACE (node '{self.driver_namespace}'). "
                         f"Failed with {len(reference_images)} reference images because at most "
-                        f"{MAX_REFERENCE_IMAGES} are supported. A video connected to `reference_images` "
+                        f"{MAX_REFERENCE_IMAGES} are supported. A video connected to `reference_media` "
                         "contributes one reference per frame — connect individual images instead."
                     )
                 device, dtype = self._get_device_and_type()

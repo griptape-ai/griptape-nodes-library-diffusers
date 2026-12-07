@@ -48,7 +48,7 @@ Default 42. The same seed gives the same result.
 
 ### enable_raw_output
 
-Off by default. When on, `raw_media` appears. The image or video output is still produced, as a separate preview clipped to 0 to 1.
+Off by default. When on, `output_raw_media` appears. The image or video output is still produced, as a separate preview clipped to 0 to 1.
 
 ### fps
 
@@ -74,7 +74,7 @@ Off by default. The decoder uses a chunked attention method that keeps memory lo
 
 The decoded video as an MP4. This node produces no audio.
 
-### raw_media
+### output_raw_media
 
 Only with `enable_raw_output` on. The decoder's float RGB frames, with shape (frames, height, width, 3) for video. The range is not standardized. For latents from the LTX-2 HDR pipeline, the values are converted back from LogC3 to linear. It is held in memory only and is not saved with the workflow.
 

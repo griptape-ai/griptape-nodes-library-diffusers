@@ -1,20 +1,16 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
 
-from griptape.artifacts import ImageUrlArtifact
-from griptape_nodes.exe_types.core_types import Parameter, ParameterMode
 from griptape_nodes.exe_types.node_types import BaseNode
 
+from modular_diffusion_nodes_library.runtime_parameters.conditioning_runtime_parameter import (
+    MediaGenConditioningRuntimeParameter,
+)
 from modular_diffusion_nodes_library.runtime_parameters.flux_runtime_parameters import (
     FluxPipelineRuntimeParameters,
 )
-from modular_diffusion_nodes_library.utils.image_utils import load_image_from_url_artifact
-from modular_diffusion_nodes_library.utils.pillow_utils import image_artifact_to_pil
-
-if TYPE_CHECKING:
-    from PIL.Image import Image
+from modular_diffusion_nodes_library.utils.conditioning_utils import ConditioningMode
 
 logger = logging.getLogger("diffusers_nodes_library")
 
@@ -22,47 +18,51 @@ logger = logging.getLogger("diffusers_nodes_library")
 class FluxKontextPipelineRuntimeParameters(FluxPipelineRuntimeParameters):
     def __init__(self, node: BaseNode):
         super().__init__(node)
-
-    def _add_input_parameters(self) -> None:
-        super()._add_input_parameters()
-        image_param = Parameter(
-            name="image",
-            input_types=["ImageArtifact", "ImageUrlArtifact"],
-            type="ImageArtifact",
-            tooltip="Context image for editing (when using noise input) or reference image for inpainting (when using inpaint mask input). Optional.",
-            ui_options={"hide_property": True},
-            allowed_modes={ParameterMode.INPUT},
-            user_defined=True,
-        )
-        image_param.set_badge(
-            variant="help",
-            title="Dual-purpose image input",
-            message=(
+        self._reference_images = MediaGenConditioningRuntimeParameter(
+            node,
+            param_name="reference_images",
+            accepted_modes=(ConditioningMode.IMAGE,),
+            tooltip=(
+                "Context image for editing (when using noise input) or reference image for inpainting "
+                "(when using inpaint mask input). Connect an image or a Reference Media node with one image. Optional."
+            ),
+            badge_title="Dual-purpose image input",
+            badge_message=(
                 "This input serves two roles depending on what else is connected:\n\n"
                 "**Image editing** — connect a context image alongside a noise latent. "
                 "Flux Kontext will use it as a reference to guide edits described in the prompt.\n\n"
                 "**Inpainting** — connect a reference image alongside an inpaint mask. "
-                "Flux Kontext will fill the masked region using the surrounding image context."
+                "Flux Kontext will fill the masked region using the surrounding image context.\n\n"
+                "Accepts a single image, either directly or from a **Reference Media** node set to one image."
             ),
         )
-        self._node.add_parameter(image_param)
+
+    def _add_input_parameters(self) -> None:
+        super()._add_input_parameters()
+        self._reference_images.add_input_parameters()
 
     def _remove_input_parameters(self) -> None:
-        self._node.remove_parameter_element_by_name("image")
+        self._reference_images.remove_input_parameters()
         super()._remove_input_parameters()
 
-    def _get_image_pil(self) -> Image | None:
-        input_image_artifact = self._node.get_parameter_value("image")
-        if input_image_artifact is None:
-            return None
-        if isinstance(input_image_artifact, ImageUrlArtifact):
-            input_image_artifact = load_image_from_url_artifact(input_image_artifact)
-        input_image_pil = image_artifact_to_pil(input_image_artifact)
-        return input_image_pil.convert("RGB")
+    def validate_in_execution_environment(self) -> list[Exception] | None:
+        errors = self._reference_images.validate_in_execution_environment()
+        if errors:
+            return errors
+
+        payloads = self._reference_images.get_payloads()
+        image_count = sum(len(payload.entries) for payload in payloads)
+        if image_count > 1:
+            return [
+                ValueError(
+                    f"Attempted to run Flux Kontext on '{self._node.name}'. "
+                    f"Failed with {image_count} images connected to 'reference_images' because "
+                    "Flux Kontext accepts a single image."
+                )
+            ]
+        return None
 
     def _get_pipe_kwargs(self) -> dict:
         kwargs = super()._get_pipe_kwargs()
-        image = self._get_image_pil()
-        if image is not None:
-            kwargs["image"] = image
+        kwargs.update(self._reference_images.get_pipe_kwargs())
         return kwargs

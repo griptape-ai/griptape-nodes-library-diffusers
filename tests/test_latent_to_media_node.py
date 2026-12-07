@@ -48,7 +48,7 @@ def test_decoder_dynamic_parameters_are_declared_by_parameter_class() -> None:
         "decoder_use_flex_attention",
         "output_image",
         "output_video",
-        "raw_media",
+        "output_raw_media",
         "fps",
         "enable_raw_output",
     }
@@ -339,7 +339,7 @@ def test_node_raw_mode_preserves_float_media_and_clips_display_output(monkeypatc
 
     node._decode()
 
-    raw = node.parameter_output_values["raw_media"]
+    raw = node.parameter_output_values["output_raw_media"]
     assert isinstance(raw, FloatMediaArtifact)
     np.testing.assert_array_equal(raw.to_numpy(), decoded[0])
     assert raw.dtype == np.float32
@@ -379,7 +379,7 @@ def test_node_raw_video_output_keeps_fps_metadata(monkeypatch: pytest.MonkeyPatc
 
     node._decode()
 
-    raw = node.parameter_output_values["raw_media"]
+    raw = node.parameter_output_values["output_raw_media"]
     assert isinstance(raw, FloatMediaArtifact)
     assert raw.meta["fps"] == 30
     assert raw.shape == (2, 4, 4, 3)

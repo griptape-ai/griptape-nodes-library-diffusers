@@ -9,6 +9,13 @@ from modular_diffusion_nodes_library.artifact_utils.inpaint_mask_artifact import
 from modular_diffusion_nodes_library.artifact_utils.latent_artifact import LatentArtifact
 from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import GeneratorState
 from modular_diffusion_nodes_library.latent_pipeline_drivers.flux import FluxLatentPipelineDriver
+from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_payload import (
+    normalize_to_payloads,
+)
+from modular_diffusion_nodes_library.utils.conditioning_utils import (
+    MediaGenConditioningKey,
+    resolve_conditioning_image,
+)
 
 if TYPE_CHECKING:
     from diffusers.pipelines.pipeline_utils import DiffusionPipeline  # type: ignore[reportMissingImports]
@@ -54,7 +61,10 @@ class FluxKontextLatentPipelineDriver(FluxLatentPipelineDriver):
         **kwargs: Any,
     ) -> LatentArtifact:
         # Pop the user-provided context/reference image from runtime kwargs.
-        context_image = kwargs.pop("image", None)
+        context_image = None
+        payloads = normalize_to_payloads(kwargs.pop(MediaGenConditioningKey.OUTPUT, None))
+        if payloads:
+            context_image = resolve_conditioning_image(payloads[0].entries[0].artifact)
 
         if isinstance(latent, InpaintMaskArtifact):
             # Prevent _auto_resize from snapping image to PREFERRED_KONTEXT_RESOLUTIONS, which overwrites

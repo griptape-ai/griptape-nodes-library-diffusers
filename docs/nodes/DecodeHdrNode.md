@@ -18,7 +18,7 @@ Use it when you have a latent from an HDR-capable pipeline. For ordinary pipelin
 
 ```text
 Generate Latent → [Decode HDR Media] ─┬→ preview image or video
-                                      └→ raw_media → Save EXR Sequence
+                                      └→ output_raw_media → Save EXR Sequence
 ```
 
 ## Preview
@@ -27,7 +27,7 @@ Generate Latent → [Decode HDR Media] ─┬→ preview image or video
 
 ## Example
 
-You generated an HDR plate for a comp. Connect `raw_media` to Save EXR Sequence to write the frames to disk with the values unchanged. Use the preview to check the shot before you open it in the compositing app.
+You generated an HDR plate for a comp. Connect `output_raw_media` to Save EXR Sequence to write the frames to disk with the values unchanged. Use the preview to check the shot before you open it in the compositing app.
 
 ## Parameters
 
@@ -49,13 +49,13 @@ How float values are squeezed into a displayable range for the preview. The defa
 - `aces_filmic`: film-like highlight compression.
 - `cv2_reinhard` and `cv2_mantiuk`: the OpenCV versions of those operators.
 
-Every option except `None` assumes the decoded values are linear and converts the result to sRGB. Whether the values are linear depends on the model pipeline, so judge the preview by eye. The setting changes only the preview. `raw_media` is never affected.
+Every option except `None` assumes the decoded values are linear and converts the result to sRGB. Whether the values are linear depends on the model pipeline, so judge the preview by eye. The setting changes only the preview. `output_raw_media` is never affected.
 
 ### fps
 
 Video pipelines only. The frame rate of the preview video, a whole number of 1 or more (the field offers 1 to 120). It starts at the model's own rate. If the model also generates audio, the preview is encoded at the model's rate whatever you set, so sound and video stay in sync.
 
-### raw_media
+### output_raw_media
 
 The decoder's float RGB frames, unchanged. Range and color space depend on the model pipeline. Connect it to Save EXR Sequence. It is held in memory only and is not saved with the workflow, so run the decoder and the saver in the same run.
 

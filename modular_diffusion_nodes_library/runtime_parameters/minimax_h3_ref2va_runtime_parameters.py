@@ -40,7 +40,7 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
         super().__init__(node)
         self._references_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="references",
+            param_name="reference_media",
             multiple=True,
             max_count=4,
             output_key="references",

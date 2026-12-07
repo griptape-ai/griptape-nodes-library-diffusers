@@ -77,7 +77,7 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             default_value=False,
             type="bool",
             tooltip=(
-                "Expose decoder NumPy output as raw_media. Values are unmodified by this node; "
+                "Expose decoder NumPy output as output_raw_media. Values are unmodified by this node; "
                 "range and color-space interpretation depend on the decoder model."
             ),
             allowed_modes={ParameterMode.PROPERTY},
@@ -87,7 +87,7 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             variant="help",
             title="Raw media output",
             message=(
-                "raw_media contains the decoder's floating-point RGB output, unchanged by this node. "
+                "output_raw_media contains the decoder's floating-point RGB output, unchanged by this node. "
                 "The value range and color-space interpretation are not standardized and depend on the decoder model. "
                 "The regular image/video output is a separate clipped preview."
             ),
@@ -103,7 +103,7 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             self.decoder_params is None or param.name not in self.decoder_params._DYNAMIC_PARAMETERS
         ):
             return
-        if param.name in {"output_image", "output_video", "raw_media", "enable_raw_output", "fps"}:
+        if param.name in {"output_image", "output_video", "output_raw_media", "enable_raw_output", "fps"}:
             param.user_defined = True
         if not self.does_name_exist(param.name):
             super().add_parameter(param)
@@ -210,10 +210,10 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             self._current_media_type = spec.media_type
 
         if raw_output:
-            if raw_output_changed or not self.get_element_by_name_and_type("raw_media"):
+            if raw_output_changed or not self.get_element_by_name_and_type("output_raw_media"):
                 self.add_parameter(
                     Parameter(
-                        name="raw_media",
+                        name="output_raw_media",
                         type="FloatMediaArtifact",
                         output_type="FloatMediaArtifact",
                         tooltip=(
@@ -227,7 +227,7 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
                     )
                 )
         elif raw_output_changed:
-            self.remove_parameter_element_by_name("raw_media")
+            self.remove_parameter_element_by_name("output_raw_media")
 
         self._current_raw_output = raw_output
 
@@ -236,10 +236,12 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         if "input_latent" in parameter_names:
             parameter_names.remove("input_latent")
             parameter_names.insert(0, "input_latent")
-        tail = [name for name in ("output_image", "output_video", "raw_media", "Status") if name in parameter_names]
+        tail = [
+            name for name in ("output_image", "output_video", "output_raw_media", "Status") if name in parameter_names
+        ]
         for name in tail:
             parameter_names.remove(name)
-        if "fps" in parameter_names and ("output_video" in tail or "raw_media" in tail):
+        if "fps" in parameter_names and ("output_video" in tail or "output_raw_media" in tail):
             parameter_names.remove("fps")
             parameter_names.append("fps")
         parameter_names.extend(tail)
@@ -389,8 +391,8 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
                 raise ValueError(f"Decoder returned invalid raw image data with shape {decoded.shape}.")
             media = decoded[0]
         raw_media = FloatMediaArtifact(media, meta=meta)
-        self.set_parameter_value("raw_media", raw_media)
-        self.parameter_output_values["raw_media"] = raw_media
+        self.set_parameter_value("output_raw_media", raw_media)
+        self.parameter_output_values["output_raw_media"] = raw_media
 
     def _publish_video(self, decoded: list[Image.Image] | np.ndarray) -> None:
         import numpy as np

@@ -95,7 +95,7 @@ async def build_workflow() -> None:
         await GriptapeNodes.ahandle_request(CreateConnectionRequest(source_node_name=node1_name, source_parameter_name='pipeline', target_node_name=node13_name, target_parameter_name='pipeline', initial_setup=True))
         await GriptapeNodes.ahandle_request(CreateConnectionRequest(source_node_name=node10_name, source_parameter_name='image', target_node_name=node13_name, target_parameter_name='image_0', initial_setup=True))
         await GriptapeNodes.ahandle_request(CreateConnectionRequest(source_node_name=node2_name, source_parameter_name='text', target_node_name=node11_name, target_parameter_name='prompt', initial_setup=True))
-        await GriptapeNodes.ahandle_request(CreateConnectionRequest(source_node_name=node13_name, source_parameter_name='conditioning_output', target_node_name=node11_name, target_parameter_name='reference_images', initial_setup=True))
+        await GriptapeNodes.ahandle_request(CreateConnectionRequest(source_node_name=node13_name, source_parameter_name='output_reference_media', target_node_name=node11_name, target_parameter_name='reference_images', initial_setup=True))
         await GriptapeNodes.ahandle_request(CreateConnectionRequest(source_node_name=node11_name, source_parameter_name='output_latent', target_node_name=node12_name, target_parameter_name='input_latent', initial_setup=True))
         with GriptapeNodes.ContextManager().node(node0_name):
             await GriptapeNodes.ahandle_request(SetParameterValueRequest(parameter_name='pipeline', node_name=node0_name, value=top_level_unique_values_dict['c8448bdc-34ae-40aa-9193-b93db140a65f'], initial_setup=True, is_output=False))

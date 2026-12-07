@@ -17,7 +17,7 @@ The sample image is a photo that the template crops to a square and resizes to 1
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model.
 1. A ForEach Start node takes the list and hands out one prompt at a time. Everything between ForEach Start and ForEach End runs once per prompt.
 1. [Create Noise Latent](../nodes/NoiseLatentNode.md) makes the starting noise. A number node named Seed feeds its seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
-1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the current prompt and the resized photo as `image_references`.
+1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the current prompt and the resized photo as `reference_images`.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image and sends it to ForEach End.
 1. ForEach End collects every image. When the list is done, a Display Image Grid node arranges them in columns. A number node named Gridsize sets the column count. A Display Image node shows the grid.
 
