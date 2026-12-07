@@ -16,8 +16,8 @@ The sample image is a photo that the template crops to a square and resizes to 1
 1. A Load Image node supplies the photo. A Crop Image node cuts it to a square and a Resize Image node resizes it to 1024 x 1024.
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model.
 1. A ForEach Start node takes the list and hands out one prompt at a time. Everything between ForEach Start and ForEach End runs once per prompt.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) makes the starting noise. A number node named Seed feeds its seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
-1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the current prompt and the resized photo as `reference_images`.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the size of the starting point. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
+1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the current prompt and the resized photo as `reference_images`. It adds the noise to the blank latent. A number node named Seed feeds its seed.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image and sends it to ForEach End.
 1. ForEach End collects every image. When the list is done, a Display Image Grid node arranges them in columns. A number node named Gridsize sets the column count. A Display Image node shows the grid.
 
@@ -33,7 +33,7 @@ The sample image is a photo that the template crops to a square and resizes to 1
 
 - Model: Qwen-Image-Edit (`Qwen/Qwen-Image-Edit`), with the `QwenImageEditPipeline` type. The text encoder is `Qwen/Qwen2.5-VL-7B-Instruct`.
 - Memory: Manual strategy with Sequential CPU offload.
-- Image size: 1024 x 1024, set on Create Noise Latent and Resize Image.
+- Image size: 1024 x 1024, set on Create Empty Latent and Resize Image.
 - Crop: 4000 x 4000 pixels, starting 1000 pixels from the top of the sample photo.
 - Steps: 20.
 - Guidance: 4.0.
@@ -46,5 +46,5 @@ The sample image is a photo that the template crops to a square and resizes to 1
 - Each prompt gives one image, so adding a line adds one image to the grid.
 - The Seed node drives the noise for every pass, so the same seed is used for all prompts.
 - To copy the loop pattern, put your steps between ForEach Start and ForEach End. Send the item to be repeated into the steps, and the result into ForEach End.
-- Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- Add Noise is on in Generate Latent, because the starting latent is blank and Generate Latent supplies the noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

@@ -10,7 +10,7 @@ A pipeline is a model that has been loaded, together with its settings, so the o
 Every workflow follows the same path:
 
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model and outputs the pipeline.
-2. [Create Noise Latent](../nodes/NoiseLatentNode.md) makes a random starting point, or [Encode Media](../nodes/VaeEncodeNode.md) turns an image or video of yours into one.
+2. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the size of the starting point, and Generate Latent fills it with random noise. Or [Encode Media](../nodes/VaeEncodeNode.md) turns an image or video of yours into one.
 3. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) cleans the noise out of that starting point, step by step, to match your prompt.
 4. [Decode Media](../nodes/VaeDecodeNode.md) turns the result back into an image or video.
 

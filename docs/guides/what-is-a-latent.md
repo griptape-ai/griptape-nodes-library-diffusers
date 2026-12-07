@@ -32,27 +32,27 @@ Step 0 is pure noise. The large shapes appear first. By step 4 the lighthouse an
 ## The pattern in nodes
 
 ```text
-Build Pipeline → Create Noise Latent → Generate Latent → Decode Media
-   (the model)     (start)              (denoise)         (pixels)
+Build Pipeline → Create Empty Latent → Generate Latent → Decode Media
+   (the model)     (size)               (noise + denoise)  (pixels)
 ```
 
 - [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model.
-- [Create Noise Latent](../nodes/NoiseLatentNode.md) makes the starting latent. The seed sets which noise you get, so the same seed, size and model give the same start.
-- [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) runs the denoising steps with your prompt.
+- [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the size. It makes a blank latent, and Generate Latent turns it into noise.
+- [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) adds the noise, then runs the denoising steps with your prompt. The seed on this node sets which noise you get, so the same seed, size and model give the same start.
 - [Decode Media](../nodes/VaeDecodeNode.md) turns the final latent into an image or video.
 
-To start from your own image or video instead of noise, put [Encode Media](../nodes/VaeEncodeNode.md) in place of Create Noise Latent. Turn `add_noise` on in Generate Latent. `add_noise` mixes noise into your image, and how much depends on `start_step`. See [When noise is added](#when-noise-is-added).
+To start from your own image or video instead, put [Encode Media](../nodes/VaeEncodeNode.md) in place of Create Empty Latent. Keep `add_noise` on in Generate Latent. `add_noise` mixes noise into your image, and how much depends on `start_step`. See [When noise is added](#when-noise-is-added).
 
 ## When noise is added
 
-The `add_noise` setting on [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) is off by default. When it is on, noise is mixed into the input latent before denoising. `start_step` is the step the run begins from. Skipping the early steps means less noise is added, so more of your input survives. A `start_step` of 0 treats the input as fully noisy. When `add_noise` is off, denoising starts from the input exactly as it is.
+The `add_noise` setting on [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) is on by default. When it is on, noise is mixed into the input latent before denoising. `start_step` is the step the run begins from. Skipping the early steps means less noise is added, so more of your input survives. A `start_step` of 0 treats the input as fully noisy. When `add_noise` is off, denoising starts from the input exactly as it is.
 
 Set it by what you connect to Generate Latent:
 
-- [Create Noise Latent](../nodes/NoiseLatentNode.md): leave it off. The input is already noise.
-- [Create Empty Latent](../nodes/EmptyLatentNode.md): turn it on. A blank latent is not noise, so noise must be added before denoising.
-- [Encode Media](../nodes/VaeEncodeNode.md), or the output of an earlier Generate Latent: turn it on. This is image-to-image and refinement.
-- [Set Latent Mask](../nodes/SetLatentMaskNode.md), a node that attaches a mask to a latent for masked denoising: turn it on. With it off, denoising starts from the clean source image.
+- [Create Empty Latent](../nodes/EmptyLatentNode.md): keep it on. A blank latent is not noise, so noise must be added before denoising. This is the usual start for text-to-image and text-to-video.
+- [Create Noise Latent](../nodes/NoiseLatentNode.md): turn it off. The input is already noise.
+- [Encode Media](../nodes/VaeEncodeNode.md), or the output of an earlier Generate Latent: keep it on. This is image-to-image and refinement.
+- [Set Latent Mask](../nodes/SetLatentMaskNode.md), a node that attaches a mask to a latent for masked denoising: keep it on. With it off, denoising starts from the clean source image.
 - [Encode Masked Media](../nodes/VaeMaskEncodeNode.md), for inpainting: Encode Masked Media prepares the noise itself, so Generate Latent hides its Add Noise switch.
 
 ## Why this is useful
