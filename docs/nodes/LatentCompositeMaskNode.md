@@ -53,7 +53,7 @@ Only the part of the source that overlaps the destination is used. If the source
 
 Off by default. When on, the source is scaled to the destination's size before it is placed. Use it with image latents. The offsets still apply, so a non-zero offset shifts the scaled source and cuts off its far edge. Picking a position preset in the editor sets the offsets back to 0, 0.
 
-### mask_image
+### mask
 
 Optional. The mask is resized to the source's size automatically. The same parameter also works as an output, so the mask you paint in the node can feed other nodes.
 

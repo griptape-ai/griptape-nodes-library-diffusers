@@ -10,7 +10,7 @@ from griptape_nodes.exe_types.node_types import BaseNode
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_layout import (
     CONTROL_PARAM_NAMES,
     EMPTY_LAYOUT,
-    PARAM_MODE,
+    PARAM_CONDITIONING_TYPE,
     ConditioningInput,
     Layout,
     MediaGenConditioningConfig,
@@ -26,7 +26,7 @@ from modular_diffusion_nodes_library.utils.conditioning_utils import (
     ConditioningMode,
 )
 
-PARAM_CONDITIONING = "conditioning"
+PARAM_CONDITIONING_OUTPUT = "conditioning_output"
 CONDITIONING_OUTPUT_TYPE = "media_gen_conditioning"
 
 
@@ -42,7 +42,7 @@ class MediaGenConditioningParameter:
     def add_output_parameters(self) -> None:
         self._node.add_parameter(
             Parameter(
-                name=PARAM_CONDITIONING,
+                name=PARAM_CONDITIONING_OUTPUT,
                 output_type=CONDITIONING_OUTPUT_TYPE,
                 allowed_modes={ParameterMode.OUTPUT},
                 tooltip=(
@@ -59,7 +59,7 @@ class MediaGenConditioningParameter:
         )
 
     def remove_output_parameters(self) -> None:
-        self._node.remove_parameter_element_by_name(PARAM_CONDITIONING)
+        self._node.remove_parameter_element_by_name(PARAM_CONDITIONING_OUTPUT)
 
     def update_config(self, config: MediaGenConditioningConfig) -> None:
         # Syncs config without touching the node. Used on workflow load where parameters
@@ -162,9 +162,9 @@ class MediaGenConditioningParameter:
             return ConditioningMode.VIDEO
         if self._config.video is None:
             return ConditioningMode.IMAGE
-        if self._node.get_parameter_by_name(PARAM_MODE) is None:
+        if self._node.get_parameter_by_name(PARAM_CONDITIONING_TYPE) is None:
             return self._config.default_mode
-        raw = self._node.get_parameter_value(PARAM_MODE)
+        raw = self._node.get_parameter_value(PARAM_CONDITIONING_TYPE)
         if raw is None:
             return self._config.default_mode
         try:

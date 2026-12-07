@@ -28,7 +28,7 @@ You have a particular model file or folder, such as a GGUF [transformer](../guid
 
 ### component
 
-Which pipeline slot this loader is for: [`Transformer`](../guides/what-is-a-transformer.md) (default), [`UNet`](../guides/what-is-a-transformer.md), [`VAE`](../guides/what-is-a-vae.md), [`Tokenizer`](../guides/what-is-a-text-encoder.md) or [`Text Encoder`](../guides/what-is-a-text-encoder.md). Changing it changes the output type and removes any connection from `component_output`, so reconnect it afterward.
+Which pipeline slot this loader is for: [`Transformer`](../guides/what-is-a-transformer.md) (default), [`UNet`](../guides/what-is-a-transformer.md), [`VAE`](../guides/what-is-a-vae.md), [`Tokenizer`](../guides/what-is-a-text-encoder.md) or [`Text Encoder`](../guides/what-is-a-text-encoder.md). Changing it changes the output type and removes any connection from `output_component`, so reconnect it afterward.
 
 ### source_type
 
@@ -38,13 +38,13 @@ Where the weights are stored: `Single File` (default), `Local Folder` or `Huggin
 
 Single File only. The full path to one weight file. The file picker offers `.gguf`, `.safetensors`, `.ckpt`, `.pt`, `.pth` and `.bin`. For `Text Encoder`, it offers only `.gguf`. If no file exists at the path, the run stops with a message.
 
-### config_source
+### config
 
 Shown as **Config (Optional)**. Single File only. A config is a small file that tells the node how to read your model file. Leave this empty and the node uses the config of the model you picked in Build Pipeline, or the closest match in your downloaded models. If the file only partly matches, it still loads and warns you the result may look wrong. If it can't find a config, the matching port on Build Pipeline links to the right config on Hugging Face. Click **Download** there to save just that file, then choose it here. This setting isn't shown for `Text Encoder`.
 
-### folder_path
+### component_folder
 
-Shown as **Component Folder**. Local Folder only. The component's own folder in diffusers format, such as `.../FLUX.1-dev/transformer/`, not the model's top folder. The folder must contain `config.json` plus weights. For `Tokenizer` it must contain `tokenizer_config.json`. A folder with a `.gguf` file does not work here. Use `Single File` for GGUF.
+Local Folder only. The component's own folder in diffusers format, such as `.../FLUX.1-dev/transformer/`, not the model's top folder. The folder must contain `config.json` plus weights. For `Tokenizer` it must contain `tokenizer_config.json`. A folder with a `.gguf` file does not work here. Use `Single File` for GGUF.
 
 Supported weight files are `diffusion_pytorch_model.safetensors`, `diffusion_pytorch_model.bin`, and a sharded set with its `.index.json`.
 
@@ -60,7 +60,7 @@ HuggingFace Repo only. A branch, tag or commit. The default is `main`.
 
 Shown as **Subfolder (Optional)**. HuggingFace Repo only, optional. The folder inside the repo that holds the component. Leave it empty and the node looks for a folder named after the Build Pipeline port it feeds, such as `transformer_2` or `text_encoder_2`. If there is none, it tries the component's own name (`transformer`, `unet`, `vae`, `tokenizer` or `text_encoder`), then the top of the repo. It uses the first one that has a config file. Type the folder name to choose it yourself.
 
-### component_output
+### output_component
 
 The description of the component. Connect it to the matching component override port on Build Pipeline. Changing any value here, including `revision` and `subfolder`, makes Build Pipeline rebuild the pipeline.
 

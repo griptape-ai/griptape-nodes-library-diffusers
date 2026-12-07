@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from griptape.artifacts.video_url_artifact import VideoUrlArtifact
 from griptape_nodes.exe_types.core_types import Parameter, ParameterMode
 from griptape_nodes.exe_types.node_types import AsyncResult, SuccessFailureNode
+from griptape_nodes.exe_types.param_components.seed_parameter import SeedParameter
 from griptape_nodes.files.project_file import ProjectFileDestination
 from griptape_nodes.retained_mode.events.parameter_events import RemoveParameterFromNodeRequest
 from griptape_nodes.retained_mode.griptape_nodes import GriptapeNodes
@@ -37,17 +38,18 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 
 class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
-    _COMMON_PARAMETERS = {"model_family", "latent_tensor", "seed", "enable_raw_output", "Status"}
+    _COMMON_PARAMETERS = {"provider", "input_latent", "randomize_seed", "seed", "enable_raw_output", "Status"}
 
     def __init__(self, **kwargs) -> None:
         self._initializing = True
         self.decoder_params: BaseLatentToMediaParameters | None = None
         self._current_media_type: str | None = None
+        self._seed_parameter: SeedParameter | None = None
         super().__init__(**kwargs)
 
         self.add_parameter(
             Parameter(
-                name="model_family",
+                name="provider",
                 default_value="LTX-2.5",
                 type="str",
                 traits={Options(choices=list(LATENT_TO_MEDIA_TYPE_MAP.keys()))},
@@ -55,13 +57,12 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
                 allowed_modes={ParameterMode.PROPERTY},
             )
         )
-        self.decoder_params = create_latent_to_media_parameters(self.get_parameter_value("model_family"), self)
+        self.decoder_params = create_latent_to_media_parameters(self.get_parameter_value("provider"), self)
         self.decoder_params.add_parameters()
 
         self.add_parameter(
             Parameter(
-                name="latent_tensor",
-                display_name="input_latent",
+                name="input_latent",
                 input_types=["LatentArtifact"],
                 type="LatentArtifact",
                 tooltip="Video or image latent tensor to convert to media with the selected model.",
@@ -69,16 +70,8 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
                 user_defined=True,
             )
         )
-        self.add_parameter(
-            Parameter(
-                name="seed",
-                default_value=0,
-                type="int",
-                tooltip="Seed used when the selected model samples output noise; use -1 to let the pipeline choose the generator.",
-                allowed_modes={ParameterMode.PROPERTY},
-                user_defined=True,
-            )
-        )
+        self._seed_parameter = SeedParameter(self)
+        self._seed_parameter.add_input_parameters()
         raw_output_parameter = Parameter(
             name="enable_raw_output",
             default_value=False,
@@ -134,11 +127,11 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         if parameter is None:
             return
 
-        if param_name == "model_family":
-            current_model_family = self.get_parameter_value("model_family")
-            model_family_changed = current_model_family != value
+        if param_name == "provider":
+            current_provider = self.get_parameter_value("provider")
+            provider_changed = current_provider != value
         else:
-            model_family_changed = False
+            provider_changed = False
 
         if param_name == "enable_raw_output":
             raw_output_changed = self.get_parameter_value("enable_raw_output") != value
@@ -157,7 +150,7 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             self._update_output_parameters()
             self._reorder_parameters()
 
-        if model_family_changed:
+        if provider_changed:
             if self.decoder_params is not None:
                 self.decoder_params.remove_parameters()
             self.decoder_params = create_latent_to_media_parameters(value, self)
@@ -240,9 +233,9 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
 
     def _reorder_parameters(self) -> None:
         parameter_names = [element.name for element in self.root_ui_element.children]
-        if "latent_tensor" in parameter_names:
-            parameter_names.remove("latent_tensor")
-            parameter_names.insert(0, "latent_tensor")
+        if "input_latent" in parameter_names:
+            parameter_names.remove("input_latent")
+            parameter_names.insert(0, "input_latent")
         tail = [name for name in ("output_image", "output_video", "raw_media", "Status") if name in parameter_names]
         for name in tail:
             parameter_names.remove(name)
@@ -281,24 +274,34 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         """
         errors: list[Exception] = []
 
-        latent = self.get_parameter_value("latent_tensor")
+        latent = self.get_parameter_value("input_latent")
         if latent is None:
-            errors.append(ValueError("Missing required 'latent_tensor' input."))
+            errors.append(ValueError("Missing required 'input_latent' input."))
         elif not isinstance(latent, LatentArtifact):
-            errors.append(ValueError("'latent_tensor' must be a LatentArtifact."))
+            errors.append(ValueError("'input_latent' must be a LatentArtifact."))
         elif self.decoder_params is not None:
             expected_rank = 5 if self.decoder_params.spec.media_type == "video" else 4
             if len(latent.shape) != expected_rank:
                 media_label = self.decoder_params.spec.media_type
                 errors.append(
                     ValueError(
-                        f"'latent_tensor' must be a {expected_rank}-D {media_label} latent, got shape {latent.shape}."
+                        f"'input_latent' must be a {expected_rank}-D {media_label} latent, got shape {latent.shape}."
                     )
                 )
 
         return errors or None
 
+    def after_value_set(self, parameter: Parameter, value: Any) -> None:
+        super().after_value_set(parameter, value)
+        if self._seed_parameter is not None:
+            self._seed_parameter.after_value_set(parameter, value)
+
+    def preprocess(self) -> None:
+        if self._seed_parameter is not None:
+            self._seed_parameter.preprocess()
+
     def process(self) -> AsyncResult:
+        self.preprocess()
         self._clear_execution_status()
         yield lambda: self._run_with_status(
             self._decode,
@@ -315,14 +318,18 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         if decoder_params is None:
             raise RuntimeError(f"{self.name}: Convert Latent to Media parameters are not initialized.")
 
-        latent: LatentArtifact = self.get_parameter_value("latent_tensor")
+        seed_parameter = self._seed_parameter
+        if seed_parameter is None:
+            raise RuntimeError(f"{self.name}: seed parameter is not initialized.")
+
+        latent: LatentArtifact = self.get_parameter_value("input_latent")
         if not isinstance(latent, LatentArtifact):
-            raise ValueError(f"{self.name}: required 'latent_tensor' is not a LatentArtifact.")
+            raise ValueError(f"{self.name}: required 'input_latent' is not a LatentArtifact.")
         raw_output = bool(self.get_parameter_value("enable_raw_output"))
         output_type = "np" if raw_output else "pil"
         decoded = decoder_params.decode(
             latent,
-            seed=int(self.get_parameter_value("seed") or 0),
+            seed=seed_parameter.get_seed(),
             output_type=output_type,
         )
         display_output: list[Image.Image] | np.ndarray

@@ -29,7 +29,7 @@ Load Image → [Encode Media] → Generate Latent → Decode Media
 
 To restyle a plate while keeping its layout:
 
-1. Load the plate and connect it to `image`.
+1. Load the plate and connect it to `input_image`.
 1. Run Encode Media, then Generate Latent with `add_noise` on.
 1. Choose `start_step` on Generate Latent to set how much of the plate survives. With 20 steps, `start_step` 0 ignores the plate, 10 blends it half and half, and 18 stays very close to it.
 
@@ -41,7 +41,7 @@ The strength is 1 minus `start_step` divided by `num_inference_steps`, which is 
 
 The pipeline whose VAE does the encoding.
 
-### image
+### input_image
 
 For image pipelines. The source image.
 
@@ -49,9 +49,9 @@ For image pipelines. The source image.
 
 For video pipelines. The source video.
 
-### latent_tensor
+### output_latent
 
-Shown as **output_latent**. The encoded latent, normalized and unpacked, so the latent math and composite nodes work on it directly. It has the same layout as the output of Create Noise Latent for the same pipeline.
+The encoded latent, normalized and unpacked, so the latent math and composite nodes work on it directly. It has the same layout as the output of Create Noise Latent for the same pipeline.
 
 ## What changes by model
 

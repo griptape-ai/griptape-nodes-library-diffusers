@@ -44,7 +44,7 @@ The starting latent. What you connect sets the mode:
 
 ### controlnet_parameters
 
-Appears when the pipeline came from Apply ControlNet. Connect the `control_parameters` output of that node. The run stops with a message if it is missing.
+Appears when the pipeline came from Apply ControlNet. Connect the `controlnet_parameters` output of that node. The run stops with a message if it is missing.
 
 ### additional_parameters
 

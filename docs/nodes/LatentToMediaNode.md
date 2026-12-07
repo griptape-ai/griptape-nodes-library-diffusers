@@ -30,17 +30,21 @@ Generate Latent → [Convert Latent to Media] → Save Video
 
 ## Parameters
 
-### model_family
+### provider
 
 The decoder to use. The default and only choice is `LTX-2.5`. Changing it replaces the settings that belong to the family.
 
-### latent_tensor
+### input_latent
 
-Shown as **input_latent**. The latent to decode.
+The latent to decode.
+
+### randomize_seed
+
+Off by default. When on, a new random seed is chosen at the start of each run and written to `seed`. While it is on, `seed` is read-only.
 
 ### seed
 
-Default 0. The same seed gives the same result. Use -1 to leave the random generator unset.
+Default 42. The same seed gives the same result.
 
 ### enable_raw_output
 

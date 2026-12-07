@@ -35,9 +35,9 @@ You generated an HDR plate for a comp. Connect `raw_media` to Save EXR Sequence 
 
 Connect the pipeline that produced the latent.
 
-### latent_tensor
+### input_latent
 
-The latent to decode. It is shown as `input_latent` on the node. Large or multi-frame latents need more memory to decode. If memory runs short, turn on `vae_tiling` on [Build Pipeline](LatentDiffusionPipelineBuilderNode.md).
+The latent to decode. Large or multi-frame latents need more memory to decode. If memory runs short, turn on `vae_tiling` on [Build Pipeline](LatentDiffusionPipelineBuilderNode.md).
 
 ### tone_mapping
 

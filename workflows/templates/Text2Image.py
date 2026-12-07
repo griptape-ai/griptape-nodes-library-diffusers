@@ -557,7 +557,7 @@ async def build_workflow() -> None:
                 source_node_name=node2_name,
                 source_parameter_name="output_latent",
                 target_node_name=node4_name,
-                target_parameter_name="latent_tensor",
+                target_parameter_name="input_latent",
                 initial_setup=True,
             )
         )

@@ -31,9 +31,9 @@ Generate Latent → [Decode Media] → Save Image / Save Video
 
 The pipeline that produced the latent. Required. Connecting it swaps the output to an image or a video.
 
-### latent_tensor
+### input_latent
 
-Shown as **input_latent**. The latent to decode.
+The latent to decode.
 
 ### fps
 

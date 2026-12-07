@@ -82,22 +82,22 @@ PIPELINE_SETTING_NAMES = frozenset(
         "height",
         "num_frames",
         "component_overrides",
-        "component_output",
+        "output_component",
         "component",
         "source_type",
         "file_path",
-        "config_source",
-        "folder_path",
+        "config",
+        "component_folder",
         "repo_id",
         "revision",
         "subfolder",
         "scheduler_class",
-        "text_config",
-        "control_nets",
+        "scheduler_config",
+        "controlnets",
         "controlnet_model",
         "weight",
         "trigger_phrase",
-        "control_net",
+        "output_controlnet",
     }
 )
 DIMENSION_PARAMETER_NAMES = frozenset({"width", "height", "num_frames"})
@@ -218,7 +218,7 @@ def _relevant_unique_keys(tree: ast.Module) -> set[str]:
         if parameter_name in {"width", "height", "num_frames"}:
             keys.add(value_key)
             continue
-        if parameter_name in {"lora_pipeline", "loras", "pipeline"}:
+        if parameter_name in {"lora_pipeline", "loras", "output_lora", "pipeline"}:
             keys.add(value_key)
     return keys
 
@@ -623,7 +623,7 @@ def _resolve_fused_loras(
         for source_node, source_parameter, target_node, target_parameter in edges
         if target_node == builder_node
         and target_parameter == "loras"
-        and source_parameter == "loras"
+        and source_parameter == "output_lora"
         and source_node in lora_values
     ]
     result.extend(lora_values[node_name] for node_name in dict.fromkeys(connected_nodes))
@@ -676,7 +676,7 @@ def _resolve_runtime_loras(
             if (
                 target_node == runtime_node
                 and target_parameter.startswith("loras_")
-                and source_parameter == "loras"
+                and source_parameter == "output_lora"
                 and source_node in lora_values
             ):
                 runtime.append((runtime_node, lora_values[source_node]))
@@ -817,7 +817,7 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         artifact_class = ModelComponentArtifact
 
     if source_type == "Local Folder":
-        folder_path = values.get("folder_path")
+        folder_path = values.get("component_folder")
         if not isinstance(folder_path, str) or not folder_path:
             return None
         folder_path = _expand_component_path(folder_path)
@@ -847,7 +847,7 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         file_path = values.get("file_path")
         if not isinstance(file_path, str) or not file_path:
             return None
-        config_source = values.get("config_source")
+        config_source = values.get("config")
         if not isinstance(config_source, str) or not config_source:
             config_source = None
         file_path = _expand_component_path(file_path)
@@ -870,13 +870,13 @@ def _scheduler_component_from_values(values: dict[str, Any]) -> SchedulerCompone
         return None
 
     if source_type == "Text Config":
-        raw_config = values.get("text_config")
+        raw_config = values.get("scheduler_config")
         config: dict[str, Any] | None = None
         if isinstance(raw_config, str) and raw_config:
             try:
                 config = json.loads(raw_config)
             except json.JSONDecodeError as error:
-                raise WorkflowExtractionError(f"Could not parse scheduler text_config: {error}") from error
+                raise WorkflowExtractionError(f"Could not parse scheduler_config: {error}") from error
             if not isinstance(config, dict):
                 raise WorkflowExtractionError("Scheduler text_config must be a JSON object.")
         if not config:
@@ -907,7 +907,7 @@ def _scheduler_component_from_values(values: dict[str, Any]) -> SchedulerCompone
         )
 
     if source_type == "Local Path":
-        config_path = values.get("config_path")
+        config_path = values.get("config")
         if not isinstance(config_path, str) or not config_path:
             return None
         config_path = _expand_component_path(config_path)
@@ -954,7 +954,7 @@ def _resolve_component_overrides(
 ) -> dict[str, Any]:
     overrides: dict[str, Any] = {}
     for source_node, source_parameter, target_node, target_parameter in edges:
-        if target_node != builder_node or source_parameter != "component_output":
+        if target_node != builder_node or source_parameter != "output_component":
             continue
         if not target_parameter.startswith("component_"):
             continue
@@ -1044,8 +1044,8 @@ def _connected_controlnet_models(
             target_node
             for source_node, source_parameter, target_node, target_parameter in edges
             if source_node == controlnet_node
-            and source_parameter == "control_net"
-            and target_parameter.startswith("control_nets_")
+            and source_parameter == "output_controlnet"
+            and target_parameter.startswith("controlnets_")
         }
         if target_nodes:
             connected.extend(controlnet_models.get(controlnet_node, []))

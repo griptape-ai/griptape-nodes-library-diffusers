@@ -36,8 +36,7 @@ class VaeDecodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
 
         self.add_parameter(
             Parameter(
-                name="latent_tensor",
-                display_name="input_latent",
+                name="input_latent",
                 input_types=["LatentArtifact"],
                 type="LatentArtifact",
                 tooltip="Latent tensor to decode with the pipeline VAE.",
@@ -251,15 +250,15 @@ class VaeDecodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
         """
         errors: list[Exception] = []
 
-        latent_tensor = self.get_parameter_value("latent_tensor")
-        if latent_tensor is None:
-            errors.append(ValueError("Missing required 'latent_tensor' input."))
-        elif not isinstance(latent_tensor, LatentArtifact):
-            errors.append(ValueError("'latent_tensor' must be a LatentArtifact."))
-        elif latent_tensor.source_shape is None or len(latent_tensor.source_shape) < 2:
+        input_latent = self.get_parameter_value("input_latent")
+        if input_latent is None:
+            errors.append(ValueError("Missing required 'input_latent' input."))
+        elif not isinstance(input_latent, LatentArtifact):
+            errors.append(ValueError("'input_latent' must be a LatentArtifact."))
+        elif input_latent.source_shape is None or len(input_latent.source_shape) < 2:
             errors.append(
                 ValueError(
-                    f"'latent_tensor' has no valid source_shape (got {latent_tensor.source_shape!r}). "
+                    f"'input_latent' has no valid source_shape (got {input_latent.source_shape!r}). "
                     "Ensure the latent was created from an image or has image dimensions set."
                 )
             )
@@ -278,7 +277,7 @@ class VaeDecodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
 
     def _decode(self) -> None:
         pipe = self.pipe_params.get_pipeline()
-        latent_artifact = self.get_parameter_value("latent_tensor")
+        latent_artifact = self.get_parameter_value("input_latent")
 
         latents_pipeline_driver = create_driver(pipe, self.pipe_params.get_pipeline_class())
         decoded = latents_pipeline_driver.decode_latent(

@@ -97,8 +97,8 @@ def test_clearing_leaves_a_parked_latent_alone(monkeypatch: pytest.MonkeyPatch) 
     """The regression: a latent held for a downstream node shares the pipelines' group."""
     monkeypatch.setattr(pipeline_artifact, "clear_pipeline", lambda pipe: None)
     encoder = VaeEncodeNode(name="VAE Encode", metadata=LIBRARY)
-    encoder.parameter_output_values["latent_tensor"] = _Latent()
-    reference = cache_outputs_for_egress(encoder.parameter_output_values, node=encoder)["latent_tensor"]
+    encoder.parameter_output_values["output_latent"] = _Latent()
+    reference = cache_outputs_for_egress(encoder.parameter_output_values, node=encoder)["output_latent"]
     node = _clear_node()
     _build(node, "flux-cfg")
 
