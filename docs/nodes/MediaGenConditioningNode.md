@@ -22,7 +22,7 @@ Load Image (last)  ───┴→ [Reference Media] ───┘
 
 - Connect the pipeline to this node first. The inputs change to the layout that suits that model.
 - Fill every image or video input the node shows. A missing one stops the run with a message.
-- Connect the same pipeline to Generate Latent. The input that takes `conditioning_output` appears there once the pipeline is connected. Its name depends on the model, for example `conditioning_images` for WAN Image-to-Video, `media_conditions` for LTX and LTX2, `source_media` for WAN VACE, `reference_images` for Flux2 and `references` for MiniMax-H3 ref2va.
+- Connect the same pipeline to Generate Latent. The input that takes `output_reference_media` appears there once the pipeline is connected. Its name depends on the model: `reference_images` for image-only models such as WAN Image-to-Video, Flux2 and Qwen Edit, `reference_media` for models that take images or video such as LTX, LTX2, MiniMax-H3 ref2va and WAN VACE, and `source_media` for the WAN VACE source video.
 
 ![Reference Media](../assets/nodes/media-gen-conditioning.png)
 
@@ -51,7 +51,7 @@ A pipeline that does not support conditioning stops the run with a message.
 
 ### pipeline
 
-Optional. Connecting a pipeline swaps the inputs to that model's layout. When the layout changes, connections to image and video inputs that exist in the new layout, and to `conditioning_output`, are reconnected. Disconnecting the pipeline leaves the current layout as it is.
+Optional. Connecting a pipeline swaps the inputs to that model's layout. When the layout changes, connections to image and video inputs that exist in the new layout, and to `output_reference_media`, are reconnected. Disconnecting the pipeline leaves the current layout as it is.
 
 ### conditioning_type
 
@@ -89,9 +89,9 @@ Shown as **Video Frame Index**. In video mode, the frame of the output where the
 
 In video mode, how strongly the video guides the result. A value from 0.0 to 1.0, default 1.0.
 
-### conditioning_output
+### output_reference_media
 
-Shown as **Conditioning Output**. The package of images or video with their frame positions and strengths. Connect it to the matching input on Generate Latent.
+Shown as **Reference Media Output**. The package of images or video with their frame positions and strengths. Connect it to the matching input on Generate Latent.
 
 ## Tips
 

@@ -39,7 +39,7 @@ class LTXPipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
         super().__init__(node)
         self._media_gen_conditioning_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="media_conditions",
+            param_name="reference_media",
             multiple=True,
             badge_title="Media conditions",
             badge_message=(

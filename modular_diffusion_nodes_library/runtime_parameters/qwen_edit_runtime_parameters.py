@@ -33,7 +33,7 @@ class QwenEditPipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
         super().__init__(node)
         self._image_references = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="image_references",
+            param_name="reference_images",
             accepted_modes=(ConditioningMode.IMAGE,),
             tooltip="Image(s) to edit. Connect a Reference Media node for multi-image support, or connect an image directly.",
             badge_title="Reference images",
@@ -103,8 +103,8 @@ class QwenEditPipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
         self._image_references.remove_input_parameters()
 
     def validate_in_execution_environment(self) -> list[Exception] | None:
-        if self._node.get_parameter_value("image_references") is None:
-            return [ValueError("image_references must be connected to use Qwen Edit.")]
+        if self._node.get_parameter_value("reference_images") is None:
+            return [ValueError("reference_images must be connected to use Qwen Edit.")]
         return self._image_references.validate_in_execution_environment()
 
     def _get_pipe_kwargs(self) -> dict:

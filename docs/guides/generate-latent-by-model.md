@@ -17,9 +17,9 @@ Full models default to 40 steps. Distilled models were retrained to need fewer s
 
 The base, video-conditioning and IC-LoRA [pipeline types](how-pipelines-work.md#what-build-pipeline-decides) make video and audio together in one pass. The output latent carries the audio, and Decode Media adds it to the video. The HDR IC-LoRA path makes no audio.
 
-`media_conditions` takes Reference Media nodes, images or videos that set frames at chosen positions, like keyframes. It is hidden on the HDR IC-LoRA path.
+`reference_media` takes Reference Media nodes, images or videos that set frames at chosen positions, like keyframes. It is hidden on the HDR IC-LoRA path.
 
-`reference_conditions` appears when a [LoRA](../nodes/LoadLora.md) is connected through [Apply Runtime LoRA](../nodes/LoraActivationPipelineNode.md). It accepts Reference Media, image and video inputs. Images go to the pipeline as still references. Some of these LoRAs are called IC-LoRAs. An IC-LoRA is a LoRA that uses a reference image or video to steer the new video.
+`ic_lora_reference_media` appears when a [LoRA](../nodes/LoadLora.md) is connected through [Apply Runtime LoRA](../nodes/LoraActivationPipelineNode.md). It accepts Reference Media, image and video inputs. Images go to the pipeline as still references. Some of these LoRAs are called IC-LoRAs. An IC-LoRA is a LoRA that uses a reference image or video to steer the new video.
 
 With an IC-LoRA that is not the HDR one, each reference video is rounded up to a length the model accepts by repeating its last frame, and cut to the output length if it is longer.
 
@@ -29,7 +29,7 @@ A LoRA whose file name contains `ic-lora-hdr` selects the HDR IC-LoRA path, whic
 
 ## MiniMax-H3
 
-Makes the video and its soundtrack together. The model-specific inputs are `prompt` and `conditioning_images`. There is no `guidance_scale` (how closely the model follows the prompt) or `negative_prompt` (what to steer away from), and the size comes from the input latent. Connect a Reference Media node to `conditioning_images` for a first or last frame, or leave it empty for text-only generation.
+Makes the video and its soundtrack together. The model-specific inputs are `prompt` and `reference_images`. There is no `guidance_scale` (how closely the model follows the prompt) or `negative_prompt` (what to steer away from), and the size comes from the input latent. Connect a Reference Media node to `conditioning_images` for a first or last frame, or leave it empty for text-only generation.
 
 Connect this node straight to Decode Media. The latent carries the audio along with it.
 
@@ -39,7 +39,7 @@ To rework an existing video, turn `add_noise` on and feed an encoded video laten
 
 ## MiniMax-H3 reference-to-video
 
-`MiniMaxH3Ref2VAModularPipeline` replaces `conditioning_images` with `references`, which takes up to 4 Reference Media nodes. Use one image node with up to 9 images, and one video node for each video, up to 3. At least one reference is required.
+`MiniMaxH3Ref2VAModularPipeline` replaces `reference_images` with `reference_media`, which takes up to 4 Reference Media nodes. Use one image node with up to 9 images, and one video node for each video, up to 3. At least one reference is required.
 
 Each video must be at least 2 seconds long. In the prompt, call images `<Picture 1>`, `<Picture 2>` and so on, and videos `<Video 1>` and so on, each numbered from 1. Audio in the reference videos is dropped, and the result still gets a new soundtrack.
 
@@ -96,7 +96,7 @@ The defaults are 40 steps and `guidance_scale` 3.0. With the distilled checkpoin
 
 ## WAN VACE
 
-WAN VACE is a WAN model for editing or extending video from a source video, an optional mask and reference images. It adds `source_media`, `mask` and `reference_images` inputs, each from a Reference Media node or a direct image or video connection. `guidance_scale` defaults to 5.0 and `conditioning_scale` to 1.0. A higher `conditioning_scale` makes the result follow the source more closely. `mask` and `reference_images` need `source_media` connected, otherwise the run stops with a message. `reference_images` takes at most 8 images. A video connected there counts as one reference per frame, so it is easy to go over the limit.
+WAN VACE is a WAN model for editing or extending video from a source video, an optional mask and reference images. It adds `source_media`, `mask` and `reference_media` inputs, each from a Reference Media node or a direct image or video connection. `guidance_scale` defaults to 5.0 and `conditioning_scale` to 1.0. A higher `conditioning_scale` makes the result follow the source more closely. `mask` and `reference_images` need `source_media` connected, otherwise the run stops with a message. `reference_images` takes at most 8 images. A video connected there counts as one reference per frame, so it is easy to go over the limit.
 
 With `gray_masked_source` on, the default, source pixels under white mask areas are replaced with gray before generation, so the model does not see what it is replacing. It has no effect without a connected `mask`. Turn it off for edits that should follow the original, such as recoloring. Frames with no source content are gray either way. If you leave out `mask`, it is made from `source_media`: black where the source has content and white elsewhere.
 

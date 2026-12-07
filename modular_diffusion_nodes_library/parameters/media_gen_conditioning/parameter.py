@@ -26,7 +26,7 @@ from modular_diffusion_nodes_library.utils.conditioning_utils import (
     ConditioningMode,
 )
 
-PARAM_CONDITIONING_OUTPUT = "conditioning_output"
+PARAM_OUTPUT_REFERENCE_MEDIA = "output_reference_media"
 CONDITIONING_OUTPUT_TYPE = "media_gen_conditioning"
 
 
@@ -42,24 +42,24 @@ class MediaGenConditioningParameter:
     def add_output_parameters(self) -> None:
         self._node.add_parameter(
             Parameter(
-                name=PARAM_CONDITIONING_OUTPUT,
+                name=PARAM_OUTPUT_REFERENCE_MEDIA,
                 output_type=CONDITIONING_OUTPUT_TYPE,
                 allowed_modes={ParameterMode.OUTPUT},
                 tooltip=(
-                    "Media generation conditioning output. Connect to the matching input on Generate Latent, "
-                    "which appears once the same pipeline is connected there (e.g. `conditioning_images` for "
-                    "WAN Image-to-Video, `media_conditions` for LTX / LTX2, `source_media` for WAN VACE)."
+                    "Reference media output. Connect to the matching input on Generate Latent, "
+                    "which appears once the same pipeline is connected there (e.g. `reference_images` for "
+                    "WAN Image-to-Video, `reference_media` for LTX / LTX2, `source_media` for WAN VACE)."
                 ),
                 # No `serializable=False`: the payload is URL artifacts, an enum and scalars, and it
                 # declares its own wire form, so it travels. Holding it would hand every consumer -- and
                 # the editor -- a reference, and the consuming node's validation would raise.
                 hide_property=True,
-                ui_options={"display_name": "Conditioning Output"},
+                ui_options={"display_name": "Reference Media Output"},
             )
         )
 
     def remove_output_parameters(self) -> None:
-        self._node.remove_parameter_element_by_name(PARAM_CONDITIONING_OUTPUT)
+        self._node.remove_parameter_element_by_name(PARAM_OUTPUT_REFERENCE_MEDIA)
 
     def update_config(self, config: MediaGenConditioningConfig) -> None:
         # Syncs config without touching the node. Used on workflow load where parameters

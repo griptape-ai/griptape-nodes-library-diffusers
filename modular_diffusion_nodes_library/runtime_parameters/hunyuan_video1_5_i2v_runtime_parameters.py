@@ -30,7 +30,7 @@ class HunyuanVideo15ImageToVideoPipelineRuntimeParameters(DiffusionPipelineRunti
         super().__init__(node)
         self._media_gen_conditioning_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="conditioning_images",
+            param_name="reference_images",
             accepted_modes=(ConditioningMode.IMAGE,),
             tooltip="First-frame conditioning image for HunyuanVideo I2V, from a Reference Media node.",
             badge_title="First-frame conditioning image",

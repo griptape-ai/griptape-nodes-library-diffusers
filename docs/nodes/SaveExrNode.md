@@ -17,14 +17,14 @@ Generate Latent → Decode HDR Media → [Save EXR Sequence]
 
 ## What it needs
 
-- Float media from Decode HDR Media, connected to `media`. Anything else stops the run with a message.
+- Float media from Decode HDR Media, connected to `input_media`. Anything else stops the run with a message.
 - Decode HDR Media and this node in the same run. The float media is not stored in a saved workflow.
 
 ![Save EXR Sequence](../assets/nodes/save-exr-sequence.png)
 
 ## Parameters
 
-### media
+### input_media
 
 The float RGB image or video frames to write.
 

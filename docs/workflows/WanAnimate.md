@@ -13,7 +13,7 @@ The template comes with a sample character image, a sample pose video and a samp
 1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the video size, the length and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in.
 1. A Load Image node supplies the character image.
 1. Two Load Video nodes supply the pose video and the face video.
-1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the noise, the image and the two videos. Its `mode` is set to `animate`. The prompt is typed on this node.
+1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the noise, the image and the two videos. Its `animation_mode` is set to `animate`. The prompt is typed on this node.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into a video. Set the playback speed in its `fps` parameter.
 
 ## Steps

@@ -41,7 +41,7 @@ The template shows two examples at once. Inpainting replaces a masked area, here
 - To change the video size, change the Width node. It drives both the width and the height of Create Noise Latent.
 - For outpainting, extend the source frames and set the mask padding to white. The template does this with the 1:1 square setting.
 - For inpainting, paint the mask over the object to replace. You can paint it in the workflow with a Paint Mask node, or make it with an Image Segmentation node.
-- `reference_images` on Generate Latent takes extra images that guide the look or content of what the model makes, such as a photo of a character to place in the masked area. This template leaves it empty.
+- `reference_media` on Generate Latent takes extra images that guide the look or content of what the model makes, such as a photo of a character to place in the masked area. This template leaves it empty.
 - The Reference Media nodes in this template use First + Last with two images. For WAN VACE they also accept a video, or up to 8 images in Custom mode.
 - Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

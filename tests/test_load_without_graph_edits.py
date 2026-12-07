@@ -287,7 +287,7 @@ def test_generate_latent_keeps_saved_connection_to_runtime_parameter(
 
     # A saved workflow creates connections after structure and before values.
     name = _create_and_structure(serialized)
-    _connect(conditioning.name, "conditioning_output", name, "reference_images")
+    _connect(conditioning.name, "output_reference_media", name, "reference_images")
     with _assert_no_graph_requests(recorder, name):
         loaded = _set_values(serialized, name)
 

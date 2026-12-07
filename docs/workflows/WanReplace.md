@@ -13,7 +13,7 @@ The template comes with sample files for all five inputs. The prompt is "A danci
 1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the video size, the length and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in.
 1. A Load Image node supplies the character image.
 1. Four Load Video nodes supply the pose video, the face video, the background video and the mask video.
-1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the noise, the image and the four videos. Its `mode` is set to `replace`. The prompt is typed on this node.
+1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the noise, the image and the four videos. Its `animation_mode` is set to `replace`. The prompt is typed on this node.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into a video. Set the playback speed in its `fps` parameter.
 
 ## Steps
@@ -37,7 +37,7 @@ The template comes with sample files for all five inputs. The prompt is "A danci
 
 ## Tips
 
-- In `replace` mode the model composites the character from the reference image into the background video. The mask video controls where the character appears in each frame. The pose video controls what the character does.
+- In `replace` animation mode the model composites the character from the reference image into the background video. The mask video controls where the character appears in each frame. The pose video controls what the character does.
 - Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - If you do not have a background video, use [WanAnimate](WanAnimate.md).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

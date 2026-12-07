@@ -51,7 +51,7 @@ class LTX2PipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
         )
         self._media_gen_conditioning_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="media_conditions",
+            param_name="reference_media",
             multiple=True,
             badge_title="Media conditions",
             badge_message=(
@@ -67,7 +67,7 @@ class LTX2PipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
         )
         self._reference_conditions_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="reference_conditions",
+            param_name="ic_lora_reference_media",
             multiple=True,
             output_key=self._IC_LORA_REFERENCE_KEY,
             accepted_modes=(ConditioningMode.IMAGE, ConditioningMode.VIDEO),

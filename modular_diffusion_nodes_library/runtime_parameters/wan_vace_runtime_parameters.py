@@ -99,7 +99,7 @@ class WanVacePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
         )
         self._reference_images_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="reference_images",
+            param_name="reference_media",
             output_key=REFERENCE_IMAGES_KEY,
             accepted_modes=(ConditioningMode.IMAGE, ConditioningMode.VIDEO),
             tooltip="Optional reference images for VACE. VIDEO payloads are automatically split into individual frames. Requires source_media.",
@@ -209,7 +209,7 @@ class WanVacePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
 
         source_media = self._node.get_parameter_value("source_media")
         mask = self._node.get_parameter_value("mask")
-        reference_images = self._node.get_parameter_value("reference_images")
+        reference_images = self._node.get_parameter_value("reference_media")
 
         if mask is not None and source_media is None:
             errors.append(
@@ -223,7 +223,7 @@ class WanVacePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
             errors.append(
                 ValueError(
                     f"Attempted to validate '{self._node.name}'. "
-                    "Failed because `reference_images` is connected without `source_media`. "
+                    "Failed because `reference_media` is connected without `source_media`. "
                     "Connect a source media conditioning or disconnect the reference images."
                 )
             )

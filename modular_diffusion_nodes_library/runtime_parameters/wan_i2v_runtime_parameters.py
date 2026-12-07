@@ -30,7 +30,7 @@ class WanImageToVideoPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
         super().__init__(node)
         self._media_gen_conditioning_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="conditioning_images",
+            param_name="reference_images",
             accepted_modes=(ConditioningMode.IMAGE,),
             tooltip="First/last conditioning images for WAN i2v, from a Reference Media node.",
             badge_title="First/last conditioning images",
