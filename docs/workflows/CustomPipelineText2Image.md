@@ -12,7 +12,7 @@ The template uses the FLUX.2 Klein family. It replaces all five parts. The promp
 1. Four [Load Component](../nodes/LoadComponent.md) nodes supply the Transformer, the VAE, the Text Encoder and the Tokenizer. See the [transformer](../guides/what-is-a-transformer.md), [VAE](../guides/what-is-a-vae.md) and [text encoder and tokenizer](../guides/what-is-a-text-encoder.md) guides.
 1. [Load Scheduler](../nodes/LoadSchedulerComponent.md) supplies the scheduler, which sets how the model removes noise step by step. See [What is a scheduler?](../guides/what-is-a-scheduler.md).
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the base model and swaps in the five parts.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the image size and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the image size. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt from a Text Input node and runs 20 steps.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.
 
@@ -45,4 +45,4 @@ Download repos in Model Manager so they are in the cache. See [Hugging Face and 
 - Build Pipeline is set to the 9B model, while the part files in the template come from the 4B model. Parts you override replace the ones from the base repo.
 - To use a different VAE, change `repo_id` on that Load Component, or change `source_type` to load from a local folder. If the repo holds a full pipeline, set `subfolder` to the part's folder.
 - A VAE with the wrong channel count, or a text encoder with the wrong output size, stops the run with a message. See [Component overrides](../guides/how-pipelines-work.md#component-overrides).
-- Add Noise is off on Generate Latent, so the seed that matters is the one on Create Noise Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- Add Noise is on in Generate Latent, which adds the noise to the blank latent, so the seed that matters is the one on Generate Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).

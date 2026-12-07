@@ -6,7 +6,7 @@
 # schema_version = "0.19.0"
 # engine_version_created_with = "0.89.0"
 # node_libraries_referenced = [["Griptape Modular Diffusion Nodes Library", "0.1.0"], ["Griptape Nodes Library", "0.79.0"]]
-# node_types_used = [["Griptape Modular Diffusion Nodes Library", "DiffusionPipelineGenerateLatentNode"], ["Griptape Modular Diffusion Nodes Library", "LatentDiffusionPipelineBuilderNode"], ["Griptape Modular Diffusion Nodes Library", "NoiseLatentNode"], ["Griptape Modular Diffusion Nodes Library", "VaeDecodeNode"], ["Griptape Nodes Library", "Note"], ["Griptape Nodes Library", "TextInput"]]
+# node_types_used = [["Griptape Modular Diffusion Nodes Library", "DiffusionPipelineGenerateLatentNode"], ["Griptape Modular Diffusion Nodes Library", "EmptyLatentNode"], ["Griptape Modular Diffusion Nodes Library", "LatentDiffusionPipelineBuilderNode"], ["Griptape Modular Diffusion Nodes Library", "VaeDecodeNode"], ["Griptape Nodes Library", "Note"], ["Griptape Nodes Library", "TextInput"]]
 # description = "T2I workflow using the Diffusion Library nodes"
 # image = "https://raw.githubusercontent.com/griptape-ai/griptape-nodes-library-diffusers/main/workflows/templates/Text2Image.webp"
 # is_griptape_provided = true
@@ -94,15 +94,11 @@ async def build_workflow() -> None:
         "533120f8-c085-4280-9685-11a38148ec55": pickle.loads(
             b"\x80\x04\x95\xc9\x01\x00\x00\x00\x00\x00\x00X\xc2\x01\x00\x00### Modular Diffusion Pipeline Builder\nJust like the `Diffusion Pipline Builder` from the `Griptape-Nodes-Advanced-Media-Library`, the only difference is that the models listed here are setup differently to allow for more advanced workflows\n\nNote: Please make sure you do not mix and match between the standard and the modular diffusion nodes as workflows will not work.\n\nDo not also mix and match model pipelines as they will produce garbage results\x94."
         ),
-        "eba87e6c-dc04-41da-b400-25993102f474": pickle.loads(
-            b"\x80\x04\x95\xb3\x00\x00\x00\x00\x00\x00\x00\x8c\xaf### Create Noise Latents\nThis node creates an empty latent and fills it the pipelines' expected noise pattern based on the scheduling options supplied in the model repository.\x94."
-        ),
-        "22886988-aba5-47c4-93e0-347ee7ef5a03": pickle.loads(
-            b"\x80\x04\x95\x17\x01\x00\x00\x00\x00\x00\x00X\x10\x01\x00\x00### Generate Media Latents\nThis node is where all the diffusion will take place, it dynamically populates based on the pipeline supplied. \n\nNote: \nIf `add noise` is disabled, the seed will have no effect. You will have to change the seed on the `Create Noise Latents` node\x94."
-        ),
+        "eba87e6c-dc04-41da-b400-25993102f474": pickle.loads(b'\x80\x04\x95\xab\x00\x00\x00\x00\x00\x00\x00\x8c\xa7### Create Empty Latents\nThis node creates an empty (zero-filled) latent at the width and height you set. Generate Media Latents adds the noise to it before denoising.\x94.'),
+        "22886988-aba5-47c4-93e0-347ee7ef5a03": pickle.loads(b'\x80\x04\x95O\x01\x00\x00\x00\x00\x00\x00XH\x01\x00\x00### Generate Media Latents\nThis node is where all the diffusion will take place, it dynamically populates based on the pipeline supplied. \n\nNote: \nWith `add noise` on, the seed set here decides the noise. If `add noise` is disabled, the input latent must already hold noise, and its seed is the one set on the node that made it.\x94.'),
         "51fdc8e9-ebf8-4512-9ccb-abf260092e4e": pickle.loads(
             b"\x80\x04\x95_\x00\x00\x00\x00\x00\x00\x00\x8c[### Decode Media\nThis node takes any output latent and converts it to an image or a video. \x94."
-        ),
+        ), 'a1df798d-e9a8-49d4-8de5-6df368917f24': pickle.loads(b'\x80\x04\x88.'),
     }
     # Create the Flow, then do work within it as context.
     flow0_name = (
@@ -114,16 +110,16 @@ async def build_workflow() -> None:
         node0_name = (
             await GriptapeNodes.ahandle_request(
                 CreateNodeRequest(
-                    node_type="NoiseLatentNode",
+                    node_type="EmptyLatentNode",
                     specific_library_name="Griptape Modular Diffusion Nodes Library",
-                    node_name="Create Noise Latents",
+                    node_name="Create Empty Latents",
                     metadata={
                         "position": {"x": 1080, "y": 585.6666666666667},
                         "tempId": "placing-1779964813546-enk7vp",
                         "library_node_metadata": NodeMetadata(
                             category="ModularDiffusion/Create",
-                            description="Create an initial noise latent tensor for a selected 🧨 Diffusers pipeline.",
-                            display_name="Create Noise Latents",
+                            description="Create a zero-filled (empty) latent tensor for a selected 🧨 Diffusers pipeline.",
+                            display_name="Create Empty Latents",
                             tags=None,
                             icon=None,
                             color=None,
@@ -132,9 +128,9 @@ async def build_workflow() -> None:
                             is_node_group=None,
                         ),
                         "library": "Griptape Modular Diffusion Nodes Library",
-                        "node_type": "NoiseLatentNode",
+                        "node_type": "EmptyLatentNode",
                         "showaddparameter": False,
-                        "size": {"width": 600, "height": 460},
+                        "size": {"width": 600, "height": 372},
                         "category": "ModularDiffusion/Create",
                     },
                     initial_setup=True,
@@ -573,24 +569,6 @@ async def build_workflow() -> None:
             )
             await GriptapeNodes.ahandle_request(
                 SetParameterValueRequest(
-                    parameter_name="randomize_seed",
-                    node_name=node0_name,
-                    value=top_level_unique_values_dict["0acb3923-7a12-4200-92e5-fc9538a5ed59"],
-                    initial_setup=True,
-                    is_output=False,
-                )
-            )
-            await GriptapeNodes.ahandle_request(
-                SetParameterValueRequest(
-                    parameter_name="seed",
-                    node_name=node0_name,
-                    value=top_level_unique_values_dict["69eeb8fd-371c-4836-b883-0619a7ff7a18"],
-                    initial_setup=True,
-                    is_output=False,
-                )
-            )
-            await GriptapeNodes.ahandle_request(
-                SetParameterValueRequest(
                     parameter_name="width",
                     node_name=node0_name,
                     value=top_level_unique_values_dict["03e0ca63-e4a7-4ae5-b2e9-01d49186cee3"],
@@ -748,7 +726,7 @@ async def build_workflow() -> None:
                 SetParameterValueRequest(
                     parameter_name="add_noise",
                     node_name=node2_name,
-                    value=top_level_unique_values_dict["0acb3923-7a12-4200-92e5-fc9538a5ed59"],
+                    value=top_level_unique_values_dict['a1df798d-e9a8-49d4-8de5-6df368917f24'],
                     initial_setup=True,
                     is_output=False,
                 )

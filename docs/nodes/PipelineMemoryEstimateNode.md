@@ -18,7 +18,7 @@ Build Pipeline → Encode Media → [Estimate Pipeline Memory]
 ## What it needs
 
 - A pipeline from [Build Pipeline](LatentDiffusionPipelineBuilderNode.md).
-- A latent at the size you will generate with, from [Create Noise Latent](NoiseLatentNode.md), [Encode Media](VaeEncodeNode.md) or similar. Its shape sets the working-memory estimate. Without a pipeline or a latent the node reports a failed status with a message and shows no estimate.
+- A latent at the size you will generate with, from [Create Empty Latent](EmptyLatentNode.md), [Encode Media](VaeEncodeNode.md) or similar. Its shape sets the working-memory estimate. Without a pipeline or a latent the node reports a failed status with a message and shows no estimate.
 
 ![Estimate Pipeline Memory](../assets/nodes/estimate-pipeline-memory.png)
 

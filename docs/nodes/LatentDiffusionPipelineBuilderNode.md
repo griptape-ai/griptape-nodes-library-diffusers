@@ -26,7 +26,7 @@ Qwen Image 2.1 is the `QwenImage21Pipeline` type under the `Qwen` provider, with
 ## Where it fits
 
 ```text
-[Build Pipeline] → Create Noise Latent → Generate Latent → Decode Media
+[Build Pipeline] → Create Empty Latent → Generate Latent → Decode Media
 ```
 
 ## Preview
@@ -35,7 +35,7 @@ Qwen Image 2.1 is the `QwenImage21Pipeline` type under the `Qwen` provider, with
 
 ## Example
 
-You are generating a clean plate with Flux. Set `provider` to `Flux`, `pipeline_type` to `FluxPipeline` and pick the Flux checkpoint in `model`. Connect `pipeline` to Create Noise Latent, Generate Latent and Decode Media. All three share the one loaded model. Set `provider` first, because changing it returns `pipeline_type` and the model settings to their defaults.
+You are generating a clean plate with Flux. Set `provider` to `Flux`, `pipeline_type` to `FluxPipeline` and pick the Flux checkpoint in `model`. Connect `pipeline` to Create Empty Latent, Generate Latent and Decode Media. All three share the one loaded model. Set `provider` first, because changing it returns `pipeline_type` and the model settings to their defaults.
 
 ## Parameters
 

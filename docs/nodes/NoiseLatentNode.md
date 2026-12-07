@@ -1,21 +1,25 @@
 ---
-description: Creates a starting latent of random noise, sized for the connected pipeline. It is the usual starting point for text-to-image and text-to-video.
-when_to_use: Use it when you want a repeatable starting point for a generation, or a model such as WAN Animate 2 or MiniMax-H3 needs its output size set here.
+description: Creates a starting latent of random noise, sized for the connected pipeline. Use it when the noise should be fixed on the latent.
+when_to_use: Use it when you want the seed set on the latent while Generate Latent changes. Use Create Empty Latent for ordinary text-to-image and text-to-video.
 ---
 
 ## When to use it
 
 This node makes the random starting point that a model generates from. It is a [latent](../guides/what-is-a-latent.md) full of noise, sized to fit the connected pipeline. A latent is the compressed form of an image or video that the model works on. The model cleans the noise up into an image or video.
 
-Use it when you are generating from a prompt alone and want to control the size and the seed. The seed is a number that fixes the random pattern. The same seed, pipeline and size give the same noise every time, so you can repeat a result or vary only the prompt.
+For ordinary text-to-image and text-to-video, start from [Create Empty Latent](EmptyLatentNode.md) instead. [Generate Latent](DiffusionPipelineGenerateLatentNode.md) adds the noise itself, and the seed lives in one place. Use this node when you want the noise made here, with its seed, and passed on as it is.
 
-To start from an existing image or video, use [Encode Media](VaeEncodeNode.md). For an all-zero latent, use [Create Empty Latent](EmptyLatentNode.md).
+The seed is a number that fixes the random pattern. The same seed, pipeline and size give the same noise every time, so you can repeat a result or vary only the prompt.
+
+To start from an existing image or video, use [Encode Media](VaeEncodeNode.md).
 
 ## Where it fits
 
 ```text
-Build Pipeline → [Create Noise Latent] → Generate Latent → Decode Media
+Build Pipeline → [Create Noise Latent] → Generate Latent (add_noise off) → Decode Media
 ```
+
+The noise is already in the latent, so turn `add_noise` off on Generate Latent. It is on by default. If you leave it on, Generate Latent replaces this noise with new noise.
 
 ## What it needs
 

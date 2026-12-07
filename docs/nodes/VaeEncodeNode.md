@@ -9,7 +9,7 @@ This node converts an image or video into the form the model works on, a [latent
 
 You have an image or a video and want the model to rework it instead of starting from noise. Encode it here, then connect the latent to [Generate Latent](DiffusionPipelineGenerateLatentNode.md) with `add_noise` on. The input changes with the pipeline. Image models take an image, video models take a video.
 
-To start from nothing, use [Create Noise Latent](NoiseLatentNode.md). To repaint only part of a frame, use [Encode Masked Media](VaeMaskEncodeNode.md).
+To start from nothing, use [Create Empty Latent](EmptyLatentNode.md). To repaint only part of a frame, use [Encode Masked Media](VaeMaskEncodeNode.md).
 
 ## Where it fits
 
@@ -55,7 +55,7 @@ The encoded latent, normalized and unpacked, so the latent math and composite no
 
 ## What changes by model
 
-- **WAN Animate 2.** Video only. The video becomes a latent. Width and height must be multiples of 16 and the frame count must be 4N + 1. Auto Resize fixes width and height only, so trim the video to 4N + 1 frames yourself. An image stops the run with a message, because the character image is not encoded. Connect it to `image` on Generate Latent. The latent cannot be re-noised for Video-to-Video, because WAN Animate 2 does not support `add_noise`.
+- **WAN Animate 2.** Video only. The video becomes a latent. Width and height must be multiples of 16 and the frame count must be 4N + 1. Auto Resize fixes width and height only, so trim the video to 4N + 1 frames yourself. An image stops the run with a message, because the character image is not encoded. Connect it to `image` on Generate Latent. The latent cannot be re-noised for Video-to-Video. With `add_noise` on, WAN Animate 2 accepts only a `start_step` of 0, which ignores the encoded video and starts from fresh noise.
 - **MiniMax-H3.** Video only. The video becomes a video latent, and its sound track becomes an audio latent carried with it. The video is treated as 24 fps and must be 124 to 345 frames long in the form 17 x n + 5. Outside that, the run stops unless **Auto Resize** is on. With Auto Resize on, a shorter video is padded by repeating its last frame, and a longer one is cut at the limit. A video with no sound can start at step 0 and gets a new sound track. A later `start_step` needs the sound track.
 - **Qwen Image 2.1 and Qwen Image 2.1 Turbo.** Image only. The model reads four channels, so an RGBA image keeps its alpha and an RGB image gets a fully opaque one. Width and height must be multiples of 32. With **Auto Resize** off, a size that does not fit stops the run with a message that gives the sizes it needs.
 - **Flux3.** Image only. The latent carries crop information so Decode Media can restore the image's bounds.

@@ -14,12 +14,12 @@ Some models add inputs or change defaults. Those are listed in [Generate Latent 
 ## What it needs
 
 - A pipeline from [Build Pipeline](LatentDiffusionPipelineBuilderNode.md), [Apply ControlNet](ControlNetDiffusionPipelineBuilderNode.md) or [Apply Runtime LoRA](LoraActivationPipelineNode.md).
-- A starting latent. Width, height and frame count come from this latent, so set them on [Create Noise Latent](NoiseLatentNode.md) or whichever node makes it.
+- A starting latent. Width, height and frame count come from this latent, so set them on [Create Empty Latent](EmptyLatentNode.md) or whichever node makes it.
 
 ## Where it fits
 
 ```text
-[Build Pipeline] → [Create Noise Latent] → [Generate Latent] → [Decode Media]
+[Build Pipeline] → [Create Empty Latent] → [Generate Latent] → [Decode Media]
 ```
 
 ## Preview
@@ -28,7 +28,7 @@ Some models add inputs or change defaults. Those are listed in [Generate Latent 
 
 ## Example
 
-You are building a clean plate. Run Generate Latent from a noise latent for the first pass, then feed its output into a second Generate Latent with `add_noise` on and `start_step` at 10 (with the default 20 steps) to refine the result. The second pass keeps the layout of the first.
+You are building a clean plate. Run Generate Latent from an empty latent for the first pass, then feed its output into a second Generate Latent with `add_noise` on and `start_step` at 10 (with the default 20 steps) to refine the result. The second pass keeps the layout of the first.
 
 ## Parameters
 
@@ -36,9 +36,9 @@ You are building a clean plate. Run Generate Latent from a noise latent for the 
 
 The starting latent. What you connect sets the mode:
 
-- A noise latent from [Create Noise Latent](NoiseLatentNode.md): text-to-image or text-to-video.
-- An empty latent from [Create Empty Latent](EmptyLatentNode.md): the same, with `add_noise` on.
-- An encoded image or a previous Generate Latent output: image-to-image or refinement. Turn `add_noise` on to blend noise into it.
+- An empty latent from [Create Empty Latent](EmptyLatentNode.md): text-to-image or text-to-video. This is the usual starting point. Keep `add_noise` on.
+- A noise latent from [Create Noise Latent](NoiseLatentNode.md): the same, but the noise already exists, so turn `add_noise` off. Use it to fix the seed on the latent.
+- An encoded image or a previous Generate Latent output: image-to-image or refinement. Keep `add_noise` on to blend noise into it.
 - The output of [Encode Masked Media](VaeMaskEncodeNode.md): inpainting. The node switches to the inpaint pipeline, uses the strength from that node and hides `add_noise`. Pipelines without an inpaint variant, such as the video pipelines, `Flux2Pipeline` and Flux3, stop the run with a message.
 - The output of [Set Latent Mask](SetLatentMaskNode.md): masked denoising. See [Masked denoising](../guides/rework-an-existing-image-or-video.md#masked-denoising).
 
@@ -68,7 +68,7 @@ The length of the denoising schedule. It defaults to 20 unless the model sets it
 
 ### seed
 
-The same seed with the same settings gives the same result. The default is 42. This seed is used when the input latent carries no random state of its own. A latent from Create Noise Latent usually does, so the seed set there applies instead.
+The same seed with the same settings gives the same result. The default is 42. This seed is used when the input latent carries no random state of its own. A latent from Create Empty Latent carries none, so the seed set here decides the noise. A latent from Create Noise Latent usually does carry one, so the seed set there applies instead.
 
 ### randomize_seed
 
@@ -76,9 +76,9 @@ Off by default. When on, a new random seed is chosen at the start of each run an
 
 ### add_noise
 
-Off by default. When on, the input latent is blended with noise before denoising. A higher `start_step` adds less noise and keeps more of the input. A `start_step` of 0 adds the most noise and mostly ignores the input.
+On by default. When on, the input latent is blended with noise before denoising. A higher `start_step` adds less noise and keeps more of the input. A `start_step` of 0 adds the most noise and mostly ignores the input.
 
-Turn it on whenever the input is an empty latent, an encoded image or a masked latent from Set Latent Mask. With it off, denoising starts from the input as it is.
+Keep it on when the input is an empty latent, an encoded image or a masked latent from Set Latent Mask. Turn it off when the input is already noise, such as a latent from Create Noise Latent. With it off, denoising starts from the input as it is. WAN Animate 2 accepts it only with `start_step` at 0.
 
 ### start_step
 
