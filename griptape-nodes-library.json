@@ -91,7 +91,7 @@
     "declarations": [
       {
         "type": "lifecycle_stage",
-        "stage": "LABS"
+        "stage": "STABLE"
       },
       {
         "type": "model_catalog",
@@ -857,7 +857,13 @@
         "category": "Diffusion/Transform",
         "description": "Add two latent artifacts elementwise.",
         "display_name": "Add Latents",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     },
     {
@@ -867,7 +873,13 @@
         "category": "Diffusion/Transform",
         "description": "Subtract the right latent from the left latent elementwise.",
         "display_name": "Subtract Latents",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     },
     {
@@ -877,7 +889,13 @@
         "category": "Diffusion/Transform",
         "description": "Multiply two latent artifacts elementwise.",
         "display_name": "Multiply Latents",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     },
     {
@@ -887,7 +905,13 @@
         "category": "Diffusion/IO",
         "description": "Save a latent artifact to a torch .pt file.",
         "display_name": "Save Latent",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     },
     {
@@ -897,7 +921,13 @@
         "category": "Diffusion/IO",
         "description": "Write FloatMediaArtifact RGB frames unchanged to an OpenEXR sequence.",
         "display_name": "Save EXR Sequence",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     },
     {
@@ -937,7 +967,13 @@
         "category": "Diffusion/Encode & Decode",
         "description": "Decode VAE latents to float RGB media, expose raw media, and publish a configurable SDR preview.",
         "display_name": "Decode HDR Media",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "ALPHA"
+          }
+        ]
       }
     },
     {
@@ -954,6 +990,10 @@
           "diffusion decode"
         ],
         "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "ALPHA"
+          },
           {
             "type": "model_usage",
             "model_ids": [
@@ -978,6 +1018,12 @@
           "paste",
           "inpainting",
           "video"
+        ],
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "BETA"
+          }
         ]
       }
     },
@@ -995,6 +1041,12 @@
           "masked denoising",
           "differential diffusion",
           "video"
+        ],
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "BETA"
+          }
         ]
       }
     },
@@ -1007,6 +1059,10 @@
         "display_name": "Load ControlNet",
         "group": "diffusion",
         "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "BETA"
+          },
           {
             "type": "model_usage",
             "model_ids": [
@@ -1087,6 +1143,10 @@
         "group": "diffusion",
         "declarations": [
           {
+            "type": "lifecycle_stage",
+            "stage": "BETA"
+          },
+          {
             "type": "model_usage",
             "model_ids": [
               "md_ltx_2_3_spatial_upsampler_diffusers",
@@ -1114,7 +1174,13 @@
         "category": "Diffusion/Pipeline",
         "description": "Estimates per-component GPU memory usage (weights + activations) for an already-loaded diffusion pipeline, given a latent shape.",
         "display_name": "Estimate Pipeline Memory",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "BETA"
+          }
+        ]
       }
     },
     {
@@ -1139,6 +1205,12 @@
           "gguf",
           "pt",
           "safetensors"
+        ],
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "BETA"
+          }
         ]
       }
     },
@@ -1149,7 +1221,13 @@
         "category": "Diffusion/Pipeline",
         "description": "Configure a scheduler by choosing a scheduler class and a scheduler_config.json source (local file/folder or a local HuggingFace repo cache). Connect it to the scheduler override input on the Build Pipeline node to replace the pipeline's default scheduler.",
         "display_name": "Load Scheduler",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "BETA"
+          }
+        ]
       }
     }
   ],
@@ -1161,7 +1239,13 @@
         "category": "Diffusion/Preconfigured",
         "description": "Generate an image from a text prompt using a preconfigured Diffusion pipeline.",
         "display_name": "Text to Image",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     },
     {
@@ -1171,7 +1255,13 @@
         "category": "Diffusion/Preconfigured",
         "description": "Inpaint a masked region of an image using a preconfigured Diffusion pipeline.",
         "display_name": "Inpaint Image",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     },
     {
@@ -1181,7 +1271,13 @@
         "category": "Diffusion/Preconfigured",
         "description": "Generate an image from an input image and a text prompt using a preconfigured Diffusion pipeline.",
         "display_name": "Image to Image",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     },
     {
@@ -1191,7 +1287,13 @@
         "category": "Diffusion/Preconfigured",
         "description": "Generate a video from a text prompt using a preconfigured Diffusion pipeline.",
         "display_name": "Text to Video",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     },
     {
@@ -1201,7 +1303,13 @@
         "category": "Diffusion/Preconfigured",
         "description": "Generate a video from first/last frame images and a text prompt using a preconfigured Diffusion pipeline.",
         "display_name": "First/Last Frame to Video",
-        "group": "diffusion"
+        "group": "diffusion",
+        "declarations": [
+          {
+            "type": "lifecycle_stage",
+            "stage": "LABS"
+          }
+        ]
       }
     }
   ],
