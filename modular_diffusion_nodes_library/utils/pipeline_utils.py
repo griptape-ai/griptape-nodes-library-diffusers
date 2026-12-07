@@ -67,6 +67,9 @@ def move_components_to_mapped_devices(pipe: Any, component_names: list[str]) -> 
     device_map = getattr(pipe, "hf_device_map", None)
     if not isinstance(device_map, dict):
         return
+    # `optimize_diffusion_pipeline` resets this map and places the pipeline itself.
+    if device_map_left_components_on_cpu(pipe):
+        return
 
     for name in component_names:
         component = getattr(pipe, name, None)
@@ -75,6 +78,25 @@ def move_components_to_mapped_devices(pipe: Any, component_names: list[str]) -> 
             continue
         logger.info("Moving %s to mapped device %s", name, device)
         component.to(device)
+
+
+def device_map_left_components_on_cpu(pipe: Any) -> bool:
+    """Return True if a device_map pipeline has components the map kept off the accelerator.
+
+    `device_map="balanced"` assigns a component the CPU when the GPU has no room for it, and a
+    pipeline built from component overrides alone has no device map, so its components stay
+    where they were loaded. Either way the weights sit on the CPU while the inputs go to the GPU.
+    A pipeline without `enable_model_cpu_offload` (a ModularPipeline) has no other placement to
+    fall back to, so it never counts.
+    """
+    if not hasattr(pipe, "enable_model_cpu_offload"):
+        return False
+
+    device_map = getattr(pipe, "hf_device_map", None)
+    if not isinstance(device_map, dict):
+        return True
+
+    return any(str(device) in ("cpu", "disk") for device in device_map.values())
 
 
 def apply_vae_memory_options(vae: Any | None, *, slicing: bool, tiling: bool) -> None:
@@ -394,6 +416,15 @@ def optimize_diffusion_pipeline(  # noqa: PLR0913
     import torch  # type: ignore[reportMissingImports]
 
     device = get_best_device()
+
+    if requires_device_map and device.type != "cpu" and device_map_left_components_on_cpu(pipe):
+        logger.info("Device map left components on the CPU; using standard device placement instead")
+        pipe.reset_device_map()  # type: ignore[reportAttributeAccessIssue]
+        requires_device_map = False
+        # The map only uses the CPU when the GPU can't hold every component, so `.to(device)` would OOM.
+        if cpu_offload_strategy == "None":
+            logger.info("Enabling model cpu offload instead of moving the whole pipeline to %s", device)
+            cpu_offload_strategy = "Model"
 
     if memory_optimization_strategy == "Automatic":
         _automatic_optimize_diffusion_pipeline(
