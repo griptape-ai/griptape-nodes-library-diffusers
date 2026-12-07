@@ -292,7 +292,7 @@ class LatentHunyuanVideo15PipelineTypeParameters(LatentPipelineTypeParameters):
         return (
             "- `HunyuanVideo15Pipeline` — Text-to-video generation (Tencent HunyuanVideo 1.5).\n"
             "- `HunyuanVideo15ImageToVideoPipeline` — Image-to-video. Requires a dedicated I2V checkpoint. \n\n"
-            "For first-frame conditioning, connect a Reference Media node to the "
+            "For first-frame conditioning, connect a Set Reference Media node to the "
             "`reference_images` input of Generate Latent."
         )
 
@@ -433,7 +433,7 @@ class LatentWanPipelineTypeParameters(LatentPipelineTypeParameters):
             "- `WanAnimate2Pipeline` — WAN Animate 2: animates a character image with the motion of "
             "an ordinary driving video. Long videos run in overlapping segments. The distilled checkpoint "
             "defaults to 10 steps with no classifier-free guidance.\n\n"
-            "For first/last-frame conditioning, connect a Reference Media node to the "
+            "For first/last-frame conditioning, connect a Set Reference Media node to the "
             "`reference_images` input of Generate Latent."
         )
 

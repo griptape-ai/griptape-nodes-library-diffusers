@@ -44,7 +44,7 @@ Off by default. When on, a new random seed is chosen at the start of each run an
 
 ### seed
 
-Default 42. The same seed gives the same result.
+Default 0. The same seed gives the same result.
 
 ### enable_raw_output
 

@@ -37,7 +37,7 @@ The template comes with sample files for all five inputs. The prompt is "A danci
 
 ## Tips
 
-- In `replace` animation mode the model composites the character from the reference image into the background video. The mask video controls where the character appears in each frame. The pose video controls what the character does.
+- In `replace` mode the model composites the character from the reference image into the background video. The mask video controls where the character appears in each frame. The pose video controls what the character does.
 - Add Noise is on in Generate Latent, because the starting latent is blank and Generate Latent supplies the noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - If you do not have a background video, use [WanAnimate](WanAnimate.md).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

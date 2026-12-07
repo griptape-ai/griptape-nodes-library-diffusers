@@ -343,14 +343,14 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
 
     def _update_config_settable(self) -> None:
         """Hide Config for a text encoder and make it unsettable, so it cannot be set even if the UI shows it."""
-        config_source_param = self.get_parameter_by_name("config_source")
+        config_source_param = self.get_parameter_by_name("config")
         if config_source_param is None:
             return
         is_text_encoder = self._is_text_encoder_selected()
         config_source_param.settable = not is_text_encoder
         if is_text_encoder:
             # transformers builds a GGUF text encoder's config from the file, so there is nothing to set.
-            self.hide_parameter_by_name("config_source")
+            self.hide_parameter_by_name("config")
 
     def _update_file_types_for_component(self) -> None:
         is_text_encoder = self._is_text_encoder_selected()

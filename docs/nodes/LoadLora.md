@@ -32,7 +32,7 @@ Build Pipeline ─┐
 
 ## Preview
 
-![Load LoRA node with a file path, a weight slider and an output_lora output](../assets/nodes/load-lora.png)
+![Load LoRA node with a file path, a weight slider and an output_lora](../assets/nodes/load-lora.png)
 
 ## Example
 

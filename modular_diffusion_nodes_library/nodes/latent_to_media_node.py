@@ -72,6 +72,9 @@ class LatentToMediaNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         )
         self._seed_parameter = SeedParameter(self)
         self._seed_parameter.add_input_parameters()
+        seed_parameter = self.get_parameter_by_name("seed")
+        if seed_parameter is not None:
+            seed_parameter.default_value = 0
         raw_output_parameter = Parameter(
             name="enable_raw_output",
             default_value=False,
