@@ -13,7 +13,7 @@ The prompt describes a translucent jellyfish drifting through a blue ocean.
 1. [Load LoRA](../nodes/LoadLora.md) points at the IC-LoRA file.
 1. [Apply Runtime LoRA](../nodes/LoraActivationPipelineNode.md) switches the LoRA on for the generation. In the template it is named LoRA Pipeline.
 1. A Load Video node supplies the reference video.
-1. [Reference Media](../nodes/MediaGenConditioningNode.md) holds the reference video at frame 0 with strength 1.0. In the template it is named Media Generation Conditioning. It goes to `ic_lora_reference_media` on Generate Latent.
+1. [Set Reference Media](../nodes/MediaGenConditioningNode.md) holds the reference video at frame 0 with strength 1.0. In the template it is named Media Generation Conditioning. It goes to `ic_lora_reference_media` on Generate Latent.
 1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the size and length. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in.
 1. Two Text Input nodes hold the prompt and the negative prompt, which lists what to steer away from.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) makes the video. See [LTX2](../guides/generate-latent-by-model.md#ltx2) for the settings specific to this model.

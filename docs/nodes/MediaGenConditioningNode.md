@@ -12,10 +12,10 @@ You want a generated video or edited image to follow footage you already have. F
 ## Where it fits
 
 ```text
-Build Pipeline ───────────────────────────────┐
-                                              ├─→ Generate Latent → Decode
-Load Image (first) ───┐                       │
-Load Image (last)  ───┴→ [Reference Media] ───┘
+Build Pipeline ───────────────────────────────────┐
+                                                  ├─→ Generate Latent → Decode
+Load Image (first) ───┐                           │
+Load Image (last)  ───┴→ [Set Reference Media] ───┘
 ```
 
 ## What it needs
@@ -24,7 +24,7 @@ Load Image (last)  ───┴→ [Reference Media] ───┘
 - Fill every image or video input the node shows. A missing one stops the run with a message.
 - Connect the same pipeline to Generate Latent. The input that takes `output_reference_media` appears there once the pipeline is connected. Its name depends on the model: `reference_images` for image-only models such as WAN Image-to-Video, Flux2 and Qwen Edit, `reference_media` for models that take images or video such as LTX, LTX2, MiniMax-H3 ref2va and WAN VACE, and `source_media` for the WAN VACE source video.
 
-![Reference Media](../assets/nodes/media-gen-conditioning.png)
+![Set Reference Media](../assets/nodes/media-gen-conditioning.png)
 
 ## What each pipeline offers
 
@@ -43,7 +43,7 @@ Load Image (last)  ───┴→ [Reference Media] ───┘
 | Qwen Image 2.1 | Images only, 0 to 10 images, with no strength or frame position. |
 | HunyuanVideo 1.5 Image-to-Video | First frame only, with no strength. |
 
-For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `references`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. Video audio is dropped.
+For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `reference_media`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. Video audio is dropped.
 
 A pipeline that does not support conditioning stops the run with a message.
 

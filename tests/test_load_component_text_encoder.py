@@ -26,7 +26,7 @@ def test_config_is_hidden_for_a_text_encoder_and_shown_for_other_components() ->
 
     node.set_parameter_value("component", "Text Encoder", initial_setup=True)
     node._apply_source_type_visibility("Single File")  # noqa: SLF001
-    config_source = node.get_parameter_by_name("config_source")
+    config_source = node.get_parameter_by_name("config")
     assert config_source is not None
     assert config_source.ui_options["hide"]
 
@@ -39,7 +39,7 @@ def test_text_encoder_artifact_ignores_a_config_left_over_from_another_component
     node = _node()
     node.set_parameter_value("component", "Text Encoder", initial_setup=True)
     node.set_parameter_value("file_path", "/models/text_encoder-Q4_K_M.gguf", initial_setup=True)
-    node.set_parameter_value("config_source", "/models/transformer/config.json", initial_setup=True)
+    node.set_parameter_value("config", "/models/transformer/config.json", initial_setup=True)
 
     artifact = node._build_single_file_artifact("text_encoder")  # noqa: SLF001
 
@@ -49,7 +49,7 @@ def test_text_encoder_artifact_ignores_a_config_left_over_from_another_component
 
 def test_picking_text_encoder_in_the_editor_hides_config() -> None:
     node = _node()
-    config_source = node.get_parameter_by_name("config_source")
+    config_source = node.get_parameter_by_name("config")
     assert config_source is not None
     assert not config_source.ui_options["hide"]
 

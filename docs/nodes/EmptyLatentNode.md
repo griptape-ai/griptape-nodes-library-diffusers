@@ -34,15 +34,15 @@ The pipeline from Build Pipeline. Required: the run stops with a message if it i
 
 ### width
 
-Width in pixels. The node converts it to the model's latent size. Default 1024.
+Width in pixels. The default is 1024. It must be at least 1. Some pipelines need a width that is a multiple of a set number. If yours does and the width does not fit, the run stops with a message. Turn on **Auto Resize** under Library Settings > Diffusion Library to round it up automatically.
 
 ### height
 
-Height in pixels. Default 1024.
+Height in pixels. The default is 1024. It must be at least 1. Some pipelines need a height that is a multiple of a set number. If yours does and the height does not fit, the run stops with a message. Turn on **Auto Resize** under Library Settings > Diffusion Library to round it up automatically.
 
 ### num_frames
 
-Number of video frames. It is shown only when the connected pipeline makes video. Default 41. Video models need `num_frames - 1` to divide evenly by the model's temporal compression, so values such as 81 work and 80 does not.
+Video pipelines only. The number of frames, default 41. It must be at least 1, and some pipelines need specific counts, which Auto Resize also adjusts. Image pipelines hide this setting.
 
 ### output_latent
 

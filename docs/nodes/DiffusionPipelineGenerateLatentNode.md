@@ -78,7 +78,7 @@ Off by default. When on, a new random seed is chosen at the start of each run an
 
 On by default. When on, the input latent is blended with noise before denoising. A higher `start_step` adds less noise and keeps more of the input. A `start_step` of 0 adds the most noise and mostly ignores the input.
 
-Keep it on when the input is an empty latent, an encoded image or a masked latent from Set Latent Mask. Turn it off when the input is already noise, such as a latent from Create Noise Latent. With it off, denoising starts from the input as it is. WAN Animate 2 accepts it only with `start_step` at 0.
+Keep it on when the input is an empty latent, an encoded image or a masked latent from Set Latent Mask. Turn it off when the input is already noise, such as a latent from Create Noise Latent. With it off, denoising starts from the input as it is.
 
 ### start_step
 

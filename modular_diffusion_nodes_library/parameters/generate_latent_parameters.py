@@ -233,7 +233,7 @@ class DiffusionPipelineGenerateLatentParameters:
             title="Pipeline-specific inputs",
             message=(
                 "Use this only when a selected pipeline requires extra structured inputs. "
-                "For example, connect a Reference Media output for LTX/WAN video workflows. "
+                "For example, connect a Set Reference Media output for LTX/WAN video workflows. "
                 "Or add any key/value pair and it will be forwarded to the selected pipeline as a kwarg. "
                 "If the same key appears multiple times, values are merged into a list."
             ),

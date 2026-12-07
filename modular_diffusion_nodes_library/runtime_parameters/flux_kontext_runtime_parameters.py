@@ -24,7 +24,7 @@ class FluxKontextPipelineRuntimeParameters(FluxPipelineRuntimeParameters):
             accepted_modes=(ConditioningMode.IMAGE,),
             tooltip=(
                 "Context image for editing (when using noise input) or reference image for inpainting "
-                "(when using inpaint mask input). Connect an image or a Reference Media node with one image. Optional."
+                "(when using inpaint mask input). Connect an image or a Set Reference Media node with one image. Optional."
             ),
             badge_title="Dual-purpose image input",
             badge_message=(
@@ -33,7 +33,7 @@ class FluxKontextPipelineRuntimeParameters(FluxPipelineRuntimeParameters):
                 "Flux Kontext will use it as a reference to guide edits described in the prompt.\n\n"
                 "**Inpainting** — connect a reference image alongside an inpaint mask. "
                 "Flux Kontext will fill the masked region using the surrounding image context.\n\n"
-                "Accepts a single image, either directly or from a **Reference Media** node set to one image."
+                "Accepts a single image, either directly or from a **Set Reference Media** node set to one image."
             ),
         )
 
