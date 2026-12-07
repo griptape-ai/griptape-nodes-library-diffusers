@@ -135,6 +135,11 @@ export default function MemoryBreakdown(container, props) {
     return `${scaled.toFixed(precision)} ${units[unitIndex]}`;
   }
 
+  function formatSignedBytes(value) {
+    if (value < 0) return `−${formatBytes(Math.abs(value))}`;
+    return formatBytes(value);
+  }
+
   function text(value, fallback = "") {
     return typeof value === "string" ? value : fallback;
   }
@@ -219,13 +224,19 @@ export default function MemoryBreakdown(container, props) {
     const totalDeviceMemory = numberOrZero(raw.total_device_memory_bytes);
     const freeDeviceMemory = numberOrZero(raw.free_device_memory_bytes);
     const device = text(raw.device, "unknown");
+    const peak = numberOrZero(raw.estimated_peak_bytes);
+    const graphTotal = Math.max(total, peak, totalDeviceMemory);
+    const estimateTotal = Math.max(total, peak);
+    const remainingDeviceMemory = totalDeviceMemory - estimateTotal;
     return {
       status: text(raw.status, "waiting"),
       pipelineName: text(raw.pipeline_name, "Memory estimate"),
       components,
       loraAdapters: Array.isArray(raw.lora_adapters) ? raw.lora_adapters : [],
       total,
-      peak: numberOrZero(raw.estimated_peak_bytes),
+      peak,
+      graphTotal,
+      remainingDeviceMemory,
       device,
       totalDeviceMemory,
       freeDeviceMemory,
@@ -278,9 +289,16 @@ export default function MemoryBreakdown(container, props) {
     const bar = document.createElement("div");
     bar.setAttribute("role", "img");
     bar.setAttribute("aria-label", "Memory usage breakdown by component");
-    bar.style.cssText = "display:flex; gap:2px; min-height:24px; background:var(--surface-raised); border-radius:4px; overflow:hidden;";
+    bar.style.cssText = "display:flex; min-height:24px; background:var(--surface-raised); border-radius:4px; overflow:hidden;";
     const hasDeviceCapacity = report.totalDeviceMemory > 0;
-    const barTotal = hasDeviceCapacity ? report.totalDeviceMemory : report.total;
+    const barTotal = report.graphTotal;
+    const capacityLabel = report.device === "mps" ? "MPS memory budget" : "VRAM";
+    function appendSegment(segment) {
+      if (bar.childElementCount > 0) {
+        segment.style.boxShadow = "inset 1px 0 0 var(--surface-raised)";
+      }
+      bar.appendChild(segment);
+    }
     report.components.forEach((component) => {
       const segment = document.createElement("div");
       const share = barTotal > 0 ? (component.total / barTotal) * 100 : 0;
@@ -288,32 +306,29 @@ export default function MemoryBreakdown(container, props) {
       const shortTitle = `${component.label}: ${formatBytes(component.total)} (${share.toFixed(1)}%)`;
       segment.title = component.tooltip ? `${component.tooltip}\n${shortTitle}` : shortTitle;
       segment.setAttribute("aria-label", segment.title);
-      segment.style.cssText = `flex: 0 0 ${Math.max(0, share)}%; min-width: ${share > 0 ? "2px" : "0"}; background:${componentColor(component)}; border-radius:3px; outline-offset:2px;`;
-      bar.appendChild(segment);
+      segment.style.cssText = `flex: 0 0 ${Math.max(0, share)}%; min-width: 0; background:${componentColor(component)}; border-radius:3px; outline-offset:2px;`;
+      appendSegment(segment);
     });
     if (report.components.length === 0) {
       bar.appendChild(createTextElement("span", "No component data", "align-self:center; padding:4px 8px; color:var(--muted-ink);"));
     }
-    const componentTotal = report.components.reduce((sum, component) => sum + component.total, 0);
-    const peakOverhead = Math.max(0, Math.min(report.peak, report.totalDeviceMemory) - componentTotal);
-    if (hasDeviceCapacity && peakOverhead > 0) {
-      const overheadShare = (peakOverhead / report.totalDeviceMemory) * 100;
+    const peakOverhead = Math.max(0, report.peak - report.total);
+    if (peakOverhead > 0) {
+      const overheadShare = (peakOverhead / barTotal) * 100;
       const overheadSegment = document.createElement("div");
       overheadSegment.tabIndex = 0;
-      overheadSegment.style.cssText = `flex: 0 0 ${overheadShare}%; min-width:2px; background:${PEAK_OVERHEAD_COLOR}; border-radius:3px; outline-offset:2px;`;
+      overheadSegment.style.cssText = `flex: 0 0 ${overheadShare}%; min-width:0; background:${PEAK_OVERHEAD_COLOR}; border-radius:3px; outline-offset:2px;`;
       overheadSegment.title = `Peak overhead: ${overheadShare.toFixed(1)}% (${formatBytes(peakOverhead)})`;
       overheadSegment.setAttribute("aria-label", overheadSegment.title);
-      bar.appendChild(overheadSegment);
+      appendSegment(overheadSegment);
     }
-    const remainingDeviceMemory = report.totalDeviceMemory - report.peak;
-    const capacityLabel = report.device === "mps" ? "MPS memory budget" : "VRAM";
-    if (hasDeviceCapacity && remainingDeviceMemory > 0) {
+    if (hasDeviceCapacity && report.remainingDeviceMemory > 0) {
+      const freeShare = (report.remainingDeviceMemory / barTotal) * 100;
       const freeSegment = document.createElement("div");
-      const freeShare = (remainingDeviceMemory / report.totalDeviceMemory) * 100;
-      freeSegment.style.cssText = `flex: 0 0 ${freeShare}%; min-width:2px; background:#555; border-radius:3px;`;
-      freeSegment.title = `Estimated free ${capacityLabel} after peak: ${freeShare.toFixed(1)}% (${formatBytes(remainingDeviceMemory)})`;
+      freeSegment.style.cssText = `flex: 0 0 ${freeShare}%; min-width:0; background:#555; border-radius:3px;`;
+      freeSegment.title = `Estimated free ${capacityLabel} after peak: ${freeShare.toFixed(1)}% (${formatBytes(report.remainingDeviceMemory)})`;
       freeSegment.setAttribute("aria-label", freeSegment.title);
-      bar.appendChild(freeSegment);
+      appendSegment(freeSegment);
     }
     wrapper.appendChild(bar);
 
@@ -322,11 +337,16 @@ export default function MemoryBreakdown(container, props) {
       deviceInfo.style.cssText = "display:flex; justify-content:space-between; gap:8px; color:var(--secondary-ink); font-size:11px;";
       const totalLabel = report.device === "mps" ? "Total MPS memory budget" : "Total VRAM";
       deviceInfo.appendChild(createTextElement("span", `${totalLabel} ${formatBytes(report.totalDeviceMemory)}`));
-      if (remainingDeviceMemory > 0) {
-        const freeShare = (remainingDeviceMemory / report.totalDeviceMemory) * 100;
-        deviceInfo.appendChild(createTextElement("span", `Estimated free ${freeShare.toFixed(1)}% · ${formatBytes(remainingDeviceMemory)}`));
+      if (report.remainingDeviceMemory < 0) {
+        const warning = createTextElement("span", `⚠ Estimated ${capacityLabel} shortfall ${formatSignedBytes(report.remainingDeviceMemory)}`);
+        warning.style.cssText = "color:#dc2626; font-weight:650;";
+        warning.setAttribute("role", "alert");
+        deviceInfo.appendChild(warning);
       } else {
-        deviceInfo.appendChild(createTextElement("span", "Estimated free 0%"));
+        const freeShare = report.totalDeviceMemory > 0
+          ? (report.remainingDeviceMemory / report.totalDeviceMemory) * 100
+          : 0;
+        deviceInfo.appendChild(createTextElement("span", `Estimated free ${freeShare.toFixed(1)}% · ${formatBytes(report.remainingDeviceMemory)}`));
       }
       wrapper.appendChild(deviceInfo);
     }
