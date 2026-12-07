@@ -12,6 +12,7 @@ from griptape_nodes.exe_types.param_components.huggingface.huggingface_model_par
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentArtifact
 from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
+from modular_diffusion_nodes_library.utils.pipeline_utils import move_components_to_mapped_devices
 
 if TYPE_CHECKING:
     from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type: ignore[reportMissingImports]
@@ -242,7 +243,10 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
 
         if build_data.get("_all_overrides"):
             return cls._build_pipeline_from_overrides_only(build_data, overrides)
-        return cls._build_pipeline_from_repo(build_data, overrides)
+        pipe = cls._build_pipeline_from_repo(build_data, overrides)
+        if cls.requires_device_map():
+            move_components_to_mapped_devices(pipe, list(overrides))
+        return pipe
 
     @classmethod
     @abstractmethod

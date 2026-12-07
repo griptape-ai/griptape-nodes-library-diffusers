@@ -56,6 +56,27 @@ def detect_offload_method(pipe: DiffusionPipeline) -> str | None:
     return None
 
 
+def move_components_to_mapped_devices(pipe: Any, component_names: list[str]) -> None:
+    """Move passed-in components to the device the pipeline's device_map assigned them.
+
+    `from_pretrained(device_map="balanced")` assigns a passed-in component a device in
+    `hf_device_map` but leaves it on the device it was loaded on.
+    """
+    import torch  # type: ignore[reportMissingImports]
+
+    device_map = getattr(pipe, "hf_device_map", None)
+    if not isinstance(device_map, dict):
+        return
+
+    for name in component_names:
+        component = getattr(pipe, name, None)
+        device = device_map.get(name)
+        if device is None or not isinstance(component, torch.nn.Module):
+            continue
+        logger.info("Moving %s to mapped device %s", name, device)
+        component.to(device)
+
+
 def apply_vae_memory_options(vae: Any | None, *, slicing: bool, tiling: bool) -> None:
     if vae is None:
         return
