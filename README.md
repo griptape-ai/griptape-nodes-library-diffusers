@@ -150,8 +150,8 @@ Using this library and the Advanced Media Library in the same session can run ou
 - **Flux3LayoutControlImageBasedEditing** — Edit an existing image by listing the elements you want changed and where they sit.
 - **LatentCompositionWithMaskedDenoising** — Pastes a subject into a new scene, then blends it in two ways so you can compare which looks more natural.
 - **FirstAndLastFrameImage2Video** — Give it a starting image and an ending image, and it creates the video that moves between them.
-- **LTX23-IC-LoRA** — Creates a video from text that follows the structure or motion of a reference clip.
-- **LTX23-HDR-Text2Video-Upsample-Two-Stage** — Creates an HDR video (wider range of brightness and color) from text, then enlarges it for a sharper result.
+- **LTX2-IC-LoRA** — Creates a video from text that follows the structure or motion of a reference clip.
+- **LTX2-HDR-Text2Video-Upsample-Two-Stage** — Creates an HDR video (wider range of brightness and color) from text, then enlarges it for a sharper result.
 - **Multi-ViewPromptBatcher** — Runs a list of prompts against one reference image to produce many different angles of the same subject in one go.
 - **SuccessFailure** — A small utility example showing how to take a different path in a flow if a step fails. Useful for error handling.
 - **VideoInpaintingAndOutpaintingWANVace** — Fills in a masked part of a video (inpainting) or extends the video beyond its original edges (outpainting).
