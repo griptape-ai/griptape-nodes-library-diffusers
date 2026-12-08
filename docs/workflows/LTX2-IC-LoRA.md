@@ -21,7 +21,7 @@ The prompt describes a translucent jellyfish drifting through a blue ocean.
 
 ## Steps
 
-1. Open the **LTX23-IC-LoRA** template from the workflow templates. If Build Pipeline shows an **Open Model Manager to Download** button, click it and wait for the download to finish. The workflow does not run until the model is downloaded. If the download asks for access on Hugging Face, see [Gated models](../guides/hugging-face-and-diffusers.md#gated-models).
+1. Open the **LTX2-IC-LoRA** template from the workflow templates. If Build Pipeline shows an **Open Model Manager to Download** button, click it and wait for the download to finish. The workflow does not run until the model is downloaded. If the download asks for access on Hugging Face, see [Gated models](../guides/hugging-face-and-diffusers.md#gated-models).
 1. Get an IC-LoRA file. The library does not ship one. Two repos to try are `Lightricks/LTX-2.3-22b-IC-LoRA-Union-Control` and `Lightricks/LTX-2.3-22b-IC-LoRA-Motion-Track-Control`. Set the file path on Load LoRA to your file.
 1. Load your reference video in the Load Video node.
 1. Describe the new video in the prompt Text Input node.
