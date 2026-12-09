@@ -15,13 +15,11 @@ from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (  
     DiffusionPipelineArtifact,
 )
 from modular_diffusion_nodes_library.artifact_utils.pipeline_build_steps import LoadPipelineStep  # noqa: E402
-from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (  # noqa: E402
-    ModularDiffusionPipelineTypePipelineParameters,
-)
 from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (  # noqa: E402
     write_packed_quant_maps,
     write_quantization_map,
 )
+from tests.pipeline_type_cases import STANDARD_PIPELINE_TYPE  # noqa: E402
 
 ConfigMixin = diffusers.ConfigMixin
 DiffusionPipeline = diffusers.DiffusionPipeline
@@ -120,7 +118,7 @@ def test_standard_baked_loader_applies_device_map_policy(
             captured.update(kwargs)
             return pipe
 
-    built = ModularDiffusionPipelineTypePipelineParameters._build_pipeline_from_baked(
+    built = STANDARD_PIPELINE_TYPE._build_pipeline_from_baked(
         _baked_build_data(tmp_path, requires_device_map=requires_device_map),
         pipeline_cls=RecordingPipeline,
     )
@@ -142,7 +140,7 @@ def test_standard_baked_loader_loads_tiny_local_pipeline_offline(
     _TinyPipeline.last_load_kwargs = None
     _disable_network(monkeypatch)
 
-    built = ModularDiffusionPipelineTypePipelineParameters._build_pipeline_from_baked(
+    built = STANDARD_PIPELINE_TYPE._build_pipeline_from_baked(
         _baked_build_data(folder, requires_device_map=True),
         pipeline_cls=_TinyPipeline,
     )
@@ -187,7 +185,7 @@ def test_standard_baked_loader_restores_tiny_packed_quanto_pipeline_offline(
     _TinyPipeline.last_load_kwargs = None
     _disable_network(monkeypatch)
 
-    built = ModularDiffusionPipelineTypePipelineParameters._build_pipeline_from_baked(
+    built = STANDARD_PIPELINE_TYPE._build_pipeline_from_baked(
         _baked_build_data(folder, requires_device_map=requires_device_map),
         pipeline_cls=_TinyPipeline,
     )
@@ -221,7 +219,7 @@ def test_standard_baked_loader_leaves_slot_with_map_but_plain_weights_alone(
     _disable_network(monkeypatch)
 
     with caplog.at_level("WARNING", logger="modular_diffusers_nodes_library"):
-        built = ModularDiffusionPipelineTypePipelineParameters._build_pipeline_from_baked(
+        built = STANDARD_PIPELINE_TYPE._build_pipeline_from_baked(
             _baked_build_data(folder, requires_device_map=True),
             pipeline_cls=_TinyPipeline,
         )
@@ -241,7 +239,7 @@ def test_baked_loader_refuses_modular_pipeline(tmp_path: Path) -> None:
         pass
 
     with pytest.raises(ValueError, match="_TinyModularPipeline. Failed because Full Pipeline doesn't support modular"):
-        ModularDiffusionPipelineTypePipelineParameters._build_pipeline_from_baked(
+        STANDARD_PIPELINE_TYPE._build_pipeline_from_baked(
             _baked_build_data(tmp_path, requires_device_map=False),
             pipeline_cls=_TinyModularPipeline,
         )

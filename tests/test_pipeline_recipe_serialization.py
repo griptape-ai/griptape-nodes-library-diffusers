@@ -1045,6 +1045,7 @@ class _OverridesOnlyPipeline:
 
 class _OverridesOnlyBuilder(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = f"{__name__}:_OverridesOnlyPipeline"
+    _repo_ids = []
 
     def add_input_parameters(self) -> None: ...
 
