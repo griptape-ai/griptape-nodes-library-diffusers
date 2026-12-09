@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import inspect
 import logging
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -95,6 +96,15 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     @abstractmethod
     def remove_input_parameters(self) -> None:
         raise NotImplementedError
+
+    @classmethod
+    def offers_model(cls, model: str) -> bool:
+        """Whether `model`, a choice from this pipeline type's dropdown, names one of its repos.
+
+        A choice is `owner/repo`, optionally followed by ` (<40-hex revision>)` or `/<variant>`.
+        """
+        repo_choice = re.sub(r" \([0-9a-f]{40}\)$", "", model)
+        return any(repo_choice == repo_id or repo_choice.startswith(f"{repo_id}/") for repo_id in cls._repo_ids)
 
     @property
     def model_pickers(self) -> list[HuggingFaceModelParameter]:
