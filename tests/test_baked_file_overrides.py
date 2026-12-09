@@ -32,9 +32,6 @@ from modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artif
     TextEncoderComponentArtifact,
 )
 from modular_diffusion_nodes_library.component_loading.config_resolver import resolve_config_path  # noqa: E402
-from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (  # noqa: E402
-    ModularDiffusionPipelineTypePipelineParameters,
-)
 from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import (  # noqa: E402
     assert_baked_save_feasible,
     component_refuses_official_save,
@@ -471,11 +468,10 @@ def test_baked_explicit_config_file_resolves_on_load(tmp_path: Path) -> None:
     override = loaded.build_data["_component_overrides"]["transformer"]
     config_path = resolve_config_path(
         "",
-        Flux2Transformer2DModel,
         override.config_source,
         pipeline_slot="transformer",
         artifact_component="transformer",
-    )
+    ).path
     assert config_path.resolve() == (dest / "transformer" / "transformer.json").resolve()
     assert json.loads(config_path.read_text(encoding="utf-8")) == {"marker": 1}
 
@@ -526,7 +522,7 @@ def test_build_pipeline_from_baked_passes_gguf_module_to_from_pretrained(
             return mock
 
     monkeypatch.setattr(ModelComponentArtifact, "materialize", lambda self, **kwargs: sentinel)
-    ModularDiffusionPipelineTypePipelineParameters._build_pipeline_from_baked(
+    STANDARD_PIPELINE_TYPE._build_pipeline_from_baked(
         {
             **loaded.build_data,
             "_baked_requires_device_map": loaded.requires_device_map,

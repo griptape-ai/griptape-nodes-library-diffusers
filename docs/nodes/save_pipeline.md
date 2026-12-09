@@ -25,7 +25,7 @@ Load Pipeline → Generate Media Latents → Decode Media Latent
 
 | Name | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `pipeline` | `Pipeline Config` | Yes | From [Pipeline Builder](pipeline_builder.md) (or Load Pipeline). |
+| `pipeline` | `Pipeline Config` | Yes | From [Pipeline Builder](LatentDiffusionPipelineBuilderNode.md) (or Load Pipeline). |
 
 ## Outputs
 
@@ -64,4 +64,4 @@ it; for a ControlNet wrapper, save the base pipeline and reconnect ControlNet af
 ## See also
 
 - [Load Pipeline](load_pipeline.md) — reads the manifest this node writes.
-- [Modular Diffusion Pipeline Builder](pipeline_builder.md) — typical `pipeline` source.
+- [Modular Diffusion Pipeline Builder](LatentDiffusionPipelineBuilderNode.md) — typical `pipeline` source.

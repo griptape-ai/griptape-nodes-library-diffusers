@@ -57,5 +57,5 @@ Save Pipeline → [Load Pipeline] → Generate Media Latents → Decode Media La
 ## See also
 
 - [Save Pipeline](save_pipeline.md) — writes the YAML manifests this node reads.
-- [Modular Diffusion Pipeline Builder](pipeline_builder.md) — same `pipeline` output, built from the UI instead of a file.
-- [Generate Media Latents](generate_media_latents.md) — typical consumer.
+- [Modular Diffusion Pipeline Builder](LatentDiffusionPipelineBuilderNode.md) — same `pipeline` output, built from the UI instead of a file.
+- [Generate Media Latents](DiffusionPipelineGenerateLatentNode.md) — typical consumer.
