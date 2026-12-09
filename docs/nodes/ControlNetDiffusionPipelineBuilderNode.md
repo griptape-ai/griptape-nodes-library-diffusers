@@ -20,7 +20,7 @@ You have a pipeline from [Build Pipeline](LatentDiffusionPipelineBuilderNode.md)
 
 ```text
 Build Pipeline ────→ [Apply ControlNet] → Generate Latent → Decode Media
-Load ControlNet ───┘                  └──→ control_parameters → Generate Latent
+Load ControlNet ───┘                  └──→ controlnet_parameters → Generate Latent
 Load ControlNet ───┘
 ```
 
@@ -36,7 +36,7 @@ Connect the same `controlnet_pipeline` to the `pipeline` input of [Decode Media]
 
 The base pipeline from Build Pipeline.
 
-### control_nets
+### controlnets
 
 One entry for each [Load ControlNet](ControlNetNode.md) node. To stack several ControlNets, add them all to this list on one node. Flux, Qwen, Stable Diffusion and Stable Diffusion 3 accept several. Z-Image accepts one.
 
@@ -44,7 +44,7 @@ One entry for each [Load ControlNet](ControlNetNode.md) node. To stack several C
 
 Shown as **ControlNet Pipeline**. The pipeline with ControlNet support. Connect it to the `pipeline` input of Generate Latent.
 
-### control_parameters
+### controlnet_parameters
 
 The settings of all connected ControlNets, passed along unchanged. Connect it to the `controlnet_parameters` input of Generate Latent.
 

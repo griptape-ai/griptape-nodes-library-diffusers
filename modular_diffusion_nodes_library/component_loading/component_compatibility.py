@@ -38,16 +38,15 @@ import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 from typing import Any, ClassVar
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentArtifact,
+    HFRepoRef,
     ModelComponentArtifact,
 )
 from modular_diffusion_nodes_library.artifact_utils.scheduler_component_artifact import SchedulerComponentArtifact
-from modular_diffusion_nodes_library.component_loading.component_slots import component_config_filename
-from modular_diffusion_nodes_library.component_loading.config_resolver import try_load_json_dict
+from modular_diffusion_nodes_library.component_loading.config_resolver import read_cached_config
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
@@ -99,17 +98,6 @@ def _check_text_conditioning_denoiser(
     return None
 
 
-def _read_base_repo_config(base_repo_id: str, slot: str, revision: str | None) -> dict[str, Any] | None:
-    """Read a non-overridden component's config from the base repo cache."""
-    from huggingface_hub import try_to_load_from_cache
-
-    filename = f"{slot}/{component_config_filename(slot)}"
-    cached = try_to_load_from_cache(base_repo_id, filename, revision=revision)
-    if not isinstance(cached, str):
-        return None
-    return try_load_json_dict(Path(cached))
-
-
 class _ConfigResolver:
     """Memoized reader for component configs.
 
@@ -120,12 +108,10 @@ class _ConfigResolver:
     def __init__(
         self,
         overrides: dict[str, ComponentArtifact],
-        base_repo_id: str | None,
-        base_revision: str | None = None,
+        base_repo: HFRepoRef | None,
     ) -> None:
         self._overrides = overrides
-        self._base_repo_id = base_repo_id
-        self._base_revision = base_revision
+        self._base_repo = base_repo
         self._override_cache: dict[str, dict[str, Any] | None] = {}
         self._base_cache: dict[str, dict[str, Any] | None] = {}
 
@@ -151,10 +137,12 @@ class _ConfigResolver:
     def base_config(self, slot: str) -> dict[str, Any] | None:
         """Config of ``slot`` from the base repo, or ``None`` if unavailable."""
         if slot not in self._base_cache:
-            if self._base_repo_id is not None:
-                self._base_cache[slot] = _read_base_repo_config(self._base_repo_id, slot, self._base_revision)
-            else:
+            if self._base_repo is None:
                 self._base_cache[slot] = None
+            else:
+                self._base_cache[slot] = read_cached_config(
+                    self._base_repo.repo_id, slot, slot, self._base_repo.revision
+                )
         return self._base_cache[slot]
 
     def resolved_config(self, slot: str) -> dict[str, Any] | None:
@@ -596,9 +584,8 @@ def _run_config_consistency_checks(
 
 def evaluate_component_compatibility(
     overrides: dict[str, ComponentArtifact],
-    base_repo_id: str | None,
+    base_repo: HFRepoRef | None,
     *,
-    base_revision: str | None = None,
     pipeline_params_cls: type,
 ) -> list[ComponentCompatibilityFinding]:
     """Run every config-only compatibility check in a single pass.
@@ -610,17 +597,15 @@ def evaluate_component_compatibility(
     ----------
     overrides:
         Component overrides from the builder node (slot name → artifact).
-    base_repo_id:
-        The base HF repo for non-overridden components, or ``None`` when
-        building entirely from overrides.
-    base_revision:
-        The revision of ``base_repo_id`` to read cached configs from.
+    base_repo:
+        The base HF repo (and the revision to read cached configs from) for non-overridden components,
+        or ``None`` when building entirely from overrides.
     pipeline_params_cls:
         The pipeline-type params class, which declares the overridable slots and the
         latent/text-conditioning facts the dimensional checks compare against.
     """
     try:
-        resolver = _ConfigResolver(overrides, base_repo_id, base_revision)
+        resolver = _ConfigResolver(overrides, base_repo)
         findings = _run_dimensional_checks(resolver, pipeline_params_cls)
         findings.extend(_run_config_consistency_checks(resolver, overrides))
         return findings

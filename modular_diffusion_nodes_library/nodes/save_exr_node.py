@@ -64,7 +64,7 @@ class SaveExrNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         super().__init__(**kwargs)
         self.add_parameter(
             Parameter(
-                name="media",
+                name="input_media",
                 type="FloatMediaArtifact",
                 input_types=["FloatMediaArtifact"],
                 tooltip="Float media to write unchanged to OpenEXR frames.",
@@ -144,9 +144,9 @@ class SaveExrNode(SuccessFailureExecutionMixin, SuccessFailureNode):
 
     def validate_in_execution_environment(self) -> list[Exception] | None:
         """Check the incoming media; it is held by the process that produced it, so only read it here."""
-        media = self.get_parameter_value("media")
+        media = self.get_parameter_value("input_media")
         if not isinstance(media, FloatMediaArtifact):
-            return [ValueError(f"{self.name}: connect a FloatMediaArtifact to 'media'.")]
+            return [ValueError(f"{self.name}: connect a FloatMediaArtifact to 'input_media'.")]
         return None
 
     def _resolve_output_file(self) -> str:
@@ -164,7 +164,7 @@ class SaveExrNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         output_file = self._resolve_output_file()
 
         def save() -> None:
-            media: FloatMediaArtifact = self.get_parameter_value("media")
+            media: FloatMediaArtifact = self.get_parameter_value("input_media")
             frames = prepare_exr_frames(media)
             save_as_half_float = bool(self.get_parameter_value("save_as_half_float"))
             total_frames = len(frames)

@@ -790,10 +790,16 @@ class WanAnimate2LatentPipelineDriver(LatentPipelineDriver):
     ) -> LatentArtifact:
         # A noised video cannot become segment conditioning: each segment conditions on the previous
         # segment's fully denoised pixels, and there is no block path for starting mid-schedule from one.
-        raise NotImplementedError(
-            f"{self.driver_namespace} does not support adding noise to an existing latent "
-            f"(no video-to-video path). Use Create Noise Latents for a fresh latent."
-        )
+        # A start at step 0 keeps none of the input, so it is the same as a fresh noise latent of the same shape.
+        if start_step > 0:
+            raise NotImplementedError(
+                f"Attempted to add noise to an existing latent for {self.driver_namespace}. "
+                f"Failed with start_step={start_step} because starting part way through the schedule "
+                f"needs a video-to-video path, which this model does not have. Set start_step to 0, or turn "
+                f"add_noise off and start from Create Noise Latent."
+            )
+
+        return self.create_noise_latent(latent.source_shape, generator_state)
 
     # ------------------------------------------------------------------
     # Denoise

@@ -45,7 +45,7 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
 
         self.add_parameter(
             Parameter(
-                name="image",
+                name="input_image",
                 input_types=["ImageArtifact", "ImageUrlArtifact"],
                 type="ImageArtifact",
                 tooltip="Source image to encode.",
@@ -85,8 +85,7 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             )
         )
         latents_param = Parameter(
-            name="latents",
-            display_name="output_latent",
+            name="output_latent",
             output_type="InpaintMaskArtifact",
             tooltip="Inpaint artifact bundling the mask plus source and masked-image latents. Connect to a Generate Latent input_latent for inpainting.",
             allowed_modes={ParameterMode.OUTPUT},
@@ -115,8 +114,8 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
 
         # Seed a typed placeholder so downstream nodes can react to the InpaintMaskArtifact type.
         placeholder = InpaintMaskArtifact(mask_image=PILImage.new("L", (1, 1), 0))
-        self.set_parameter_value("latents", placeholder, initial_setup=True)
-        self.parameter_output_values["latents"] = placeholder
+        self.set_parameter_value("output_latent", placeholder, initial_setup=True)
+        self.parameter_output_values["output_latent"] = placeholder
 
     def add_parameter(self, param: Parameter) -> None:
         """Only allow parameters during init — block runtime parameters like prompt."""
@@ -137,8 +136,8 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
                 if driver_spec is None or not driver_spec.supports_inpainting:
                     errors.append(ValueError(f"Pipeline '{pipeline_class_name}' does not support inpainting."))
 
-        if self.get_parameter_value("image") is None:
-            errors.append(ValueError("Missing required 'image' input."))
+        if self.get_parameter_value("input_image") is None:
+            errors.append(ValueError("Missing required 'input_image' input."))
         if self.get_parameter_value("mask") is None:
             errors.append(ValueError("Missing required 'mask' input."))
         return errors or None
@@ -184,13 +183,13 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         self.pipe_params.after_value_set(parameter, value)
         self.pipe_params.runtime_parameters.after_value_set(parameter, value)
 
-        fires_reactively = param_name in ("pipeline", "image")
+        fires_reactively = param_name in ("pipeline", "input_image")
         if initial_setup and fires_reactively:
             self.after_value_set(parameter, value)
 
     def after_value_set(self, parameter: Parameter, value: Any) -> None:
         super().after_value_set(parameter, value)
-        if parameter.name in ("pipeline", "image"):
+        if parameter.name in ("pipeline", "input_image"):
             self._update_compatibility_message(build_if_needed=False)
 
     def process(self) -> AsyncResult:
@@ -230,18 +229,18 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
 
         artifact = InpaintMaskArtifact(
             mask_image=mask_pil,
-            source_image=self.get_parameter_value("image"),
+            source_image=self.get_parameter_value("input_image"),
             source_latent=source_encode.to_torch(),
             masked_latent=masked_encode.to_torch(),
             source_shape=source_shape,
             strength=strength,
             meta=dict(source_encode.meta or {}),
         )
-        self.set_parameter_value("latents", artifact)
-        self.parameter_output_values["latents"] = artifact
+        self.set_parameter_value("output_latent", artifact)
+        self.parameter_output_values["output_latent"] = artifact
 
     def _get_image(self) -> PILImage.Image:
-        artifact = self.get_parameter_value("image")
+        artifact = self.get_parameter_value("input_image")
         if isinstance(artifact, ImageUrlArtifact):
             artifact = load_image_from_url_artifact(artifact)
         return image_artifact_to_pil(artifact).convert("RGB")
@@ -275,7 +274,7 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
                 self._set_compatibility_message(None)
                 return None
 
-        if self.get_parameter_value("image") is None:
+        if self.get_parameter_value("input_image") is None:
             self._set_compatibility_message(None)
             return None
 

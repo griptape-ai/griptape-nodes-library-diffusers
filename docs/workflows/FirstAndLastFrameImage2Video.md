@@ -9,8 +9,8 @@ This workflow makes a video that starts on your first image and ends on your las
 
 1. Two Load Image nodes supply the first and last frames. Two Resize Image nodes fit them to the video size.
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model.
-1. [Reference Media](../nodes/MediaGenConditioningNode.md) holds the two frames, set to First + Last. This tells the model which image is the start of the video and which is the end.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the video size and length. Set the length in its `num_frames` parameter. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in. The seed decides which noise you get. Two number nodes, Width and Height, feed it and the Resize Image nodes, so the frames always match the video.
+1. [Set Reference Media](../nodes/MediaGenConditioningNode.md) holds the two frames, set to First + Last. This tells the model which image is the start of the video and which is the end.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the video size and length. Set the length in its `num_frames` parameter. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in. Two number nodes, Width and Height, feed it and the Resize Image nodes, so the frames always match the video.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt from a Text Input node and makes the video.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into a video. Set the playback speed in its `fps` parameter.
 
@@ -25,7 +25,7 @@ This workflow makes a video that starts on your first image and ends on your las
 
 - Model: Wan 2.2 Image-to-Video (`Wan-AI/Wan2.2-I2V-A14B-Diffusers`).
 - Size: 1280 x 720, set with the Width and Height nodes.
-- Length: 81 frames, set as `num_frames` on Create Noise Latent. About 3.2 seconds.
+- Length: 81 frames, set as `num_frames` on Create Empty Latent. About 3.2 seconds.
 - Frame rate: 25 frames per second, set as `fps` on Decode Media.
 - Steps: 20.
 - Guidance: 5.0. A higher value follows the prompt more closely.
@@ -34,5 +34,5 @@ This workflow makes a video that starts on your first image and ends on your las
 ## Tips
 
 - Pick two images that could belong to the same shot.
-- To change the video size, change the Width and Height nodes. They drive both Create Noise Latent and the Resize Image nodes, so the frames keep matching the video.
+- To change the video size, change the Width and Height nodes. They drive both Create Empty Latent and the Resize Image nodes, so the frames keep matching the video.
 - To check how much memory a run needs before you start, use [Estimate Pipeline Memory](../nodes/PipelineMemoryEstimateNode.md).

@@ -10,7 +10,7 @@ The early steps decide layout and the later steps decide detail and style. Stage
 ## What it connects
 
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the image size and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the image size. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) for stage 1 reads the first prompt from a Text Input node. It runs from step 0 to step 7 of 20 and stops with the image still partly noisy.
 1. A second [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) for stage 2 reads the second prompt from another Text Input node. It continues from step 7 to the end.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.
@@ -28,12 +28,12 @@ The early steps decide layout and the later steps decide detail and style. Stage
 - Steps: 20 on both stages.
 - Stage 1: `start_step` 0 and `end_step` 7.
 - Stage 2: `start_step` 7 and `end_step` -1, which means it runs to the end.
-- Add Noise is off on both stages.
+- Add Noise is on in stage 1 and off in stage 2.
 - Seed: 42.
 
 ## Tips
 
 - The two stages must agree on the split. Stage 2 `start_step` has to equal stage 1 `end_step`, and both must use the same number of steps. See [end_step](../nodes/DiffusionPipelineGenerateLatentNode.md#end_step) and [start_step](../nodes/DiffusionPipelineGenerateLatentNode.md#start_step).
 - Move the split to change how much stage 1 decides. A later split locks in more of the layout and leaves less for the second prompt to change.
-- Add Noise is off, so the seed on Generate Latent has no effect. Change the seed on Create Noise Latent instead. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- Stage 1 adds the noise, so change the seed on the stage 1 Generate Latent to get a different image. Stage 2 continues from the stage 1 result with Add Noise off, so its seed has no effect. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - Use the same pipeline type for the whole chain. Mixing model pipelines gives poor results.

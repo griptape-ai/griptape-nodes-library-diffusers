@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, fields
@@ -10,19 +11,35 @@ from typing import Any, override
 from griptape_nodes.retained_mode.events.event_converter import converter
 
 from modular_diffusion_nodes_library.component_loading.component_slots import component_config_filename
+from modular_diffusion_nodes_library.component_loading.config_guidance import (
+    config_mismatch_message,
+    config_notice_logger,
+    config_switched_notice,
+    missing_package_message,
+    unreadable_file_message,
+    unsupported_file_format_message,
+    unused_weights_notice,
+)
 from modular_diffusion_nodes_library.component_loading.config_resolver import (
+    ConfigLoadError,
+    KeyFit,
+    default_repo_for_model_type,
     loadable_class_name,
     resolve_config_path,
     resolve_hf_repo_config_subfolder,
     try_load_json_dict,
 )
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
-    MODEL_TYPE_TO_PIPELINE_TYPE,
     get_component_class,
     get_loadable_component_class,
 )
+from modular_diffusion_nodes_library.misc.single_file_key_fixes import (
+    adjust_single_file_config_model_type,
+    single_file_converter_fixes,
+)
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
+
 
 #: Names the concrete subclass in the wire form. Present in the wire form only.
 _COMPONENT_TAG = "__component_artifact__"
@@ -60,19 +77,31 @@ def structure_component_artifact(data: dict[str, Any]) -> ComponentArtifact:
     return converter.structure({k: v for k, v in data.items() if k != _COMPONENT_TAG}, artifact_cls)
 
 
-def _pipeline_default_model_type(pipeline_cls: type) -> str | None:
-    """Return a canonical ``model_type`` string for ``pipeline_cls``, or ``None``."""
-    for model_type, pipeline_type in MODEL_TYPE_TO_PIPELINE_TYPE.items():
-        if pipeline_type == pipeline_cls.__name__:
-            return model_type
-    return None
-
-
 @dataclass(frozen=True)
 class HFRepoRef:
     repo_id: str
     revision: str | None = None
     subfolder: str | None = None
+
+
+def base_repo_ref(build_data: dict[str, Any]) -> HFRepoRef | None:
+    """The repo a pipeline is built from, or ``None``. The one reader of it in ``build_data``."""
+    base_repo_id = build_data.get("base_repo_id") or build_data.get("repo_id")
+    if not base_repo_id:
+        return None
+    return HFRepoRef(repo_id=base_repo_id, revision=build_data.get("base_revision") or build_data.get("revision"))
+
+
+@dataclass(frozen=True)
+class MaterializeContext:
+    """Where a component's config can come from, when it is loaded from a single file."""
+
+    #: The repo the pipeline is built from. A single file without a ``config_source`` takes its config from it.
+    base_repo: HFRepoRef | None = None
+    #: Other repos offered by this pipeline type, which may hold a config when the file's model type is unknown.
+    config_repos: tuple[str, ...] = ()
+    #: The ``model_type`` strings this pipeline type registers, default variant first.
+    model_types: tuple[str, ...] = ()
 
 
 class ComponentSourceType(StrEnum):
@@ -121,7 +150,9 @@ class ComponentArtifact(ABC):
         return False
 
     @abstractmethod
-    def materialize(self, *, pipeline_cls: type, slot: str | None = None) -> Any:
+    def materialize(
+        self, *, pipeline_cls: type, slot: str | None = None, context: MaterializeContext | None = None
+    ) -> Any:
         raise NotImplementedError
 
 
@@ -143,7 +174,9 @@ class ModelComponentArtifact(ComponentArtifact):
         return self.file_path is not None and self.file_path.lower().endswith(".gguf")
 
     @override
-    def materialize(self, *, pipeline_cls: type, slot: str | None = None) -> Any:
+    def materialize(
+        self, *, pipeline_cls: type, slot: str | None = None, context: MaterializeContext | None = None
+    ) -> Any:
         """Load this component from its descriptor.
 
         ``pipeline_cls`` is the diffusers pipeline class (e.g. ``FluxPipeline``)
@@ -154,14 +187,20 @@ class ModelComponentArtifact(ComponentArtifact):
         When provided it takes precedence over ``self.component`` for class lookup,
         so an artifact created for one slot can be correctly loaded into another
         (e.g. a generic text-encoder artifact wired to the ``text_encoder_2`` port).
+
+        ``context`` carries the repos a single file's config can come from.
         """
+        if context is None:
+            context = MaterializeContext()
         effective_slot = slot if slot is not None else self.component
         component_cls = get_loadable_component_class(pipeline_cls, effective_slot)
         try:
             if self.source_type == ComponentSourceType.HF_REPO:
                 return self._materialize_hf_repo(pipeline_cls=pipeline_cls, effective_slot=effective_slot)
             if self.source_type == ComponentSourceType.SINGLE_FILE:
-                return self._materialize_single_file(pipeline_cls=pipeline_cls, effective_slot=effective_slot)
+                return self._materialize_single_file(
+                    pipeline_cls=pipeline_cls, effective_slot=effective_slot, context=context
+                )
             if self.source_type == ComponentSourceType.LOCAL_DIR:
                 return self._materialize_local_dir(pipeline_cls=pipeline_cls, effective_slot=effective_slot)
 
@@ -170,6 +209,9 @@ class ModelComponentArtifact(ComponentArtifact):
                 f"Failed because source type '{self.source_type}' is not supported."
             )
             raise NotImplementedError(msg)
+        except ConfigLoadError:
+            # Already says why and how to fix it; wrapping it again only buries that.
+            raise
         except Exception as e:
             source_info = self._describe_source()
             msg = (
@@ -198,6 +240,10 @@ class ModelComponentArtifact(ComponentArtifact):
         Reads only what is already on disk. Deriving a config path from a component class, which is what
         a single-file checkpoint's HF-repo `config_source` would need, requires diffusers -- and the only
         caller is the builder's compatibility check, which runs on the orchestrator.
+
+        A single file with no ``config_source`` has no config of its own to read, so this returns ``None``.
+        ``materialize`` picks one at build time, and reading the base repo's here would only compare it with itself.
+        If that pick differs from the Build Pipeline's model, ``materialize`` logs a notice instead.
         """
         from huggingface_hub import try_to_load_from_cache
 
@@ -233,18 +279,33 @@ class ModelComponentArtifact(ComponentArtifact):
 
         return None
 
-    def _infer_single_file_model_type(self, *, pipeline_cls: type, checkpoint: Any) -> tuple[str, str]:
-        """Infer the checkpoint model type and the effective config lookup model type."""
+    def _infer_single_file_model_type(
+        self, *, pipeline_cls: type, model_types: tuple[str, ...], checkpoint: Any
+    ) -> str | None:
+        """Return the pipeline's own ``model_type`` to look up the file's config under, or None if it registers none.
+
+        The guess from the key names picks the variant when it is one of this pipeline's types. Otherwise
+        the pipeline's first type is used.
+        """
         from diffusers.loaders.single_file_utils import (  # type: ignore[reportMissingImports]
             infer_diffusers_model_type,
         )
 
         inferred_model_type = infer_diffusers_model_type(checkpoint)
-        if inferred_model_type in MODEL_TYPE_TO_PIPELINE_TYPE:
+        model_type = None
+        if inferred_model_type in model_types:
             model_type = inferred_model_type
-        else:
-            model_type = _pipeline_default_model_type(pipeline_cls) or inferred_model_type
-        return inferred_model_type, model_type
+        elif model_types:
+            model_type = model_types[0]
+        model_type = adjust_single_file_config_model_type(pipeline_cls, checkpoint, model_type)
+        logger.info(
+            "Inferred model_type='%s' (effective='%s') for %s from single file '%s'.",
+            inferred_model_type,
+            model_type,
+            self.component,
+            self.file_path,
+        )
+        return model_type
 
     def _try_read_single_file_config(self) -> dict[str, Any] | None:
         """Read config for a single-file artifact from an explicit config source, if provided.
@@ -307,10 +368,11 @@ class ModelComponentArtifact(ComponentArtifact):
         )
         return component_cls.from_pretrained(**kwargs)
 
-    def _materialize_single_file(self, *, pipeline_cls: type, effective_slot: str) -> Any:
+    def _materialize_single_file(self, *, pipeline_cls: type, effective_slot: str, context: MaterializeContext) -> Any:
         import torch  # type: ignore[reportMissingImports]
         from diffusers import GGUFQuantizationConfig  # type: ignore[reportMissingImports]
         from diffusers.loaders.single_file_utils import (  # type: ignore[reportMissingImports]
+            SingleFileComponentError,
             load_single_file_checkpoint,
         )
 
@@ -324,7 +386,8 @@ class ModelComponentArtifact(ComponentArtifact):
         component_cls = get_component_class(pipeline_cls, effective_slot)
 
         # Cannot use diffusers' from_single_file path.
-        if loadable_class_name(component_cls) is None:
+        loadable_name = loadable_class_name(component_cls)
+        if loadable_name is None:
             msg = (
                 f"Attempted to materialize {self.component}. "
                 f"Failed with component_cls='{component_cls.__name__}' pipeline_cls='{pipeline_cls.__name__}' because "
@@ -332,20 +395,27 @@ class ModelComponentArtifact(ComponentArtifact):
             )
             raise ValueError(msg)
 
-        checkpoint = load_single_file_checkpoint(self.file_path)
-        inferred_model_type, model_type = self._infer_single_file_model_type(
+        try:
+            checkpoint = load_single_file_checkpoint(self.file_path)
+        except ImportError as e:
+            raise ConfigLoadError(missing_package_message(component=self.component, file_path=self.file_path)) from e
+        except OSError as e:
+            raise ConfigLoadError(unreadable_file_message(component=self.component, file_path=self.file_path)) from e
+        except ValueError as e:
+            raise ConfigLoadError(
+                unsupported_file_format_message(component=self.component, file_path=self.file_path, reason=str(e))
+            ) from e
+        model_type = self._infer_single_file_model_type(
             pipeline_cls=pipeline_cls,
+            model_types=context.model_types,
             checkpoint=checkpoint,
         )
 
-        logger.info(
-            "Inferred model_type='%s' (effective='%s') for %s (%s) from single file '%s'.",
-            inferred_model_type,
-            model_type,
-            self.component,
-            component_cls.__name__,
-            self.file_path,
-        )
+        base_repo_id = None
+        base_revision = None
+        if context.base_repo is not None:
+            base_repo_id = context.base_repo.repo_id
+            base_revision = context.base_repo.revision
 
         kwargs: dict[str, Any] = {
             "pretrained_model_link_or_path_or_dict": checkpoint,
@@ -355,41 +425,170 @@ class ModelComponentArtifact(ComponentArtifact):
         if self.is_quantized:
             kwargs["quantization_config"] = GGUFQuantizationConfig(compute_dtype=getattr(torch, self.torch_dtype))
 
-        # Load with config if model_type is recognized OR user provided explicit config_source.
-        if model_type in MODEL_TYPE_TO_PIPELINE_TYPE or self.config_source:
-            expected_pipeline_type = MODEL_TYPE_TO_PIPELINE_TYPE.get(inferred_model_type)
-            if expected_pipeline_type is not None and expected_pipeline_type != pipeline_cls.__name__:
-                logger.warning(
-                    "%s: checkpoint model_type='%s' maps to pipeline '%s' "
-                    "but builder requested pipeline_type='%s'. Proceeding with builder's "
-                    "pipeline_type — ensure weights are compatible.",
-                    self.component,
-                    inferred_model_type,
-                    expected_pipeline_type,
-                    pipeline_cls.__name__,
-                )
-
-            config_path = resolve_config_path(
-                model_type,
-                component_cls,
-                self.config_source,
-                pipeline_slot=effective_slot,
-                artifact_component=self.component,
-            )
-            component = component_cls.from_single_file(config=str(config_path), **kwargs)
-            kwargs.pop("pretrained_model_link_or_path_or_dict", None)
-            del checkpoint
-            return component
-
-        # No explicit config provided.
-        msg = (
-            f"Attempted to materialize {self.component}. "
-            f"Failed with model_type='{model_type}' pipeline_cls='{pipeline_cls.__name__}' because "
-            f"the checkpoint's model_type is unregistered and no cached config could be "
-            f"located for the target pipeline. "
-            f"Set 'Config Source' to a local config directory or HuggingFace repo_id for this component."
+        config = resolve_config_path(
+            model_type,
+            self.config_source,
+            pipeline_slot=effective_slot,
+            artifact_component=self.component,
+            base_repo_id=base_repo_id,
+            base_revision=base_revision,
+            config_repos=context.config_repos,
+            key_fit=functools.partial(
+                self._key_fit, component_cls=component_cls, loadable_name=loadable_name, checkpoint=checkpoint
+            ),
         )
-        raise ValueError(msg)
+        fit = config.fit
+        # The config was looked up under `model_type`, so the repo to suggest is the one for that type.
+        candidate_repos = [default_repo_for_model_type(model_type)]
+        candidate_repos += context.config_repos
+        suggested_repos = list(dict.fromkeys(r for r in candidate_repos if r and r != config.repo_id))
+        try:
+            if hasattr(component_cls, "from_single_file"):
+                with single_file_converter_fixes(loadable_name):
+                    component = component_cls.from_single_file(config=str(config.path), **kwargs)
+            else:
+                component = self._load_component_from_single_file(
+                    component_cls=component_cls,
+                    loadable_name=loadable_name,
+                    checkpoint=checkpoint,
+                    config_path=config.path,
+                    torch_dtype=getattr(torch, self.torch_dtype),
+                )
+        except ImportError as e:
+            raise ConfigLoadError(missing_package_message(component=self.component, file_path=self.file_path)) from e
+        except (SingleFileComponentError, ValueError, KeyError, IndexError, OSError, RuntimeError) as e:
+            # What diffusers raises when the file does not fit the config. The user sees `msg`; the log has this.
+            logger.warning(
+                "%s: weights '%s' with config '%s' (pipeline_cls=%s, model_type='%s'). diffusers reported: %s",
+                component_cls.__name__,
+                self.file_path,
+                config.path,
+                pipeline_cls.__name__,
+                model_type,
+                e,
+            )
+            key_comparison = None
+            if fit is not None and not fit.is_exact:
+                key_comparison = (
+                    f"{fit.missing} model parameters were not filled and {fit.unused} file weights were not used."
+                )
+            msg = config_mismatch_message(
+                component=self.component,
+                file_path=self.file_path,
+                slot=effective_slot,
+                config=config,
+                suggested_repos=suggested_repos,
+                key_comparison=key_comparison,
+            )
+            raise ConfigLoadError(msg) from e
+
+        if base_repo_id is not None and self.config_source is None and config.repo_id != base_repo_id:
+            config_notice_logger.warning(
+                config_switched_notice(
+                    component=self.component, file_path=self.file_path, base_repo_id=base_repo_id, used=config
+                )
+            )
+        if fit is not None and fit.unused:
+            config_notice_logger.warning(
+                unused_weights_notice(
+                    component=self.component,
+                    file_path=self.file_path,
+                    slot=effective_slot,
+                    config=config,
+                    unused_count=fit.unused,
+                    suggested_repos=suggested_repos,
+                )
+            )
+        kwargs.pop("pretrained_model_link_or_path_or_dict", None)
+        del checkpoint
+        return component
+
+    @staticmethod
+    def _load_component_from_single_file(
+        *, component_cls: type, loadable_name: str, checkpoint: Any, config_path: Path, torch_dtype: Any
+    ) -> Any:
+        """Load a registered Diffusers component whose class has no ``from_single_file`` method."""
+        from diffusers.loaders.single_file_model import (  # type: ignore[reportMissingImports]
+            SINGLE_FILE_LOADABLE_CLASSES,
+        )
+
+        config = component_cls.load_config(str(config_path))  # type: ignore[attr-defined]
+        component = component_cls.from_config(config)  # type: ignore[attr-defined]
+        component.to(dtype=torch_dtype)
+        with single_file_converter_fixes(loadable_name):
+            convert_checkpoint = SINGLE_FILE_LOADABLE_CLASSES[loadable_name]["checkpoint_mapping_fn"]
+            converted_checkpoint = convert_checkpoint(checkpoint=checkpoint, config=config)
+        try:
+            component.load_state_dict(converted_checkpoint, strict=True)
+        except RuntimeError as e:
+            msg = (
+                f"Attempted to load {loadable_name} from a single file. "
+                f"Failed because converted checkpoint weights do not match the config at '{config_path}': {e}"
+            )
+            raise ValueError(msg) from e
+        return component
+
+    @staticmethod
+    def _key_fit(config_path: Path, *, component_cls: type, loadable_name: str, checkpoint: Any) -> KeyFit | None:
+        """Compare a single file's weights with the model ``config_path`` describes, or None if that cannot be told.
+
+        Builds the model on the meta device and runs diffusers' converter on shape-only stand-ins of the weights, so it
+        reads no weight data. Must not raise: the load that follows decides.
+        """
+        try:
+            import torch  # type: ignore[reportMissingImports]
+            from accelerate import init_empty_weights  # type: ignore[reportMissingImports]
+            from diffusers.loaders.single_file_model import (  # type: ignore[reportMissingImports]
+                SINGLE_FILE_LOADABLE_CLASSES,
+            )
+
+            config = component_cls.load_config(str(config_path))  # type: ignore[attr-defined]
+            with init_empty_weights():
+                model = component_cls.from_config(config)  # type: ignore[attr-defined]
+            # A GGUF weight's own shape is its packed bytes; `quant_shape` is the shape it dequantizes to.
+            converted = {
+                key: torch.empty(getattr(value, "quant_shape", value.shape), device="meta")
+                for key, value in checkpoint.items()
+                if isinstance(value, torch.Tensor)
+            }
+            expected = model.state_dict()
+            # Mirrors `from_single_file`, which loads a file whose keys are exactly the model's without converting.
+            if set(converted) != set(expected):
+                with single_file_converter_fixes(loadable_name):
+                    mapping_fn = SINGLE_FILE_LOADABLE_CLASSES[loadable_name]["checkpoint_mapping_fn"]
+                    converted = mapping_fn(checkpoint=converted, config=config)
+            parameters = dict(model.named_parameters())
+        except (ImportError, OSError, TypeError, ValueError, LookupError, RuntimeError) as e:
+            # A missing package (ImportError), an unreadable config (OSError), a config `from_config` rejects
+            # (TypeError, ValueError), a converter rejecting the file (LookupError for a key or layer it lacks), and
+            # a converter reading tensor values, which stand-ins do not have (RuntimeError, incl. NotImplementedError).
+            logger.warning(
+                "Could not compare the weights of '%s' with config '%s'. Failed with %s: %s",
+                component_cls.__name__,
+                config_path,
+                type(e).__name__,
+                e,
+            )
+            return None
+
+        missing = sorted(
+            key
+            for key, parameter in parameters.items()
+            if key not in converted or converted[key].shape != parameter.shape
+        )
+        # A converter that passes keys through without filtering them to this component leaves unrelated weights
+        # in `converted`, so they count as unused and can show "unused weights" warning, this is accepted behavior.
+        unused = sorted(set(converted) - set(expected))
+        logger.info(
+            "%s with config '%s': %d model parameters not filled, e.g. %s; %d file weights unused, e.g. %s",
+            component_cls.__name__,
+            config_path,
+            len(missing),
+            missing[:5],
+            len(unused),
+            unused[:5],
+        )
+        return KeyFit(missing=len(missing), unused=len(unused))
 
     def _materialize_local_dir(self, *, pipeline_cls: type, effective_slot: str) -> Any:
         import torch  # type: ignore[reportMissingImports]

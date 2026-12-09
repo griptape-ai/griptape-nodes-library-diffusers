@@ -32,7 +32,7 @@ class ControlNetNode(ParameterConnectionPreservationMixin, ControlNode):
     }
     STATIC_PARAMS: ClassVar = ["provider"]
     START_PARAMS: ClassVar = ["provider"]
-    END_PARAMS: ClassVar = ["controlnet_conditioning_scale", "control_image", "control_net"]
+    END_PARAMS: ClassVar = ["controlnet_conditioning_scale", "control_image", "output_controlnet"]
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -80,7 +80,7 @@ class ControlNetNode(ParameterConnectionPreservationMixin, ControlNode):
         self.add_parameter(control_image_param)
         self.add_parameter(
             Parameter(
-                name="control_net",
+                name="output_controlnet",
                 default_value={},
                 type="control_net",
                 output_type="control_net",
@@ -106,12 +106,16 @@ class ControlNetNode(ParameterConnectionPreservationMixin, ControlNode):
 
     def process(self) -> None:
         control_net_config = self.get_config_kwargs()
-        self.set_parameter_value("control_net", control_net_config)
-        self.parameter_output_values["control_net"] = control_net_config
+        self.set_parameter_value("output_controlnet", control_net_config)
+        self.parameter_output_values["output_controlnet"] = control_net_config
 
     def set_controlnet_parameter_type(self, provider: str) -> None:
         if provider not in self.PROVIDER_MAP:
-            msg = f"Unsupported pipeline provider: {provider}"
+            valid_providers = ", ".join(self.PROVIDER_MAP)
+            msg = (
+                f"Attempted to set provider on '{self.name}'. Failed with provider='{provider}' "
+                f"because it is not a supported provider. Valid providers: {valid_providers}."
+            )
             logger.error(msg)
             raise ValueError(msg)
 

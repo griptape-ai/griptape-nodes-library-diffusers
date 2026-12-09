@@ -157,13 +157,13 @@ class TestPathExtraction:
         )
         assert result.lora_file_paths == ()
 
-    def test_load_component_folder_path_is_folder(self, tmp_path: Path) -> None:
+    def test_load_component_component_folder_is_folder(self, tmp_path: Path) -> None:
         source = (
             "node0_name = (await GriptapeNodes.ahandle_request(CreateNodeRequest(node_type='LoadComponent', "
             "specific_library_name='Library A', node_name='Load Component')) )\n"
             "with GriptapeNodes.ContextManager().node(node0_name):\n"
             "    SetParameterValueRequest(\n"
-            "        parameter_name='folder_path', node_name=node0_name, value='/models/transformer', is_output=False\n"
+            "        parameter_name='component_folder', node_name=node0_name, value='/models/transformer', is_output=False\n"
             "    )\n"
         )
 
@@ -193,13 +193,13 @@ class TestPathExtraction:
             PathRequirement(path="/emb/hdr.safetensors", node_type="DiffusionPipelineGenerateLatentNode", kind="file"),
         )
 
-    def test_config_source_is_both(self, tmp_path: Path) -> None:
+    def test_config_is_both(self, tmp_path: Path) -> None:
         source = (
             "node0_name = (await GriptapeNodes.ahandle_request(CreateNodeRequest(node_type='LoadComponent', "
             "specific_library_name='Library A', node_name='Load Component')) )\n"
             "with GriptapeNodes.ContextManager().node(node0_name):\n"
             "    SetParameterValueRequest(\n"
-            "        parameter_name='config_source', node_name=node0_name, value='/some/config.json', is_output=False\n"
+            "        parameter_name='config', node_name=node0_name, value='/some/config.json', is_output=False\n"
             "    )\n"
         )
 
@@ -216,7 +216,7 @@ class TestPathExtraction:
             "specific_library_name='Library A', node_name='Load Component')) )\n"
             "with GriptapeNodes.ContextManager().node(node0_name):\n"
             "    SetParameterValueRequest(\n"
-            "        parameter_name='folder_path', node_name=node0_name, value='', is_output=False\n"
+            "        parameter_name='component_folder', node_name=node0_name, value='', is_output=False\n"
             "    )\n"
         )
 
@@ -225,7 +225,7 @@ class TestPathExtraction:
         assert result.conclusive
         assert result.path_requirements == ()
 
-    def test_load_scheduler_component_config_path_is_file(self, tmp_path: Path) -> None:
+    def test_load_scheduler_component_config_is_file(self, tmp_path: Path) -> None:
         source = (
             "node0_name = (await GriptapeNodes.ahandle_request(CreateNodeRequest(node_type='LoadSchedulerComponent', "
             "specific_library_name='Library A', node_name='Scheduler Config')) )\n"

@@ -28,6 +28,7 @@ LTX_REPO_IDS = [
 
 class LTXPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:LTXPipeline"
+    _repo_ids: ClassVar[list[str]] = LTX_REPO_IDS
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -40,7 +41,7 @@ class LTXPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=LTX_REPO_IDS,
+            repo_ids=self._repo_ids,
             parameter_name="model",
             list_all_models=list_all_models,
         )

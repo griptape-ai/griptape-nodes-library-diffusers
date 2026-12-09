@@ -66,7 +66,9 @@ class MediaGenConditioningNode(SuccessFailureExecutionMixin, SuccessFailureNode)
         self._clear_execution_status()
 
         def build() -> None:
-            self.parameter_output_values["conditioning"] = self._conditioning_parameter.build_conditioning_payload()
+            self.parameter_output_values["output_reference_media"] = (
+                self._conditioning_parameter.build_conditioning_payload()
+            )
 
         self._run_with_status(
             build,

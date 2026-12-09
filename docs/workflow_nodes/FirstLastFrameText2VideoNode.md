@@ -9,7 +9,7 @@ This node makes a video that starts on your first image and ends on your last im
 
 To see how the pieces connect, or to change the model, open the [FirstAndLastFrameImage2Video](../workflows/FirstAndLastFrameImage2Video.md) template. That template uses a different model and settings than this node.
 
-Inside, the node runs [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md), [Reference Media](../nodes/MediaGenConditioningNode.md), [Create Noise Latent](../nodes/NoiseLatentNode.md), [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) and [Decode Media](../nodes/VaeDecodeNode.md). Reference Media is set to First + Last, and both frames are used at full strength. The video is made as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in, and decoded at the end.
+Inside, the node runs [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md), [Set Reference Media](../nodes/MediaGenConditioningNode.md), [Create Empty Latent](../nodes/EmptyLatentNode.md), [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) and [Decode Media](../nodes/VaeDecodeNode.md). Set Reference Media is set to First + Last, and both frames are used at full strength. The video is made as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in, and decoded at the end.
 
 ## What it needs
 

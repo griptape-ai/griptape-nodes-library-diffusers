@@ -10,13 +10,13 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 class LatentDiffusionPipelineBuilderControlNetParameter:
     def __init__(self, node: BaseNode):
         self._node = node
-        self._control_nets_parameter_name = "control_nets"
-        self._control_nets_output_parameter_name = "control_parameters"
+        self._control_nets_parameter_name = "controlnets"
+        self._control_nets_output_parameter_name = "controlnet_parameters"
 
     def add_input_parameters(self) -> None:
         self._node.add_parameter(
             ParameterList(
-                name="control_nets",
+                name="controlnets",
                 input_types=["control_net"],
                 default_value=[],
                 type="control_net",

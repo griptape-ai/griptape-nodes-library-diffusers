@@ -53,8 +53,8 @@ _TEXT_ENCODER_FILE_TYPES = [".gguf"]
 # Parameters that only apply to a given source-type branch. Used
 # to hide/show the right sub-parameters.
 _SOURCE_TYPE_PARAM_GROUPS: dict[str, tuple[str, ...]] = {
-    _SOURCE_SINGLE_FILE: ("file_path", "config_source"),
-    _SOURCE_LOCAL_FOLDER: ("folder_path",),
+    _SOURCE_SINGLE_FILE: ("file_path", "config"),
+    _SOURCE_LOCAL_FOLDER: ("component_folder",),
     _SOURCE_HF_REPO: ("repo_id", "repo_id_download", "revision", "subfolder"),
 }
 
@@ -105,7 +105,10 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         self._file_path_param = FilePathParameter(
             self,
             file_types=[".gguf", ".safetensors", ".ckpt", ".pt", ".pth", ".bin"],
-            tooltip="Absolute path to a single-file component weight (e.g. flux1-dev-Q8_0.gguf).",
+            tooltip=(
+                "Pick the model file you downloaded, for example flux1-dev-Q8_0.gguf. It also needs a matching "
+                "config file. See the help under Config (Optional)."
+            ),
         )
         self._file_path_param.add_input_parameters()
 
@@ -117,12 +120,12 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             }
 
         config_source_param = Parameter(
-            name="config_source",
+            name="config",
             type="str",
             default_value="",
             tooltip=(
-                "Local path to a config.json (or its parent directory), or a HuggingFace repo_id. "
-                "Leave blank to auto-resolve."
+                "Choose the matching config file (usually config.json) for a Transformer, UNet or VAE file. "
+                "Leave empty if the matching config is already in the local Hugging Face cache."
             ),
             allowed_modes={ParameterMode.PROPERTY},
             traits={
@@ -139,14 +142,17 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         )
         config_source_param.set_badge(
             variant="help",
-            title="Config Source",
+            title="Config File",
             message=(
-                "Accepted values:\n"
-                "- **Local path** — a `config.json` file, or a directory containing one "
-                "(use the picker, or type directly)\n"
-                "- **HF repo_id** — e.g. `black-forest-labs/FLUX.1-dev` "
-                "(the HuggingFace cache is checked, no download triggered)\n\n"
-                "Leave blank to auto-resolve via the warm HF cache for the detected model type."
+                "**What is `config.json`?** \nIt is a small json file that tells Griptape how to read the weights "
+                "in your single file. It is not the model itself.\n\n"
+                "**Using a single file?** \nOn **Build Pipeline**, the Transformer, Transformer 2, UNet and "
+                "VAE ports each have a badge with a link to their config file. Open the badge on the port this node "
+                "connects to, follow the link, then click **Download** on that page. This downloads only the config "
+                "file, not the full model. Back here, click **Config** and select the downloaded file. "
+                "The config must come from the same model as your single file.\n\n"
+                "Leave **Config** empty if the matching config is already in the local "
+                "Hugging Face cache."
             ),
         )
         self.add_parameter(config_source_param)
@@ -156,7 +162,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         # ------------------------------------------------------------------
         workspace_path = str(get_workspace_path())
         folder_path_param = Parameter(
-            name="folder_path",
+            name="component_folder",
             type="str",
             default_value="",
             tooltip="Absolute path to a diffusers-format component folder containing config.json + weights.",
@@ -185,7 +191,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
                 "- `diffusion_pytorch_model.bin`\n"
                 "- Sharded index (`diffusion_pytorch_model.safetensors.index.json` + shards)\n\n"
                 "**Not supported here:** a `.gguf` file next to `config.json`. "
-                "For GGUF weights, use **Single File** mode and point **Config Source** at "
+                "For GGUF weights, use **Single File** mode and point **Config** at "
                 "the folder (or its `config.json`)."
             ),
         )
@@ -236,7 +242,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
 
         self.add_parameter(
             Parameter(
-                name="component_output",
+                name="output_component",
                 type=default_artifact_type,
                 output_type=default_artifact_type,
                 default_value=None,
@@ -274,16 +280,19 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             skip_before_value_set=skip_before_value_set,
         )
 
+        if param_name == "component":
+            self._update_file_types_for_component()
+            self._update_config_settable()
+
         if initial_setup:
             return
 
         if param_name == "component":
             self._update_output_type_and_drop_connections()
-            self._update_source_type_choices(value)
-            self._update_file_types_for_component(value)
+            self._update_source_type_choices()
         if param_name == "source_type" and isinstance(value, str):
             self._apply_source_type_visibility(value)
-        if param_name != "component_output":
+        if param_name != "output_component":
             self._rebuild_output()
 
     def _apply_source_type_visibility(self, source_type: str) -> None:
@@ -295,10 +304,11 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             else:
                 for name in param_names:
                     self.hide_parameter_by_name(name)
+        self._update_config_settable()
         if source_type == _SOURCE_HF_REPO:
             self._repo_param.refresh_parameters()
 
-    def _update_source_type_choices(self, component_display_name: str) -> None:
+    def _update_source_type_choices(self) -> None:
         """Restrict source_type choices based on the selected component.
 
         Tokenizers cannot be loaded from a single file — remove that option
@@ -308,8 +318,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         if source_type_param is None:
             return
 
-        component_slot = _LOADABLE_COMPONENTS.get(component_display_name, "")
-        is_tokenizer = slot_component_kind(component_slot) == "tokenizer"
+        is_tokenizer = self._selected_component_kind() == "tokenizer"
 
         new_choices = [_SOURCE_LOCAL_FOLDER, _SOURCE_HF_REPO] if is_tokenizer else _SOURCE_TYPE_CHOICES
 
@@ -323,9 +332,28 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         else:
             self.set_parameter_value("source_type", current_source)
 
-    def _update_file_types_for_component(self, component_display_name: str) -> None:
-        component_slot = _LOADABLE_COMPONENTS.get(component_display_name, "")
-        is_text_encoder = slot_component_kind(component_slot) == "text_encoder"
+    def _is_text_encoder_selected(self) -> bool:
+        return self._selected_component_kind() == "text_encoder"
+
+    def _selected_component_kind(self) -> str | None:
+        component_slot = _LOADABLE_COMPONENTS.get(self.get_parameter_value("component"))
+        if component_slot is None:
+            return None
+        return slot_component_kind(component_slot)
+
+    def _update_config_settable(self) -> None:
+        """Hide Config for a text encoder and make it unsettable, so it cannot be set even if the UI shows it."""
+        config_source_param = self.get_parameter_by_name("config")
+        if config_source_param is None:
+            return
+        is_text_encoder = self._is_text_encoder_selected()
+        config_source_param.settable = not is_text_encoder
+        if is_text_encoder:
+            # transformers builds a GGUF text encoder's config from the file, so there is nothing to set.
+            self.hide_parameter_by_name("config")
+
+    def _update_file_types_for_component(self) -> None:
+        is_text_encoder = self._is_text_encoder_selected()
         self._file_path_param.set_file_types(_TEXT_ENCODER_FILE_TYPES if is_text_encoder else _SINGLE_FILE_TYPES)
 
     def _update_output_type_and_drop_connections(self) -> None:
@@ -341,7 +369,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         component_slot = _LOADABLE_COMPONENTS[component_display_name]
         new_artifact_type = slot_artifact_type_name(component_slot)
 
-        output_param = self.get_parameter_by_name("component_output")
+        output_param = self.get_parameter_by_name("output_component")
         if output_param is None:
             return
 
@@ -352,7 +380,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         # Drop any existing outgoing connections - they're now type-incompatible
         drop_outgoing_connections(
             self,
-            "component_output",
+            "output_component",
             reason=f"component type changed to {new_artifact_type}",
         )
 
@@ -398,9 +426,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
 
     def _validate_single_file(self) -> list[Exception]:
         errors: list[Exception] = []
-        component_display_name = self.get_parameter_value("component")
-        component_slot = _LOADABLE_COMPONENTS.get(component_display_name, "")
-        if slot_component_kind(component_slot) == "tokenizer":
+        if self._selected_component_kind() == "tokenizer":
             errors.append(
                 ValueError(
                     "Attempted to run LoadComponent. Failed because Single File mode is not supported "
@@ -419,13 +445,23 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             errors.append(
                 FileNotFoundError(f"Attempted to run LoadComponent. Failed because no file exists at '{file_path}'.")
             )
+            return errors
+
+        if self._is_text_encoder_selected() and file_path.suffix.lower() not in _TEXT_ENCODER_FILE_TYPES:
+            errors.append(
+                ValueError(
+                    f"Attempted to run LoadComponent. Failed with file_path='{file_path}' because a text encoder "
+                    f"loaded from a single file must be a {' or '.join(_TEXT_ENCODER_FILE_TYPES)} file. "
+                    f"Use Local Folder or HuggingFace Repo for other formats."
+                )
+            )
         return errors
 
     def _validate_local_folder(self) -> list[Exception]:
         errors: list[Exception] = []
-        raw_folder_path = self.get_parameter_value("folder_path")
+        raw_folder_path = self.get_parameter_value("component_folder")
         if not isinstance(raw_folder_path, str) or not raw_folder_path:
-            errors.append(ValueError("Attempted to run LoadComponent. Failed because folder_path is empty."))
+            errors.append(ValueError("Attempted to run LoadComponent. Failed because component_folder is empty."))
             return errors
 
         folder_path = Path(expand_path_macros(raw_folder_path)).absolute()
@@ -443,14 +479,12 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             )
             return errors
 
-        component_display_name = self.get_parameter_value("component")
-        component_slot = _LOADABLE_COMPONENTS.get(component_display_name, "")
-        if slot_component_kind(component_slot) == "tokenizer":
+        if self._selected_component_kind() == "tokenizer":
             config_file = folder_path / "tokenizer_config.json"
             if not config_file.is_file():
                 errors.append(
                     FileNotFoundError(
-                        f"Attempted to run LoadComponent. Failed with folder_path='{folder_path}' "
+                        f"Attempted to run LoadComponent. Failed with component_folder='{folder_path}' "
                         f"because it does not contain a 'tokenizer_config.json' file. Pick a "
                         f"diffusers-format tokenizer folder (e.g. '.../FLUX.1-dev/tokenizer/')."
                     )
@@ -460,7 +494,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             if not config_file.is_file():
                 errors.append(
                     FileNotFoundError(
-                        f"Attempted to run LoadComponent. Failed with folder_path='{folder_path}' "
+                        f"Attempted to run LoadComponent. Failed with component_folder='{folder_path}' "
                         f"because it does not contain a 'config.json' file. Pick a diffusers-format "
                         f"component folder (e.g. '.../FLUX.1-dev/transformer/')."
                     )
@@ -500,7 +534,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
     def _rebuild_output(self) -> None:
         component_display_name = self.get_parameter_value("component")
         if component_display_name not in _LOADABLE_COMPONENTS:
-            self.set_parameter_value("component_output", None)
+            self.set_parameter_value("output_component", None)
             return
 
         component_slot = _LOADABLE_COMPONENTS[component_display_name]
@@ -515,7 +549,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         else:
             artifact = None
 
-        self.set_parameter_value("component_output", artifact)
+        self.set_parameter_value("output_component", artifact)
 
     def _get_artifact_class(self, component_slot: str) -> type[ModelComponentArtifact]:
         kind = slot_component_kind(component_slot)
@@ -531,11 +565,12 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             return None
 
         file_path = self._file_path_param.get_file_path()
-        raw_config_source = self.get_parameter_value("config_source")
-        if isinstance(raw_config_source, str) and raw_config_source:
-            config_source = expand_path_macros(raw_config_source)
-        else:
-            config_source = None
+        # A Text Encoder reads its config from the GGUF, so a Config value left over from another component is ignored.
+        config_source = None
+        if not self._is_text_encoder_selected():
+            raw_config_source = self.get_parameter_value("config")
+            if isinstance(raw_config_source, str) and raw_config_source:
+                config_source = expand_path_macros(raw_config_source)
 
         load_id = _compute_load_id(
             source_type=_SOURCE_SINGLE_FILE,
@@ -557,7 +592,7 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         )
 
     def _build_local_folder_artifact(self, component_slot: str) -> ModelComponentArtifact | None:
-        raw_folder_path = self.get_parameter_value("folder_path")
+        raw_folder_path = self.get_parameter_value("component_folder")
         if not isinstance(raw_folder_path, str) or not raw_folder_path:
             return None
 

@@ -115,13 +115,21 @@ class LatentPipelineTypeParameters(ABC):
     def pipeline_types(self) -> list[str]:
         return list(self.pipeline_type_dict.keys())
 
-    def set_pipeline_type_pipeline_params(self, pipeline_type: str) -> None:
-        try:
-            self._pipeline_type_pipeline_params = self.pipeline_type_dict[pipeline_type](self._node)
-        except KeyError as e:
-            msg = f"Unsupported pipeline type: {pipeline_type}"
+    def raise_if_unsupported_pipeline_type(self, pipeline_type: str) -> None:
+        if pipeline_type not in self.pipeline_type_dict:
+            provider = self._node.get_parameter_value("provider")
+            valid_pipeline_types = ", ".join(self.pipeline_types)
+            msg = (
+                f"Attempted to set pipeline_type on '{self._node.name}'. Failed with pipeline_type='{pipeline_type}' "
+                f"because provider='{provider}' does not support it. Valid pipeline types: {valid_pipeline_types}."
+            )
             logger.error(msg)
-            raise ValueError(msg) from e
+            raise ValueError(msg)
+
+    def set_pipeline_type_pipeline_params(self, pipeline_type: str) -> None:
+        self.raise_if_unsupported_pipeline_type(pipeline_type)
+
+        self._pipeline_type_pipeline_params = self.pipeline_type_dict[pipeline_type](self._node)
 
     def bind_pipeline_type_choices(self) -> None:
         """Offer this provider's pipeline types on the node's pipeline_type parameter, changing only the node.
@@ -284,8 +292,8 @@ class LatentHunyuanVideo15PipelineTypeParameters(LatentPipelineTypeParameters):
         return (
             "- `HunyuanVideo15Pipeline` — Text-to-video generation (Tencent HunyuanVideo 1.5).\n"
             "- `HunyuanVideo15ImageToVideoPipeline` — Image-to-video. Requires a dedicated I2V checkpoint. \n\n"
-            "For first-frame conditioning, connect a Reference Media node to the "
-            "`conditioning_images` input of Generate Latent."
+            "For first-frame conditioning, connect a Set Reference Media node to the "
+            "`reference_images` input of Generate Latent."
         )
 
     @classmethod
@@ -425,8 +433,8 @@ class LatentWanPipelineTypeParameters(LatentPipelineTypeParameters):
             "- `WanAnimate2Pipeline` — WAN Animate 2: animates a character image with the motion of "
             "an ordinary driving video. Long videos run in overlapping segments. The distilled checkpoint "
             "defaults to 10 steps with no classifier-free guidance.\n\n"
-            "For first/last-frame conditioning, connect a Reference Media node to the "
-            "`conditioning_images` input of Generate Latent."
+            "For first/last-frame conditioning, connect a Set Reference Media node to the "
+            "`reference_images` input of Generate Latent."
         )
 
     @classmethod

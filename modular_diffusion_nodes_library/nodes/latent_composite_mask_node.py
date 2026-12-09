@@ -49,7 +49,7 @@ class LatentCompositeMaskNode(SuccessFailureExecutionMixin, SuccessFailureNode):
     """Composite a source latent onto a destination latent with an optional mask blend.
 
     - Place *source_latent* onto *destination_latent* at pixel offset (x_offset, y_offset).
-    - If a *mask_image* is supplied, use the chosen channel as a blend weight
+    - If a *mask* is supplied, use the chosen channel as a blend weight
       (white = source, black = destination).
     - With *resize_source* enabled the source is rescaled to the destination latent size
       before compositing.
@@ -141,7 +141,7 @@ class LatentCompositeMaskNode(SuccessFailureExecutionMixin, SuccessFailureNode):
 
         self.add_parameter(
             Parameter(
-                name="mask_image",
+                name="mask",
                 input_types=["ImageUrlArtifact"],
                 type="ImageUrlArtifact",
                 tooltip=(
@@ -357,7 +357,7 @@ class LatentCompositeMaskNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             source = F.interpolate(source, size=(dest_h, dest_w), mode="bilinear", align_corners=False)
             src_h, src_w = dest_h, dest_w
 
-        mask_image_artifact = self.get_parameter_value("mask_image")
+        mask_image_artifact = self.get_parameter_value("mask")
         channel = self.get_parameter_value("channel")
 
         if mask_image_artifact is not None:

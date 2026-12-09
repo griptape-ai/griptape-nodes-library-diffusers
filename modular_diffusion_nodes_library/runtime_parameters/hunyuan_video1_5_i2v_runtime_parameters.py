@@ -30,14 +30,14 @@ class HunyuanVideo15ImageToVideoPipelineRuntimeParameters(DiffusionPipelineRunti
         super().__init__(node)
         self._media_gen_conditioning_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="conditioning_images",
+            param_name="reference_images",
             accepted_modes=(ConditioningMode.IMAGE,),
-            tooltip="First-frame conditioning image for HunyuanVideo I2V, from a Reference Media node.",
+            tooltip="First-frame conditioning image for HunyuanVideo I2V, from a Set Reference Media node.",
             badge_title="First-frame conditioning image",
             badge_message=(
-                "Connect a **Reference Media** node here to supply the start frame "
+                "Connect a **Set Reference Media** node here to supply the start frame "
                 "for image-to-video generation. Only **image**-mode payloads are accepted.\n\n"
-                "**Tip:** You can also connect an image directly — without a Reference Media node — "
+                "**Tip:** You can also connect an image directly — without a Set Reference Media node — "
                 "for single first-frame conditioning (frame index **0**)."
             ),
         )

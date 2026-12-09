@@ -10,7 +10,7 @@ A pipeline is a model that has been loaded, together with its settings, so the o
 Every workflow follows the same path:
 
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model and outputs the pipeline.
-2. [Create Noise Latent](../nodes/NoiseLatentNode.md) makes a random starting point, or [Encode Media](../nodes/VaeEncodeNode.md) turns an image or video of yours into one.
+2. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the size of the starting point, and Generate Latent fills it with random noise. Or [Encode Media](../nodes/VaeEncodeNode.md) turns an image or video of yours into one.
 3. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) cleans the noise out of that starting point, step by step, to match your prompt.
 4. [Decode Media](../nodes/VaeDecodeNode.md) turns the result back into an image or video.
 
@@ -49,6 +49,8 @@ Building reads the model files from your disk. It does not download anything. Do
 These settings help a large model fit on your graphics card. They appear when `memory_optimization_strategy` is `Manual`, which is the default. `Automatic` hides them and chooses settings from the graphics card memory available. On an NVIDIA card, `Automatic` moves the whole pipeline to the graphics card when it fits with 20% spare. If it does not fit, it tries fp8 layerwise casting on the transformer where the model supports it. It then uses model CPU offload if the largest part fits with 20% spare, and sequential CPU offload if not. It always turns on VAE slicing and tiling, and it turns on attention slicing when the card has less than 8 GB free. If the pipeline is still too big after the offload step, `Automatic` stops there and the run can fail with an out-of-memory error. On a Mac, it turns on VAE slicing only when the model does not fit in memory.
 
 MiniMax-H3, Flux3 and WAN Animate 2 manage their own memory. `quantization_mode`, `transformer_layerwise_casting` and `cpu_offload_strategy` do nothing for them. Their notes are in [Build Pipeline by model](build-pipeline-by-model.md).
+
+The Diffusion Library and the Advanced Media Library each keep their own pipeline cache. Using both in the same session can hold two copies of a model's weights in memory at once, which makes an out-of-memory error more likely. Stick to one library per session where you can, or use [Clear Pipeline Cache](../nodes/ClearPipelineCacheNode.md) and the settings below to free up memory before switching.
 
 A model's weights are the numbers it learned in training. Some settings below store them in a more compact form to save memory.
 

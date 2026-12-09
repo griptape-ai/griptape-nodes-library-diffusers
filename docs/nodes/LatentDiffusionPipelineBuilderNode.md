@@ -26,7 +26,7 @@ Qwen Image 2.1 is the `QwenImage21Pipeline` type under the `Qwen` provider, with
 ## Where it fits
 
 ```text
-[Build Pipeline] → Create Noise Latent → Generate Latent → Decode Media
+[Build Pipeline] → Create Empty Latent → Generate Latent → Decode Media
 ```
 
 ## Preview
@@ -35,7 +35,7 @@ Qwen Image 2.1 is the `QwenImage21Pipeline` type under the `Qwen` provider, with
 
 ## Example
 
-You are generating a clean plate with Flux. Set `provider` to `Flux`, `pipeline_type` to `FluxPipeline` and pick the Flux checkpoint in `model`. Connect `pipeline` to Create Noise Latent, Generate Latent and Decode Media. All three share the one loaded model. Set `provider` first, because changing it returns `pipeline_type` and the model settings to their defaults.
+You are generating a clean plate with Flux. Set `provider` to `Flux`, `pipeline_type` to `FluxPipeline` and pick the Flux checkpoint in `model`. Connect `pipeline` to Create Empty Latent, Generate Latent and Decode Media. All three share the one loaded model. Set `provider` first, because changing it returns `pipeline_type` and the model settings to their defaults.
 
 ## Parameters
 
@@ -65,7 +65,7 @@ Connect one or more [Load LoRA](LoadLora.md) nodes. They are fused into the mode
 
 ### component_overrides
 
-Shown as **Component Overrides**. A group of ports, one per part of the model, such as [Transformer or UNet](../guides/what-is-a-transformer.md), [VAE](../guides/what-is-a-vae.md), [Text Encoder or Tokenizer](../guides/what-is-a-text-encoder.md) or [Scheduler](../guides/what-is-a-scheduler.md). Connect a [Load Component](LoadComponent.md) node to a port to replace that part of the model with your own weights. MiniMax-H3, Flux3 and WAN Animate 2 have no ports. Messages for replacements that do not fit are in [Component overrides](../guides/how-pipelines-work.md#component-overrides).
+Shown as **Component Overrides**. A group of ports, one per part of the model, such as [Transformer or UNet](../guides/what-is-a-transformer.md), [VAE](../guides/what-is-a-vae.md), [Text Encoder or Tokenizer](../guides/what-is-a-text-encoder.md) or [Scheduler](../guides/what-is-a-scheduler.md). Connect a [Load Component](LoadComponent.md) node to a port to replace that part of the model with your own weights. A note on the group explains what an override does. On the Transformer, UNet and VAE ports, a note explains what a config file is and links to the right one on Hugging Face for your model. If a replacement file is loaded with a different model's config than the one you picked, a warning appears in `logs`. MiniMax-H3, Flux3 and WAN Animate 2 have no ports. Messages for replacements that do not fit are in [Component overrides](../guides/how-pipelines-work.md#component-overrides).
 
 ### pipeline
 

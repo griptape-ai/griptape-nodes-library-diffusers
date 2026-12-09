@@ -12,19 +12,19 @@ You want a generated video or edited image to follow footage you already have. F
 ## Where it fits
 
 ```text
-Build Pipeline ───────────────────────────────┐
-                                              ├─→ Generate Latent → Decode
-Load Image (first) ───┐                       │
-Load Image (last)  ───┴→ [Reference Media] ───┘
+Build Pipeline ───────────────────────────────────┐
+                                                  ├─→ Generate Latent → Decode
+Load Image (first) ───┐                           │
+Load Image (last)  ───┴→ [Set Reference Media] ───┘
 ```
 
 ## What it needs
 
 - Connect the pipeline to this node first. The inputs change to the layout that suits that model.
 - Fill every image or video input the node shows. A missing one stops the run with a message.
-- Connect the same pipeline to Generate Latent. The input that takes `conditioning` appears there once the pipeline is connected. Its name depends on the model, for example `conditioning_images` for WAN Image-to-Video, `media_conditions` for LTX and LTX2, `source_media` for WAN VACE, `reference_images` for Flux2 and `references` for MiniMax-H3 ref2va.
+- Connect the same pipeline to Generate Latent. The input that takes `output_reference_media` appears there once the pipeline is connected. Its name depends on the model: `reference_images` for image-only models such as WAN Image-to-Video, Flux2 and Qwen Edit, `reference_media` for models that take images or video such as LTX, LTX2, MiniMax-H3 ref2va and WAN VACE, and `source_media` for the WAN VACE source video.
 
-![Reference Media](../assets/nodes/media-gen-conditioning.png)
+![Set Reference Media](../assets/nodes/media-gen-conditioning.png)
 
 ## What each pipeline offers
 
@@ -43,7 +43,7 @@ Load Image (last)  ───┴→ [Reference Media] ───┘
 | Qwen Image 2.1 | Images only, 0 to 10 images, with no strength or frame position. |
 | HunyuanVideo 1.5 Image-to-Video | First frame only, with no strength. |
 
-For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `references`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. Video audio is dropped.
+For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `reference_media`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. Video audio is dropped.
 
 A pipeline that does not support conditioning stops the run with a message.
 
@@ -51,17 +51,17 @@ A pipeline that does not support conditioning stops the run with a message.
 
 ### pipeline
 
-Optional. Connecting a pipeline swaps the inputs to that model's layout. When the layout changes, connections to image and video inputs that exist in the new layout, and to `conditioning`, are reconnected. Disconnecting the pipeline leaves the current layout as it is.
+Optional. Connecting a pipeline swaps the inputs to that model's layout. When the layout changes, connections to image and video inputs that exist in the new layout, and to `output_reference_media`, are reconnected. Disconnecting the pipeline leaves the current layout as it is.
 
-### mode
+### conditioning_type
 
-Shown as **Conditioning Mode**. Choose `image` or `video`. When the pipeline supports only one, only that choice is listed. Changing it rebuilds the inputs, so any images or video already connected to them are removed and the inputs start empty.
+Shown as **Conditioning Type**. Choose `image` or `video`. When the pipeline supports only one, only that choice is listed. Changing it rebuilds the inputs, so any images or video already connected to them are removed and the inputs start empty.
 
 ### image_preset
 
 Shown as **Preset**. A named arrangement of image slots. The choices and the default depend on the pipeline. **Custom** lets you set any number of images and place each one yourself. Named presets lock the frame positions: with First + Last, the first image is pinned to the first frame and the second to the last. Presets have no frame index fields. Changing the preset or the number of images rebuilds all image inputs, so set them before you connect images.
 
-### num_images
+### number_of_images
 
 Shown as **Number of Images**. How many image inputs to show. It is shown for **Custom**, and for pipelines that take any number of images (Flux2, Flux3, Qwen Edit, Qwen Image 2.1, MiniMax-H3 ref2va). Presets fix the count. The range is 0 to 8 with no pipeline connected, and differs for some pipelines (see the table). The default is the lowest number in the range.
 
@@ -81,7 +81,7 @@ Shown as **Strength**. Present for every image slot as `image_N_strength`. A val
 
 The conditioning video, shown in video mode. It is required in video mode.
 
-### frame_index
+### video_frame_index
 
 Shown as **Video Frame Index**. In video mode, the frame of the output where the conditioning video starts. The default is 0.
 
@@ -89,9 +89,9 @@ Shown as **Video Frame Index**. In video mode, the frame of the output where the
 
 In video mode, how strongly the video guides the result. A value from 0.0 to 1.0, default 1.0.
 
-### conditioning
+### output_reference_media
 
-Shown as **Conditioning Output**. The package of images or video with their frame positions and strengths. Connect it to the matching input on Generate Latent.
+Shown as **Reference Media Output**. The package of images or video with their frame positions and strengths. Connect it to the matching input on Generate Latent.
 
 ## Tips
 

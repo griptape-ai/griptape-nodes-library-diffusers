@@ -28,7 +28,7 @@ Load Image → [Load ControlNet] → Apply ControlNet → Generate Latent
 
 ## Example
 
-You have a depth pass from a 3D render of a set and want a painted look that keeps the layout. Load the depth pass, set `provider` to the model family of your pipeline, and pick a depth ControlNet in `controlnet_model`. Connect `control_net` to Apply ControlNet.
+You have a depth pass from a 3D render of a set and want a painted look that keeps the layout. Load the depth pass, set `provider` to the model family of your pipeline, and pick a depth ControlNet in `controlnet_model`. Connect `output_controlnet` to Apply ControlNet.
 
 ## Parameters
 
@@ -60,9 +60,9 @@ Every provider except Z-Image. Where in the denoising steps the ControlNet start
 
 Every provider except Z-Image. Where in the denoising steps the ControlNet stops applying, as a fraction from 0.0 to 1.0. The default is 1.0, which keeps the guide image active to the last step. Lower it to let the model fill in detail freely in the last steps.
 
-### control_net
+### output_controlnet
 
-The configured ControlNet. Connect it to the `control_nets` input of Apply ControlNet.
+The configured ControlNet. Connect it to the `controlnets` input of Apply ControlNet.
 
 ## See also
 

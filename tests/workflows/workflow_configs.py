@@ -114,7 +114,7 @@ def first_last_conditioning_overrides(
     """Retarget the first/last i2v template from WAN to another model.
 
     Switching the builder rebuilds the generate node's runtime params, which can rename the
-    conditioning input (e.g. LTX2's `media_conditions`) and drops the shipped connection. So:
+    conditioning input (e.g. LTX2's `reference_media`) and drops the shipped connection. So:
     drop the builder->conditioning pipeline link first, retarget the builder, then re-wire the
     conditioning output to the new model's conditioning input.
     """
@@ -128,7 +128,7 @@ def first_last_conditioning_overrides(
         *builder_overrides(provider, pipeline_type, repo),
         ConnectOverride(
             source_node_name=CONDITIONING_NODE_NAME,
-            source_parameter_name="conditioning",
+            source_parameter_name="output_reference_media",
             target_node_name=GENERATE_NODE_NAME,
             target_parameter_name=conditioning_param,
         ),
@@ -383,7 +383,7 @@ WORKFLOW_CONFIGS: dict[str, tuple[WorkflowConfig, ...]] = {
             config_id="ltx-0.9.7-distilled",
             repos=("Lightricks/LTX-Video-0.9.7-distilled",),
             overrides=first_last_conditioning_overrides(
-                "LTX", "LTXPipeline", "Lightricks/LTX-Video-0.9.7-distilled", conditioning_param="media_conditions_0"
+                "LTX", "LTXPipeline", "Lightricks/LTX-Video-0.9.7-distilled", conditioning_param="reference_media_0"
             ),
             enable_auto_resize=True,
         ),
@@ -391,7 +391,7 @@ WORKFLOW_CONFIGS: dict[str, tuple[WorkflowConfig, ...]] = {
             config_id="ltx2-distilled",
             repos=("dg845/LTX-2.3-Distilled-Diffusers",),
             overrides=first_last_conditioning_overrides(
-                "LTX2", "LTX2Pipeline", "dg845/LTX-2.3-Distilled-Diffusers", conditioning_param="media_conditions_0"
+                "LTX2", "LTX2Pipeline", "dg845/LTX-2.3-Distilled-Diffusers", conditioning_param="reference_media_0"
             ),
             enable_auto_resize=True,
         ),
@@ -403,7 +403,7 @@ WORKFLOW_CONFIGS: dict[str, tuple[WorkflowConfig, ...]] = {
                     "MiniMax-H3",
                     "MiniMaxH3ModularPipeline",
                     "MiniMaxAI/MiniMax-H3",
-                    conditioning_param="conditioning_images",
+                    conditioning_param="reference_images",
                 ),
                 ParamOverride("Create Noise Latents", "num_frames", 124),
             ),
@@ -417,7 +417,7 @@ WORKFLOW_CONFIGS: dict[str, tuple[WorkflowConfig, ...]] = {
                     "HunyuanVideo 1.5",
                     "HunyuanVideo15ImageToVideoPipeline",
                     "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-480p_i2v_distilled",
-                    conditioning_param="conditioning_images",
+                    conditioning_param="reference_images",
                 ),
                 ParamOverride("Media Generation Conditioning", "image_preset", "First frame"),
                 ConnectOverride(

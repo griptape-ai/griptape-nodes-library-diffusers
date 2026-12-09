@@ -33,7 +33,7 @@ class DecodeHdrNode(VaeDecodeNode):
     def _additional_parameters(self) -> None:
         self.add_parameter(
             Parameter(
-                name="raw_media",
+                name="output_raw_media",
                 type="FloatMediaArtifact",
                 output_type="FloatMediaArtifact",
                 allowed_modes={ParameterMode.OUTPUT},
@@ -93,7 +93,7 @@ class DecodeHdrNode(VaeDecodeNode):
             return
 
         frames = output[0] if output.ndim == 5 else output
-        self.parameter_output_values["raw_media"] = FloatMediaArtifact(frames)
+        self.parameter_output_values["output_raw_media"] = FloatMediaArtifact(frames)
         tone_mapping = self.get_parameter_value("tone_mapping") or DEFAULT_TONE_MAPPING
         audio_output = None
         if audio is not None and audio_sample_rate is not None:
@@ -120,7 +120,7 @@ class DecodeHdrNode(VaeDecodeNode):
             return
 
         frame = output[0] if output.ndim == 4 else output
-        self.parameter_output_values["raw_media"] = FloatMediaArtifact(frame)
+        self.parameter_output_values["output_raw_media"] = FloatMediaArtifact(frame)
         tone_mapping = self.get_parameter_value("tone_mapping") or DEFAULT_TONE_MAPPING
         display = self._to_display_range(frame, tone_mapping)
         pil_image = Image.fromarray((display * 255 + 0.5).clip(0, 255).astype(np.uint8), mode="RGB")

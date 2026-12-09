@@ -18,7 +18,7 @@ Build Pipeline → Encode Media → [Estimate Pipeline Memory]
 ## What it needs
 
 - A pipeline from [Build Pipeline](LatentDiffusionPipelineBuilderNode.md).
-- A latent at the size you will generate with, from [Create Noise Latent](NoiseLatentNode.md), [Encode Media](VaeEncodeNode.md) or similar. Its shape sets the working-memory estimate. Without a pipeline or a latent the node reports a failed status with a message and shows no estimate.
+- A latent at the size you will generate with, from [Create Empty Latent](EmptyLatentNode.md), [Encode Media](VaeEncodeNode.md) or similar. Its shape sets the working-memory estimate. Without a pipeline or a latent the node reports a failed status with a message and shows no estimate.
 
 ![Estimate Pipeline Memory](../assets/nodes/estimate-pipeline-memory.png)
 
@@ -28,13 +28,13 @@ Build Pipeline → Encode Media → [Estimate Pipeline Memory]
 
 The pipeline to measure.
 
-### latent
+### input_latent
 
-Shown as **input_latent**. Its shape gives the token count and resolution used for the working-memory estimate of the denoiser and the VAE.
+Its shape gives the token count and resolution used for the working-memory estimate of the denoiser and the VAE.
 
 ### memory_breakdown
 
-A read-only bar and list inside the node. It shows each part's weights, working memory and total. The estimated peak is shown separately. The peak accounts for CPU offload, for steps that do not overlap in time, and for 20% of safety headroom. Weights come from the loaded model when it is already loaded, and from the model's configuration when it is not, and in both cases reflect the chosen precision and quantization. Working memory is calculated from the latent's shape.
+A read-only bar and list inside the node. It shows each part's weights, working memory and total. The bar total uses the largest of the component total, estimated peak, and total GPU/MPS memory budget when reported. The estimated peak is also shown separately. When the estimate exceeds the total device memory budget, the node shows the shortfall in red with a warning icon. The peak accounts for CPU offload, for steps that do not overlap in time, and for 20% of safety headroom. Weights come from the loaded model when it is already loaded, and from the model's configuration when it is not, and in both cases reflect the chosen precision and quantization. Working memory is calculated from the latent's shape.
 
 The node shows a warning for any part where only weights could be estimated. This happens for a component the estimator does not recognize, or a model config that cannot be read.
 

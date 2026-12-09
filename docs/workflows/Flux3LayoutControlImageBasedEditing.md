@@ -9,7 +9,7 @@ This workflow edits an image you load with Flux3. Instead of a written prompt, y
 
 1. A Load Image node supplies your image.
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model, with a prompt upsampler selected.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the image size and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the image size. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) receives your image on `reference_images`, reads the list entry from a Text Input node and runs 16 steps.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.
 
@@ -47,6 +47,6 @@ The layout takes effect only when a prompt upsampler is selected on Build Pipeli
 
 ## Tips
 
-- Add Noise is off on Generate Latent, so the seed that matters is the one on Create Noise Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- Add Noise is on in Generate Latent, which adds the noise to the blank latent, so the seed that matters is the one on Generate Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - Generate Latent takes up to 10 image inputs on `reference_images`. Video is not supported.
 - To place new items without a source image, see [Flux3LayoutControlText2Image](Flux3LayoutControlText2Image.md).

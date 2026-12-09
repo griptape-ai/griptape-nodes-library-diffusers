@@ -24,6 +24,9 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_factory impo
 # Entries are sourced from ``diffusers.loaders.single_file_utils`` -
 # specifically the branches inside ``infer_diffusers_model_type`` and the
 # ``DIFFUSERS_DEFAULT_PIPELINE_PATHS`` table.
+#
+# Also decides which config a single file can get (policy: ``config_resolver`` docstring). Register a new
+# pipeline's single-file variants together, default variant first.
 MODEL_TYPE_TO_PIPELINE_TYPE: dict[str, str] = {
     # Flux family (Black Forest Labs).
     "flux-dev": "FluxPipeline",
@@ -74,6 +77,11 @@ if _unregistered_pipelines:
         f"{_unregistered_pipelines}. Offending entries: {_offending}."
     )
     raise RuntimeError(_msg)
+
+
+def model_types_for_pipeline(pipeline_name: str) -> tuple[str, ...]:
+    """Return the ``model_type`` strings registered for the pipeline named ``pipeline_name``, default variant first."""
+    return tuple(model_type for model_type, owner in MODEL_TYPE_TO_PIPELINE_TYPE.items() if owner == pipeline_name)
 
 
 def get_component_class(pipeline_cls: type, component: str) -> type:
