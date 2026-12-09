@@ -34,7 +34,7 @@ Its shape gives the token count and resolution used for the working-memory estim
 
 ### memory_breakdown
 
-A read-only bar and list inside the node. It shows each part's weights, working memory and total. The estimated peak is shown separately. The peak accounts for CPU offload, for steps that do not overlap in time, and for 20% of safety headroom. Weights come from the loaded model when it is already loaded, and from the model's configuration when it is not, and in both cases reflect the chosen precision and quantization. Working memory is calculated from the latent's shape.
+A read-only bar and list inside the node. It shows each part's weights, working memory and total. The bar total uses the largest of the component total, estimated peak, and total GPU/MPS memory budget when reported. The estimated peak is also shown separately. When the estimate exceeds the total device memory budget, the node shows the shortfall in red with a warning icon. The peak accounts for CPU offload, for steps that do not overlap in time, and for 20% of safety headroom. Weights come from the loaded model when it is already loaded, and from the model's configuration when it is not, and in both cases reflect the chosen precision and quantization. Working memory is calculated from the latent's shape.
 
 The node shows a warning for any part where only weights could be estimated. This happens for a component the estimator does not recognize, or a model config that cannot be read.
 
