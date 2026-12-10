@@ -1,8 +1,6 @@
-- `estimate-workflow-memory` now rebuilds each pipeline from the workflow's Build Pipeline settings
-  and connections instead of the pipeline value saved on its nodes, and estimates each Generate
-  Latent node with the pipeline wired into it, so the estimate matches what the workflow will run.
-  Workflows that use Apply ControlNet or Apply Runtime LoRA, multi-stage workflows, and fully custom
-  pipelines are now estimated in full; before, they failed or reported only one stage. A setting
-  wired from another node is read through its wire; one that only exists when the workflow runs,
-  such as a Start Flow input, now stops the estimate with a message naming it, so preconfigured
-  workflows are no longer estimated from values saved on their last run.
+- `estimate-workflow-memory` now rebuilds each pipeline from the workflow's nodes and connections
+  instead of the pipeline saved from its last run, and estimates every Generate Latent and Estimate
+  Pipeline Memory node that starts from Create Noise Latent or Create Empty Latent, including ones
+  behind Apply ControlNet, Apply Runtime LoRA or node groups. Generations that start from Encode
+  Media are skipped with a warning, and a setting wired from Start Flow stops the estimate with a
+  message naming it, unless it is a size given with `--width`, `--height` or `--num-frames`.

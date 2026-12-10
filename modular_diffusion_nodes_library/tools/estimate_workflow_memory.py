@@ -42,6 +42,7 @@ def _resolve_dimensions(
     width: int | None,
     height: int | None,
     num_frames: int | None,
+    is_video: bool,
 ) -> tuple[int, int, int | None]:
     if (width is None) != (height is None):
         raise WorkflowExtractionError("--width and --height must be supplied together.")
@@ -50,6 +51,14 @@ def _resolve_dimensions(
     resolved_frames = num_frames if num_frames is not None else dimensions.num_frames
     if resolved_width is None or resolved_height is None:
         msg = f"Could not determine width and height for noise node '{dimensions.node_name}'. Supply --width and --height."
+        if dimensions.missing_reason is not None:
+            msg = f"{msg} {dimensions.missing_reason}"
+        raise WorkflowExtractionError(msg)
+    if is_video and resolved_frames is None:
+        msg = (
+            f"Could not determine num_frames for noise node '{dimensions.node_name}', which a video pipeline "
+            "requires. Supply --num-frames."
+        )
         if dimensions.missing_reason is not None:
             msg = f"{msg} {dimensions.missing_reason}"
         raise WorkflowExtractionError(msg)
@@ -133,8 +142,10 @@ def _build_shape_only_pipe(artifact: DiffusionPipelineArtifact) -> Any:
     # Driver _create_modular_pipe() only needs a small placeholder for the
     # driver-specific branch (WAN T2V vs. WAN 2.2, for example). The resulting
     # modular pipeline is then populated with config-only components below.
+    # QwenImage-2.1 reads `config.sample_sigmas` to choose its Turbo blocks; an empty config picks the
+    # standard ones, which prepare the latent with the same step, so the shape is the same either way.
     driver_shell = driver_class.__new__(driver_class)
-    driver_shell._pipe = cast(Any, SimpleNamespace(transformer_2=None))  # noqa: SLF001
+    driver_shell._pipe = cast(Any, SimpleNamespace(transformer_2=None, config=SimpleNamespace()))  # noqa: SLF001
     driver_shell._modular_pipe = None  # noqa: SLF001
     pipeline_cls = resolve_pipeline_cls(artifact)
     try:
@@ -256,11 +267,13 @@ def estimate_workflow(
         *workflow.warnings,
     ]
     for target in workflow.targets:
+        is_video = _is_video_artifact(target.artifact)
         resolved_width, resolved_height, resolved_frames = _resolve_dimensions(
             target.dimensions,
             width=width,
             height=height,
             num_frames=num_frames,
+            is_video=is_video,
         )
         latent = _make_latent(target.artifact, resolved_width, resolved_height, resolved_frames)
         # An offline estimate never has a built pipeline to measure.
@@ -268,7 +281,7 @@ def estimate_workflow(
         estimate_data = estimate.to_dict()
         estimate_data.pop("pipeline_name", None)
         dimensions: dict[str, int | None] = {"width": resolved_width, "height": resolved_height}
-        if _is_video_artifact(target.artifact):
+        if is_video:
             dimensions["num_frames"] = resolved_frames
         results.append(
             {

@@ -46,7 +46,13 @@ from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec
 
 # Nodes that output a value typed on them, and the parameter holding it. A setting wired from one of
 # these is read from it; a setting wired from any other node is only known when the workflow runs.
-VALUE_NODE_PARAMETERS = {"IntegerInput": "integer", "FloatInput": "float", "BoolInput": "bool", "TextInput": "text"}
+VALUE_NODE_PARAMETERS = {
+    "IntegerInput": "integer",
+    "FloatInput": "float",
+    "BoolInput": "bool",
+    "TextInput": "text",
+    "JsonInput": "json",
+}
 
 # Parameter values the reader decodes, per node type. Everything else is skipped, so a saved output
 # the restricted unpickler rejects (a pipeline, an image, a ControlNet artifact) cannot block an estimate.
@@ -88,6 +94,15 @@ LORA_ACTIVATION_NODE_TYPE = "LoraActivationPipelineNode"
 NOISE_NODE_TYPES = frozenset({"NoiseLatentNode", "EmptyLatentNode"})
 GENERATE_NODE_TYPE = "DiffusionPipelineGenerateLatentNode"
 REROUTE_NODE_TYPE = "DotNode"
+# Node groups that run their members as a subflow. The engine routes every wire that crosses the
+# group's border through a proxy port on the group node: the outside wire goes into the port and the
+# port feeds the inside node, under the same name. A port nothing is wired into is the group's own,
+# such as a ForEach group's current item, and is not passed through. A node is a group when the
+# engine saved `is_node_group` in its metadata, or, for files saved without it, when its type is
+# one of the standard library's group types below.
+SUBFLOW_GROUP_NODE_TYPES = frozenset(
+    {"StandardSubflowNodeGroup", "ForEachGroupNode", "ForLoopGroupNode", "RetryGroupNode"}
+)
 # Estimate targets, the nodes that run a pipeline on a latent, and the name of their latent input.
 TARGET_LATENT_INPUTS = {
     GENERATE_NODE_TYPE: "input_latent",
@@ -100,16 +115,28 @@ PIPELINE_PASS_THROUGH_INPUTS = {
             *NOISE_NODE_TYPES,
             GENERATE_NODE_TYPE,
             "VaeDecodeNode",
+            "DecodeHdrNode",
             "VaeEncodeNode",
             "VaeMaskEncodeNode",
             "PipelineMemoryEstimateNode",
+            "MediaGenConditioningNode",
         ],
         "pipeline",
     ),
     REROUTE_NODE_TYPE: "value",
 }
-# Nodes whose output latent is the same size as their input latent, and that input.
-LATENT_PASS_THROUGH_INPUTS = {GENERATE_NODE_TYPE: "input_latent", REROUTE_NODE_TYPE: "value"}
+# Nodes whose output latent is the same size as their input latent, and that input. Latent math
+# requires both operands to have the same shape, Composite keeps the destination's shape, and Set
+# Latent Mask wraps its input latent with a mask.
+LATENT_PASS_THROUGH_INPUTS = {
+    GENERATE_NODE_TYPE: "input_latent",
+    REROUTE_NODE_TYPE: "value",
+    "SetLatentMaskNode": "input_latent",
+    "AddLatentsNode": "left_latent",
+    "SubtractLatentsNode": "left_latent",
+    "MultiplyLatentsNode": "left_latent",
+    "LatentCompositeMaskNode": "destination_latent",
+}
 
 
 class WorkflowExtractionError(ValueError):
@@ -135,7 +162,17 @@ class _RestrictedUnpickler(pickle.Unpickler):
 def _restricted_loads(payload: bytes) -> Any:
     try:
         return _RestrictedUnpickler(io.BytesIO(payload)).load()
-    except (EOFError, pickle.PickleError, ValueError, TypeError, ImportError, AttributeError) as error:
+    except (
+        EOFError,
+        pickle.PickleError,
+        ValueError,
+        TypeError,
+        ImportError,
+        AttributeError,
+        IndexError,
+        OverflowError,
+        MemoryError,
+    ) as error:
         msg = f"its pickle could not be decoded ({error})"
         raise _UnreadableValueError(msg) from error
 
@@ -204,6 +241,18 @@ class _CreatedNode:
     node_type: str
     # The name the editor shows, when the source gives one, e.g. "Create Noise Latents".
     label: str | None
+    # Whether the node is a group, whose wires pass through proxy ports. See SUBFLOW_GROUP_NODE_TYPES.
+    is_group: bool
+
+
+def _metadata_flag(metadata: ast.AST | None, key: str) -> bool:
+    """Return whether a literal metadata dict sets `key` to True. No other entry is evaluated."""
+    if not isinstance(metadata, ast.Dict):
+        return False
+    for key_node, value_node in zip(metadata.keys, metadata.values, strict=True):
+        if isinstance(key_node, ast.Constant) and key_node.value == key:
+            return isinstance(value_node, ast.Constant) and value_node.value is True
+    return False
 
 
 def _node_from_create_assignment(statement: ast.Assign) -> _CreatedNode | None:
@@ -229,7 +278,10 @@ def _node_from_create_assignment(statement: ast.Assign) -> _CreatedNode | None:
     label = None
     if isinstance(label_node, ast.Constant) and isinstance(label_node.value, str):
         label = label_node.value
-    return _CreatedNode(targets[0], node_type, label)
+    is_group = node_type in SUBFLOW_GROUP_NODE_TYPES or _metadata_flag(
+        _keyword_value(request, "metadata"), "is_node_group"
+    )
+    return _CreatedNode(targets[0], node_type, label, is_group)
 
 
 @dataclass(frozen=True)
@@ -261,6 +313,10 @@ class WorkflowMemoryInput:
 
 class _LatentSizeUnknownError(Exception):
     """The latent reaching an estimate target only gets its size when the workflow runs."""
+
+
+class _PipelineUntraceableError(Exception):
+    """The pipeline reaching an estimate target cannot be traced back to a Build Pipeline node."""
 
 
 @dataclass(frozen=True)
@@ -302,18 +358,19 @@ def extract_workflow(path: Path) -> WorkflowMemoryInput:
             continue
         try:
             noise_node = _noise_node_feeding(graph, node_name, latent_input)
-        except _LatentSizeUnknownError as reason:
+            chain = _pipeline_chain(graph, node_name)
+        except (_LatentSizeUnknownError, _PipelineUntraceableError) as reason:
             warnings.append(f"Skipped node {graph.label(node_name)}: {reason}.")
             continue
-        artifact = _chain_artifact(graph, _pipeline_chain(graph, node_name))
+        artifact = _chain_artifact(graph, chain)
         targets.append(WorkflowEstimateTarget(artifact, _dimensions(graph, noise_node)))
 
     if not targets:
         msg = " ".join(
             [
                 f"Attempted to find an estimate target in workflow '{path}'. Failed because no Generate Latent",
-                "or Estimate Pipeline Memory node gets its latent from a Create Noise Latent or Create Empty",
-                "Latent node.",
+                "or Estimate Pipeline Memory node can be traced back to both a Build Pipeline node and a",
+                "Create Noise Latent or Create Empty Latent node.",
                 *warnings,
             ]
         )
@@ -362,6 +419,9 @@ class _WorkflowGraph:
     # Wires followed upstream, e.g. node18_name.pipeline -> node0_name.pipeline.
     connections: list[_Connection]
 
+    # Group nodes, whose proxy ports hand on what is wired into them, e.g. {"node31_name"}.
+    group_nodes: frozenset[str]
+
     def label(self, node_name: str) -> str:
         """The node's name as the editor shows it, falling back to its name in the workflow source."""
         return f"'{self.node_labels.get(node_name, node_name)}'"
@@ -377,8 +437,11 @@ def _read_graph(path: Path, tree: ast.Module) -> _WorkflowGraph:
     nodes = _created_nodes(tree)
     node_types = {node.name: node.node_type for node in nodes}
     node_labels = {node.name: node.label for node in nodes if node.label}
+    group_nodes = frozenset(node.name for node in nodes if node.is_group)
     saved = _read_saved_values(tree, node_types, _literal_value_table(path, tree))
-    return _WorkflowGraph(path, node_types, node_labels, saved.values, saved.unreadable, _read_connections(tree))
+    return _WorkflowGraph(
+        path, node_types, node_labels, saved.values, saved.unreadable, _read_connections(tree), group_nodes
+    )
 
 
 def _setting(graph: _WorkflowGraph, node_name: str, parameter_name: str) -> _Setting:
@@ -419,27 +482,49 @@ def _wired_setting(graph: _WorkflowGraph, connection: _Connection, visited: set[
     return _Setting(value=graph.saved_values.get(source, {}).get(value_parameter))
 
 
+def _group_proxy_input(graph: _WorkflowGraph, connection: _Connection) -> _Connection | None:
+    """Return the wire into the group proxy port `connection` comes from, or None if it is not one."""
+    if connection.source_node not in graph.group_nodes:
+        return None
+    return graph.incoming(connection.source_node, connection.source_parameter)
+
+
 def _through_reroutes(graph: _WorkflowGraph, connection: _Connection) -> _Connection:
-    """Return the connection that feeds `connection` once reroute dots on the way are skipped."""
-    visited: set[str] = set()
-    while graph.node_types.get(connection.source_node) == REROUTE_NODE_TYPE:
-        reroute = connection.source_node
-        upstream = graph.incoming(reroute, "value")
-        if upstream is None or reroute in visited:
+    """Return the connection that feeds `connection` once reroute dots and group proxy ports are skipped."""
+    # Errors name the node whose input is being followed, not the last hop reached.
+    start_label = graph.label(connection.target_node)
+    visited: set[tuple[str, str]] = set()
+    while True:
+        source = connection.source_node
+        step = (source, connection.source_parameter)
+        if graph.node_types.get(source) == REROUTE_NODE_TYPE:
+            upstream = graph.incoming(source, "value")
+            if upstream is None:
+                msg = (
+                    f"Attempted to follow the wire into node {start_label} in workflow "
+                    f"'{graph.path}'. Failed because reroute node {graph.label(source)} on the way has no input."
+                )
+                raise WorkflowExtractionError(msg)
+        else:
+            upstream = _group_proxy_input(graph, connection)
+            if upstream is None:
+                break
+        if step in visited:
             msg = (
-                f"Attempted to follow the wire into node {graph.label(connection.target_node)} in workflow "
-                f"'{graph.path}'. Failed because reroute node {graph.label(reroute)} on the way has no input."
+                f"Attempted to follow the wire into node {start_label} in workflow "
+                f"'{graph.path}'. Failed because the wires loop back to node {graph.label(source)}."
             )
             raise WorkflowExtractionError(msg)
-        visited.add(reroute)
+        visited.add(step)
         connection = upstream
     return connection
 
 
-def _settings(graph: _WorkflowGraph, node_name: str) -> dict[str, Any]:
+def _settings(graph: _WorkflowGraph, node_name: str, only: frozenset[str] | None = None) -> dict[str, Any]:
     """Return the node's settings as they are before the workflow runs, following the wires into them.
 
     Raise if one of them has no value yet. LoRA list entries are left out: `_loras_feeding` reads those.
+    With `only`, settings outside it are not read, so a stale wire into one of them is ignored.
     """
     node_type = graph.node_types.get(node_name, "")
     wired = [
@@ -451,6 +536,8 @@ def _settings(graph: _WorkflowGraph, node_name: str) -> dict[str, Any]:
     settings: dict[str, Any] = {}
     for name in dict.fromkeys(names):
         if name.startswith(LORA_ENTRY_PREFIX):
+            continue
+        if only is not None and name not in only:
             continue
         setting = _setting(graph, node_name, name)
         if setting.unknown is not None:
@@ -482,9 +569,14 @@ def _walk_upstream(
     input_by_type: dict[str, str],
     stop_types: frozenset[str],
 ) -> list[str]:
-    """Return the wired path from the target through the first node with a stopping type."""
+    """Return the wired path from the target through the first node with a stopping type.
+
+    Group proxy ports are passed through. A path can enter and leave the same group, so a loop is a
+    node reached again through the same input.
+    """
     path = [target_node]
-    visited = {target_node}
+    # (node, the input the walk continues from); None for a node the walk stops at or cannot pass.
+    visited: set[tuple[str, str | None]] = {(target_node, input_name)}
     node_name = target_node
     node_type = graph.node_types[target_node]
     while node_type not in stop_types:
@@ -493,12 +585,15 @@ def _walk_upstream(
             raise _UpstreamWalkError("disconnected", node_name, input_name)
         node_name = connection.source_node
         node_type = graph.node_types.get(node_name, "")
-        if node_name in visited:
+        if _group_proxy_input(graph, connection) is not None:
+            next_input = connection.source_parameter
+        else:
+            next_input = input_by_type.get(node_type)
+        if (node_name, next_input) in visited:
             raise _UpstreamWalkError("cycle", node_name, input_name)
-        visited.add(node_name)
+        visited.add((node_name, next_input))
         path.append(node_name)
         if node_type not in stop_types:
-            next_input = input_by_type.get(node_type)
             if next_input is None:
                 raise _UpstreamWalkError("unsupported", node_name, input_name)
             input_name = next_input
@@ -540,6 +635,8 @@ def _pipeline_chain(graph: _WorkflowGraph, target_node: str) -> list[str]:
 
     Return any Apply ControlNet and Apply Runtime LoRA nodes closest to the target first,
     with the Pipeline Builder last. Skip pass-through nodes such as reroute dots.
+    Raises `_PipelineUntraceableError` when the input is unwired or passes through a node this
+    command cannot follow, so that only this target is skipped.
     """
     input_by_type = {
         **PIPELINE_PASS_THROUGH_INPUTS,
@@ -557,18 +654,25 @@ def _pipeline_chain(graph: _WorkflowGraph, target_node: str) -> list[str]:
     except _UpstreamWalkError as error:
         label = graph.label(error.node_name)
         if error.reason == "disconnected":
-            reason = f"the '{error.input_name}' input of node {label} is not connected."
-        elif error.reason == "cycle":
-            reason = f"its pipeline connections loop back to node {label}."
-        else:
-            node_type = graph.node_types.get(error.node_name, "")
-            reason = f"it passes through node {label} of unsupported type '{node_type}'."
+            msg = f"the '{error.input_name}' input of node {label} is not connected"
+            raise _PipelineUntraceableError(msg) from error
+        if error.reason == "cycle":
+            msg = (
+                f"Attempted to resolve the pipeline for node {graph.label(target_node)} in workflow "
+                f"'{graph.path}'. Failed because its pipeline connections loop back to node {label}."
+            )
+            raise WorkflowExtractionError(msg) from error
+        node_type = graph.node_types.get(error.node_name, "")
         msg = (
-            f"Attempted to resolve the pipeline for node {graph.label(target_node)} in workflow "
-            f"'{graph.path}'. Failed because {reason}"
+            f"its pipeline passes through node {label} of unsupported type '{node_type}', which this command "
+            "cannot trace back to a Build Pipeline node"
         )
-        raise WorkflowExtractionError(msg) from error
-    return [node for node in path[1:] if graph.node_types[node] not in PIPELINE_PASS_THROUGH_INPUTS]
+        raise _PipelineUntraceableError(msg) from error
+    return [
+        node
+        for node in path[1:]
+        if graph.node_types[node] not in PIPELINE_PASS_THROUGH_INPUTS and node not in graph.group_nodes
+    ]
 
 
 def _chain_artifact(graph: _WorkflowGraph, chain: list[str]) -> DiffusionPipelineArtifact:
@@ -658,10 +762,59 @@ def _loras_feeding(graph: _WorkflowGraph, node_name: str) -> dict[str, LoraSpec]
 
     loras: dict[str, LoraSpec] = {}
     for connection in connected_entries.values():
-        spec = _lora_from_load_lora_node(graph, node_name, connection)
-        # As in the nodes: the last entry wins when two entries name the same file.
-        loras[spec.path] = spec
+        sources = _list_item_sources(
+            graph, connection, list_node_types=LORA_LIST_NODE_TYPES, list_name="loras", visited=frozenset({node_name})
+        )
+        for source in sources:
+            spec = _lora_from_load_lora_node(graph, node_name, source)
+            loras[spec.path] = spec
     return loras
+
+
+def _list_item_sources(
+    graph: _WorkflowGraph,
+    connection: _Connection,
+    *,
+    list_node_types: frozenset[str],
+    list_name: str,
+    visited: frozenset[str],
+) -> list[_Connection]:
+    """Return the wires that deliver the items `connection` brings into a list, such as `loras`.
+
+    The list on a node in `list_node_types` is an input and an output, and the engine hands its value on:
+    the whole list from its own port, one entry from that entry's port. A list arriving at an entry adds
+    its items. So a wire from such a node is followed back to the wires into that list or entry.
+    """
+    connection = _through_reroutes(graph, connection)
+    source = connection.source_node
+    entry_prefix = f"{list_name}_"
+    is_list_port = connection.source_parameter == list_name or connection.source_parameter.startswith(entry_prefix)
+    if graph.node_types.get(source) not in list_node_types or not is_list_port:
+        return [connection]
+    if source in visited:
+        msg = (
+            f"Attempted to follow the '{list_name}' wires into node {graph.label(connection.target_node)} in workflow "
+            f"'{graph.path}'. Failed because they loop back to node {graph.label(source)}."
+        )
+        raise WorkflowExtractionError(msg)
+    if connection.source_parameter == list_name:
+        upstream = [
+            wire
+            for wire in graph.connections
+            if wire.target_node == source
+            and (wire.target_parameter == list_name or wire.target_parameter.startswith(entry_prefix))
+        ]
+    else:
+        entry_wire = graph.incoming(source, connection.source_parameter)
+        upstream = [entry_wire] if entry_wire is not None else []
+    sources: list[_Connection] = []
+    for wire in upstream:
+        sources.extend(
+            _list_item_sources(
+                graph, wire, list_node_types=list_node_types, list_name=list_name, visited=visited | {source}
+            )
+        )
+    return sources
 
 
 def _lora_from_load_lora_node(graph: _WorkflowGraph, node_name: str, connection: _Connection) -> LoraSpec:
@@ -684,7 +837,8 @@ def _lora_from_load_lora_node(graph: _WorkflowGraph, node_name: str, connection:
         )
         raise WorkflowExtractionError(msg)
     raw_lora = {
-        "path": _expand_component_path(file_path),
+        # As in Load LoRA, which emits the absolute path.
+        "path": str(Path(_expand_component_path(file_path)).absolute()),
         "weight": values.get("weight", 1.0),
         "trigger_phrase": values.get("trigger_phrase") or None,
     }
@@ -697,13 +851,25 @@ def _lora_from_load_lora_node(graph: _WorkflowGraph, node_name: str, connection:
 
 def _controlnet_models_feeding(graph: _WorkflowGraph, controlnet_builder_node: str) -> list[str]:
     """Follow the builder's `control_nets` inputs and return the selected ControlNet repository IDs."""
+    entry_wires = [
+        connection
+        for connection in graph.connections
+        if connection.target_node == controlnet_builder_node and connection.target_parameter.startswith("control_nets")
+    ]
+    sources: list[_Connection] = []
+    for connection in entry_wires:
+        sources.extend(
+            _list_item_sources(
+                graph,
+                connection,
+                list_node_types=frozenset({CONTROLNET_BUILDER_NODE_TYPE}),
+                list_name="control_nets",
+                visited=frozenset({controlnet_builder_node}),
+            )
+        )
     models: list[str] = []
-    for connection in graph.connections:
-        if connection.target_node != controlnet_builder_node:
-            continue
-        if not connection.target_parameter.startswith("control_nets"):
-            continue
-        source = _through_reroutes(graph, connection).source_node
+    for connection in sources:
+        source = connection.source_node
         source_type = graph.node_types.get(source, "")
         if source_type != "ControlNetNode":
             msg = (
@@ -735,13 +901,23 @@ def _component_overrides_feeding(graph: _WorkflowGraph, builder_node: str) -> di
     for connection in graph.connections:
         if connection.target_node != builder_node or not connection.target_parameter.startswith("component_"):
             continue
-        source = _through_reroutes(graph, connection).source_node
+        source_connection = _component_source(graph, connection)
+        # As in the builder node: an override port with nothing reaching it adds no override.
+        if source_connection is None:
+            continue
+        source = source_connection.source_node
         source_type = graph.node_types.get(source, "")
         if source_type == "LoadComponent":
-            artifact = _model_component_from_values(_settings(graph, source))
+            values = _source_type_settings(
+                graph, source, shared="component", groups=load_component_node._SOURCE_TYPE_PARAM_GROUPS
+            )
+            artifact = _model_component_from_values(values)
         elif source_type == "LoadSchedulerComponent":
             node = f"Load Scheduler node {graph.label(source)} in workflow '{graph.path}'"
-            artifact = _scheduler_component_from_values(_settings(graph, source), node)
+            values = _source_type_settings(
+                graph, source, shared="scheduler_class", groups=load_scheduler_component_node._SOURCE_TYPE_PARAM_GROUPS
+            )
+            artifact = _scheduler_component_from_values(values, node)
         else:
             msg = (
                 f"Attempted to read component overrides of pipeline builder {graph.label(builder_node)} in workflow "
@@ -753,6 +929,48 @@ def _component_overrides_feeding(graph: _WorkflowGraph, builder_node: str) -> di
         if artifact is not None:
             overrides[connection.target_parameter.removeprefix("component_")] = artifact
     return overrides
+
+
+def _component_source(graph: _WorkflowGraph, connection: _Connection) -> _Connection | None:
+    """Follow a wire into a `component_<slot>` port back to the node that loads the component.
+
+    A builder's `component_<slot>` ports are inputs and outputs, and the engine hands on what is wired
+    into them, so a wire from another builder is followed back through that builder's port. Return
+    None when a port on the way has nothing wired into it.
+    """
+    visited: set[str] = set()
+    connection = _through_reroutes(graph, connection)
+    while graph.node_types.get(connection.source_node) == PIPELINE_BUILDER_NODE_TYPE and (
+        connection.source_parameter.startswith("component_")
+    ):
+        builder = connection.source_node
+        if builder in visited:
+            msg = (
+                f"Attempted to follow the component wires into node {graph.label(connection.target_node)} in "
+                f"workflow '{graph.path}'. Failed because they loop back to node {graph.label(builder)}."
+            )
+            raise WorkflowExtractionError(msg)
+        visited.add(builder)
+        upstream = graph.incoming(builder, connection.source_parameter)
+        if upstream is None:
+            return None
+        connection = _through_reroutes(graph, upstream)
+    return connection
+
+
+def _source_type_settings(
+    graph: _WorkflowGraph, node_name: str, *, shared: str, groups: dict[str, tuple[str, ...]]
+) -> dict[str, Any]:
+    """Read a Load Component or Load Scheduler node's settings for its current `source_type` only.
+
+    The node hides the settings of the other source types but keeps their wires and saved values, and
+    never reads them, so neither does this.
+    """
+    source_type = _settings(graph, node_name, only=frozenset({"source_type"})).get("source_type")
+    used = {shared, "source_type"}
+    if isinstance(source_type, str):
+        used.update(groups.get(source_type, ()))
+    return _settings(graph, node_name, only=frozenset(used))
 
 
 def _literal_value_table(path: Path, tree: ast.Module) -> dict[str, ast.expr]:
@@ -1029,7 +1247,10 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
     if source_type == "Text Config":
         raw_config = values.get("text_config")
         config: dict[str, Any] | None = None
-        if isinstance(raw_config, str) and raw_config:
+        # As in the node: a connected JSON Input or dictionary node delivers a dict, not JSON text.
+        if isinstance(raw_config, dict):
+            config = raw_config
+        elif isinstance(raw_config, str) and raw_config:
             try:
                 config = json.loads(raw_config)
             except json.JSONDecodeError as error:

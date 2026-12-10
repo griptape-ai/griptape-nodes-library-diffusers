@@ -11,7 +11,10 @@ pytest.importorskip("safetensors", reason="Uses execution dependencies; run in t
 pytest.importorskip("accelerate", reason="Uses execution dependencies; run in the execution environment.")
 pytest.importorskip("transformers", reason="Uses execution dependencies; run in the execution environment.")
 
-from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact  # noqa: E402
+from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (  # noqa: E402
+    ControlNetDiffusionPipelineArtifact,
+    DiffusionPipelineArtifact,
+)
 from modular_diffusion_nodes_library.memory_estimation import pipeline_memory_estimator  # noqa: E402
 from modular_diffusion_nodes_library.parameters.pipelinetype_parameters import (  # noqa: E402
     MODULAR_PIPELINE_TYPE_PROVIDER_MAP,
@@ -428,6 +431,25 @@ def test_fully_modular_pipeline_is_reported_as_unsupported() -> None:
         workflow_memory.resolve_noise_latent_shape(artifact, width=432, height=768, num_frames=81)
 
 
+def test_shape_pipe_for_a_driver_that_reads_the_pipeline_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    # QwenImage-2.1's driver reads `pipe.config.sample_sigmas` when it builds its modular pipeline.
+    builder_class = _builder_class_for("QwenImage21Pipeline")
+    artifact = DiffusionPipelineArtifact(
+        pipeline_name="QwenImage21Pipeline",
+        builder_module=builder_class.__module__,
+        builder_class_name=builder_class.__name__,
+        build_data={"repo_id": "org/qwen-image-2.1", "revision": "main"},
+    )
+    # Skip the component configs, which would come from the Hugging Face cache.
+    monkeypatch.setattr(workflow_memory, "_shape_component_slots", lambda pipe, pipeline_cls: [])
+
+    from diffusers.modular_pipelines import ModularPipeline  # type: ignore[reportMissingImports]
+
+    pipe = workflow_memory._build_shape_only_pipe(artifact)
+
+    assert isinstance(pipe, ModularPipeline)
+
+
 def test_latent_shape_for_a_driver_without_a_modular_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
     builder_class = _builder_class_for("LTX2Pipeline")
     artifact = DiffusionPipelineArtifact(
@@ -592,6 +614,49 @@ def test_value_that_cannot_be_read_is_ignored_when_nothing_uses_it(tmp_path: Pat
     assert [target.artifact.pipeline_name for target in extracted.targets] == ["FluxPipeline"]
 
 
+# Corrupted pickles that fail with IndexError, OverflowError and MemoryError respectively.
+CORRUPT_PICKLES = [
+    "pickle.loads(b']K\\x05K\\x01s.')",
+    "pickle.loads(b'\\x80\\x04\\x95\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff.')",
+    "pickle.loads(b'\\x80\\x04\\x8e\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x40.')",
+]
+
+
+@pytest.mark.parametrize("corrupt_pickle", CORRUPT_PICKLES)
+def test_corrupt_pickle_is_ignored_when_nothing_uses_it(tmp_path: Path, corrupt_pickle: str) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _node("prompt", "TextInput", label="Prompt"),
+        _value_expression("prompt", "text", corrupt_pickle),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert [target.artifact.pipeline_name for target in extracted.targets] == ["FluxPipeline"]
+
+
+@pytest.mark.parametrize("corrupt_pickle", CORRUPT_PICKLES)
+def test_corrupt_pickle_is_reported_when_it_is_used(tmp_path: Path, corrupt_pickle: str) -> None:
+    statements = [
+        _node("builder", BUILDER),
+        _value("builder", "provider", "Flux"),
+        _value("builder", "pipeline_type", "FluxPipeline"),
+        _value_expression("builder", "model", corrupt_pickle),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError,
+        match="its 'model' could not be read: its pickle could not be decoded",
+    ):
+        _extract(tmp_path, *statements)
+
+
 def test_size_that_cannot_be_read_says_why_when_the_flags_are_missing(tmp_path: Path) -> None:
     statements = [
         *_flux_builder("builder"),
@@ -609,7 +674,7 @@ def test_size_that_cannot_be_read_says_why_when_the_flags_are_missing(tmp_path: 
         workflow_extraction.WorkflowExtractionError,
         match="Supply --width and --height.*'Create Noise Latent': its 'width' could not be read",
     ):
-        workflow_memory._resolve_dimensions(dimensions, width=None, height=None, num_frames=None)
+        workflow_memory._resolve_dimensions(dimensions, width=None, height=None, num_frames=None, is_video=False)
 
 
 def test_target_without_a_pipeline_connection_is_reported(tmp_path: Path) -> None:
@@ -629,6 +694,25 @@ def test_unsupported_node_on_the_pipeline_path_is_reported(tmp_path: Path) -> No
 
     with pytest.raises(workflow_extraction.WorkflowExtractionError, match="unsupported type 'SomeOtherNode'"):
         _extract(tmp_path, *statements)
+
+
+def test_generation_whose_pipeline_cannot_be_traced_is_skipped_with_a_warning(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+        _node("estimate", "PipelineMemoryEstimateNode", label="Estimate Pipeline Memory"),
+        _connection("noise", "output_latent", "estimate", "latent"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert [target.dimensions.node_name for target in extracted.targets] == ["noise"]
+    assert extracted.warnings == [
+        "Skipped node 'Estimate Pipeline Memory': the 'pipeline' input of node 'Estimate Pipeline Memory' "
+        "is not connected."
+    ]
 
 
 def test_apply_controlnet_without_a_controlnet_is_reported(tmp_path: Path) -> None:
@@ -714,6 +798,27 @@ def test_connected_lora_entry_reads_the_load_lora_node_not_saved_values(
 
     assert [_lora_weights(target) for target in extracted.targets] == [
         [{str(tmp_path / "loras" / "detail.safetensors"): 0.5}]
+    ]
+
+
+def test_relative_lora_path_is_made_absolute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    statements = [
+        *_flux_builder("builder"),
+        _node("load_lora", "LoadLora"),
+        _value("load_lora", "file_path", "loras/detail.safetensors"),
+        _node("activate_lora", "LoraActivationPipelineNode"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "activate_lora", "pipeline"),
+        _connection("load_lora", "loras", "activate_lora", LORA_ENTRY),
+        _connection("activate_lora", "lora_pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert [_lora_weights(target) for target in extracted.targets] == [
+        [{str(tmp_path / "loras" / "detail.safetensors"): 1.0}]
     ]
 
 
@@ -939,6 +1044,192 @@ def test_latent_is_traced_through_earlier_generations_and_reroutes(tmp_path: Pat
     assert extracted.warnings == []
 
 
+@pytest.mark.parametrize("node_type", ["MediaGenConditioningNode", "VaeDecodeNode", "DecodeHdrNode"])
+def test_pipeline_is_traced_through_nodes_that_pass_it_on(tmp_path: Path, node_type: str) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("noise"),
+        _node("pass_through", node_type),
+        _node("generate", GENERATE),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        _connection("noise", "pipeline", "pass_through", "pipeline"),
+        _connection("pass_through", "pipeline", "generate", "pipeline"),
+        _connection("noise", "output_latent", "generate", "input_latent"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert [target.artifact.pipeline_name for target in extracted.targets] == ["FluxPipeline"]
+    assert extracted.warnings == []
+
+
+@pytest.mark.parametrize(
+    ("node_type", "latent_input"),
+    [
+        ("AddLatentsNode", "left_latent"),
+        ("SubtractLatentsNode", "left_latent"),
+        ("MultiplyLatentsNode", "left_latent"),
+        ("LatentCompositeMaskNode", "destination_latent"),
+        ("SetLatentMaskNode", "input_latent"),
+    ],
+)
+def test_latent_is_traced_through_nodes_that_keep_its_size(tmp_path: Path, node_type: str, latent_input: str) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("noise"),
+        _node("combine", node_type),
+        _node("generate", GENERATE),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        _connection("noise", "output_latent", "combine", latent_input),
+        _connection("noise", "pipeline", "generate", "pipeline"),
+        _connection("combine", "output_latent", "generate", "input_latent"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert [target.dimensions.node_name for target in extracted.targets] == ["noise"]
+    assert extracted.warnings == []
+
+
+SUBFLOW_GROUP = "StandardSubflowNodeGroup"
+# The standard library's subflow group types (0.91.0), named here rather than read from the reader's
+# list, so a type missing from that list fails a test.
+STANDARD_LIBRARY_GROUP_TYPES = ["StandardSubflowNodeGroup", "ForEachGroupNode", "ForLoopGroupNode", "RetryGroupNode"]
+# A group node of each listed type, and one of a type the reader does not list that the engine saved
+# with `is_node_group` in its metadata, as it does for every group.
+GROUP_NODES = [
+    *[pytest.param(_node("group", group_type), id=group_type) for group_type in STANDARD_LIBRARY_GROUP_TYPES],
+    pytest.param(
+        'group = (await GriptapeNodes.ahandle_request(CreateNodeRequest(node_type="SomeLibraryLoopGroup", '
+        'metadata={"position": {"x": 0, "y": 0}, "is_node_group": True}))).node_name',
+        id="flagged-in-metadata",
+    ),
+]
+
+
+@pytest.mark.parametrize("group_node", GROUP_NODES)
+def test_generation_inside_a_group_is_traced_through_its_proxy_ports(tmp_path: Path, group_node: str) -> None:
+    # As the engine saves it: each wire crossing the border goes into a proxy port on the group,
+    # and the same port feeds the node inside.
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        group_node,
+        _node("generate", GENERATE),
+        _connection("noise", "pipeline", "group", "pipeline"),
+        _connection("group", "pipeline", "generate", "pipeline"),
+        _connection("noise", "output_latent", "group", "output_latent"),
+        _connection("group", "output_latent", "generate", "input_latent"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert [(target.artifact.pipeline_name, target.dimensions.node_name) for target in extracted.targets] == [
+        ("FluxPipeline", "noise")
+    ]
+    assert extracted.warnings == []
+
+
+def test_pipeline_that_enters_and_leaves_the_same_group_is_traced(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        _node("group", SUBFLOW_GROUP),
+        _node("decode", "VaeDecodeNode"),
+        _connection("builder", "pipeline", "group", "pipeline"),
+        _connection("group", "pipeline", "decode", "pipeline"),
+        _connection("decode", "pipeline", "group", "pipeline_1"),
+        _node("generate", GENERATE),
+        _connection("group", "pipeline_1", "generate", "pipeline"),
+        _connection("noise", "output_latent", "generate", "input_latent"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert [target.artifact.pipeline_name for target in extracted.targets] == ["FluxPipeline"]
+    assert extracted.warnings == []
+
+
+@pytest.mark.parametrize("group_node", GROUP_NODES)
+def test_size_wired_through_a_group_is_read_from_the_value_node(tmp_path: Path, group_node: str) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _node("width", "IntegerInput"),
+        _value("width", "integer", 1920),
+        group_node,
+        *_noise("noise"),
+        _connection("width", "integer", "group", "width"),
+        _connection("group", "width", "noise", "width"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    dimensions = _extract(tmp_path, *statements).targets[0].dimensions
+
+    assert (dimensions.width, dimensions.height, dimensions.missing_reason) == (1920, SYNTHETIC_HEIGHT, None)
+
+
+def test_value_made_by_a_group_itself_is_not_passed_through(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        _node("loop", "ForEachGroupNode", label="For Each"),
+        _node("generate", GENERATE, label="Generate In Loop"),
+        _connection("loop", "current_item", "generate", "pipeline"),
+        _connection("noise", "output_latent", "generate", "input_latent"),
+        *_generation("noise"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert len(extracted.targets) == 1
+    assert extracted.warnings == [
+        "Skipped node 'Generate In Loop': its pipeline passes through node 'For Each' of unsupported type "
+        "'ForEachGroupNode', which this command cannot trace back to a Build Pipeline node."
+    ]
+
+
+def test_setting_wires_that_loop_through_groups_are_reported(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("noise"),
+        _node("first_group", SUBFLOW_GROUP, label="Group A"),
+        _node("second_group", SUBFLOW_GROUP, label="Group B"),
+        _connection("second_group", "width", "first_group", "width"),
+        _connection("first_group", "width", "second_group", "width"),
+        _connection("first_group", "width", "noise", "width"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError,
+        match="follow the wire into node 'noise'.*the wires loop back to node 'Group A'",
+    ):
+        _extract(tmp_path, *statements)
+
+
+def test_pipeline_wires_that_loop_through_groups_are_reported(tmp_path: Path) -> None:
+    statements = [
+        *_noise("noise"),
+        _node("first_group", SUBFLOW_GROUP, label="Group A"),
+        _node("second_group", SUBFLOW_GROUP, label="Group B"),
+        _connection("second_group", "pipeline", "first_group", "pipeline"),
+        _connection("first_group", "pipeline", "second_group", "pipeline"),
+        _node("generate", GENERATE),
+        _connection("noise", "output_latent", "generate", "input_latent"),
+        _connection("first_group", "pipeline", "generate", "pipeline"),
+    ]
+
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError, match="pipeline connections loop back to node 'Group A'"
+    ):
+        _extract(tmp_path, *statements)
+
+
 def test_generation_from_an_encoded_latent_is_skipped_with_a_warning(tmp_path: Path) -> None:
     statements = [
         *_flux_builder("builder"),
@@ -998,8 +1289,30 @@ def test_size_wired_from_start_flow_must_come_from_the_command_line(tmp_path: Pa
 
     assert (dimensions.width, dimensions.height) == (None, None)
     with pytest.raises(workflow_extraction.WorkflowExtractionError, match="Supply --width and --height.*'Start Flow'"):
-        workflow_memory._resolve_dimensions(dimensions, width=None, height=None, num_frames=None)
-    assert workflow_memory._resolve_dimensions(dimensions, width=768, height=1344, num_frames=None) == (768, 1344, None)
+        workflow_memory._resolve_dimensions(dimensions, width=None, height=None, num_frames=None, is_video=False)
+    resolved = workflow_memory._resolve_dimensions(dimensions, width=768, height=1344, num_frames=None, is_video=False)
+    assert resolved == (768, 1344, None)
+
+
+def test_frame_count_wired_from_start_flow_names_the_node(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_noise("noise"),
+        _node("start", "StartFlow", label="Start Flow"),
+        _connection("start", "num_frames", "noise", "num_frames"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    dimensions = _extract(tmp_path, *statements).targets[0].dimensions
+
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError,
+        match="Supply --num-frames.*'num_frames' is wired from node 'Start Flow'",
+    ):
+        workflow_memory._resolve_dimensions(dimensions, width=None, height=None, num_frames=None, is_video=True)
+    resolved = workflow_memory._resolve_dimensions(dimensions, width=None, height=None, num_frames=25, is_video=True)
+    assert resolved == (SYNTHETIC_WIDTH, SYNTHETIC_HEIGHT, 25)
 
 
 def test_builder_setting_wired_from_start_flow_is_reported(tmp_path: Path) -> None:
@@ -1075,6 +1388,135 @@ def test_override_through_a_reroute_is_applied(tmp_path: Path) -> None:
     assert sorted(artifact.build_data["_component_overrides"]) == ["transformer"]
 
 
+def test_override_chained_from_another_builder_is_applied(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("first_builder"),
+        *_flux_builder("second_builder"),
+        _node("load_transformer", "LoadComponent"),
+        _value("load_transformer", "component", "Transformer"),
+        _value("load_transformer", "source_type", "Single File"),
+        _value("load_transformer", "file_path", "/models/flux1-dev-Q4.gguf"),
+        _connection("load_transformer", "component_output", "first_builder", "component_transformer"),
+        _connection("first_builder", "component_transformer", "second_builder", "component_transformer"),
+        *_noise("noise"),
+        _connection("second_builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
+
+    assert sorted(artifact.build_data["_component_overrides"]) == ["transformer"]
+
+
+def test_chained_override_port_with_nothing_upstream_gives_no_override(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("first_builder"),
+        *_flux_builder("second_builder"),
+        _connection("first_builder", "component_transformer", "second_builder", "component_transformer"),
+        *_noise("noise"),
+        _connection("second_builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
+
+    assert "_component_overrides" not in artifact.build_data
+
+
+def test_override_ports_that_loop_are_reported(tmp_path: Path) -> None:
+    statements = [
+        _node("first_builder", BUILDER, label="Build Pipeline A"),
+        _value("first_builder", "provider", "Flux"),
+        _value("first_builder", "pipeline_type", "FluxPipeline"),
+        _value("first_builder", "model", "black-forest-labs/FLUX.1-dev"),
+        *_flux_builder("second_builder"),
+        _connection("first_builder", "component_transformer", "second_builder", "component_transformer"),
+        _connection("second_builder", "component_transformer", "first_builder", "component_transformer"),
+        *_noise("noise"),
+        _connection("second_builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError, match="component wires.*loop back to node 'Build Pipeline A'"
+    ):
+        _extract(tmp_path, *statements)
+
+
+def test_runtime_loras_chained_from_another_apply_runtime_lora_are_applied(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _node("load_style", "LoadLora"),
+        _value("load_style", "file_path", "/loras/style.safetensors"),
+        _node("load_detail", "LoadLora"),
+        _value("load_detail", "file_path", "/loras/detail.safetensors"),
+        _node("first_apply", "LoraActivationPipelineNode"),
+        _node("second_apply", "LoraActivationPipelineNode"),
+        _connection("load_style", "loras", "first_apply", "loras_ParameterListUniqueParamID_1"),
+        _connection("first_apply", "loras", "second_apply", "loras_ParameterListUniqueParamID_2"),
+        _connection("load_detail", "loras", "second_apply", "loras_ParameterListUniqueParamID_3"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "second_apply", "pipeline"),
+        _connection("second_apply", "lora_pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    assert [_lora_weights(target) for target in extracted.targets] == [
+        [{"/loras/style.safetensors": 1.0, "/loras/detail.safetensors": 1.0}]
+    ]
+
+
+def test_controlnets_chained_from_another_apply_controlnet_are_applied(tmp_path: Path) -> None:
+    controlnet_model = "Shakker-Labs/FLUX.1-dev-ControlNet-Union-Pro-2.0"
+    statements = [
+        *_flux_builder("builder"),
+        _node("load_controlnet", "ControlNetNode"),
+        _value("load_controlnet", "controlnet_model", controlnet_model),
+        _node("first_apply", "ControlNetDiffusionPipelineBuilderNode"),
+        _node("second_apply", "ControlNetDiffusionPipelineBuilderNode"),
+        _connection("load_controlnet", "control_net", "first_apply", "control_nets_ParameterListUniqueParamID_1"),
+        _connection("first_apply", "control_nets", "second_apply", "control_nets_ParameterListUniqueParamID_2"),
+        # Each Apply ControlNet feeds its own generation, the second at another size so both are listed.
+        *_noise("small"),
+        _node("large", NOISE),
+        _value("large", "width", 1536),
+        _value("large", "height", 1024),
+        _connection("builder", "pipeline", "first_apply", "pipeline"),
+        _connection("first_apply", "controlnet_pipeline", "small", "pipeline"),
+        _connection("builder", "pipeline", "second_apply", "pipeline"),
+        _connection("second_apply", "controlnet_pipeline", "large", "pipeline"),
+        *_generation("small"),
+        *_generation("large"),
+    ]
+
+    extracted = _extract(tmp_path, *statements)
+
+    models_by_node = {}
+    for target in extracted.targets:
+        assert isinstance(target.artifact, ControlNetDiffusionPipelineArtifact)
+        models_by_node[target.dimensions.node_name] = target.artifact.controlnet_models
+    assert models_by_node == {"small": [controlnet_model], "large": [controlnet_model]}
+
+
+def test_lora_lists_that_loop_are_reported(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _node("first_apply", "LoraActivationPipelineNode", label="Apply LoRA A"),
+        _node("second_apply", "LoraActivationPipelineNode", label="Apply LoRA B"),
+        _connection("first_apply", "loras", "second_apply", "loras_ParameterListUniqueParamID_1"),
+        _connection("second_apply", "loras", "first_apply", "loras_ParameterListUniqueParamID_2"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "second_apply", "pipeline"),
+        _connection("second_apply", "lora_pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    with pytest.raises(workflow_extraction.WorkflowExtractionError, match="'loras' wires.*loop back to node"):
+        _extract(tmp_path, *statements)
+
+
 def test_controlnet_from_another_node_type_is_reported(tmp_path: Path) -> None:
     statements = [
         *_flux_builder("builder"),
@@ -1141,6 +1583,73 @@ def test_setting_wires_that_loop_are_reported(tmp_path: Path) -> None:
 
     with pytest.raises(workflow_extraction.WorkflowExtractionError, match="wires loop back to node 'Width A'"):
         _extract(tmp_path, *statements)
+
+
+def _hf_repo_vae(name: str) -> list[str]:
+    return [
+        _node(name, "LoadComponent", label="Load VAE"),
+        _value(name, "component", "VAE"),
+        _value(name, "source_type", "HuggingFace Repo"),
+        _value(name, "repo_id", "black-forest-labs/FLUX.1-dev"),
+        _value(name, "subfolder", "vae"),
+    ]
+
+
+def test_wire_into_a_setting_of_another_source_type_is_ignored(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_hf_repo_vae("load_vae"),
+        # Left over from when the node loaded a single file: hidden, and never read by the node.
+        _node("join", "JoinText", label="Join Text"),
+        _connection("join", "output", "load_vae", "file_path"),
+        _connection("load_vae", "component_output", "builder", "component_vae"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
+
+    assert artifact.build_data["_component_overrides"]["vae"].repo_ref.repo_id == "black-forest-labs/FLUX.1-dev"
+
+
+def test_wire_into_a_setting_the_source_type_uses_is_reported(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        *_hf_repo_vae("load_vae"),
+        _node("join", "JoinText", label="Join Text"),
+        _connection("join", "output", "load_vae", "repo_id"),
+        _connection("load_vae", "component_output", "builder", "component_vae"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    with pytest.raises(
+        workflow_extraction.WorkflowExtractionError, match="'Load VAE'.*'repo_id' is wired from node 'Join Text'"
+    ):
+        _extract(tmp_path, *statements)
+
+
+@pytest.mark.parametrize("json_value", [{"shift": 3.0}, '{"shift": 3.0}'])
+def test_scheduler_text_config_is_read_from_a_json_input_node(tmp_path: Path, json_value: object) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _node("load_scheduler", "LoadSchedulerComponent"),
+        _value("load_scheduler", "scheduler_class", "FlowMatchEulerDiscreteScheduler"),
+        _value("load_scheduler", "source_type", "Text Config"),
+        _node("config", "JsonInput"),
+        _value("config", "json", json_value),
+        _connection("config", "json", "load_scheduler", "text_config"),
+        _connection("load_scheduler", "component_output", "builder", "component_scheduler"),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
+
+    assert artifact.build_data["_component_overrides"]["scheduler"].text_config == {"shift": 3.0}
 
 
 def test_incomplete_load_component_gives_no_override(tmp_path: Path) -> None:
