@@ -74,10 +74,10 @@ _READ_PARAMETERS: dict[str, frozenset[str]] = {
     "NoiseLatentNode": frozenset({"width", "height", "num_frames"}),
     "EmptyLatentNode": frozenset({"width", "height", "num_frames"}),
     "LoadComponent": frozenset(
-        {"component", "source_type", "file_path", "config_source", "folder_path", "repo_id", "revision", "subfolder"}
+        {"component", "source_type", "file_path", "config", "component_folder", "repo_id", "revision", "subfolder"}
     ),
     "LoadSchedulerComponent": frozenset(
-        {"scheduler_class", "source_type", "text_config", "config_path", "repo_id", "revision", "subfolder"}
+        {"scheduler_class", "source_type", "scheduler_config", "config", "repo_id", "revision", "subfolder"}
     ),
     "ControlNetNode": frozenset({"controlnet_model"}),
     "LoadLora": frozenset({"file_path", "weight", "trigger_phrase"}),
@@ -106,7 +106,7 @@ SUBFLOW_GROUP_NODE_TYPES = frozenset(
 # Estimate targets, the nodes that run a pipeline on a latent, and the name of their latent input.
 TARGET_LATENT_INPUTS = {
     GENERATE_NODE_TYPE: "input_latent",
-    "PipelineMemoryEstimateNode": "latent",
+    "PipelineMemoryEstimateNode": "input_latent",
 }
 # Nodes that hand a pipeline on unchanged, and the input it comes in on.
 PIPELINE_PASS_THROUGH_INPUTS = {
@@ -850,11 +850,11 @@ def _lora_from_load_lora_node(graph: _WorkflowGraph, node_name: str, connection:
 
 
 def _controlnet_models_feeding(graph: _WorkflowGraph, controlnet_builder_node: str) -> list[str]:
-    """Follow the builder's `control_nets` inputs and return the selected ControlNet repository IDs."""
+    """Follow the builder's `controlnets` inputs and return the selected ControlNet repository IDs."""
     entry_wires = [
         connection
         for connection in graph.connections
-        if connection.target_node == controlnet_builder_node and connection.target_parameter.startswith("control_nets")
+        if connection.target_node == controlnet_builder_node and connection.target_parameter.startswith("controlnets")
     ]
     sources: list[_Connection] = []
     for connection in entry_wires:
@@ -863,7 +863,7 @@ def _controlnet_models_feeding(graph: _WorkflowGraph, controlnet_builder_node: s
                 graph,
                 connection,
                 list_node_types=frozenset({CONTROLNET_BUILDER_NODE_TYPE}),
-                list_name="control_nets",
+                list_name="controlnets",
                 visited=frozenset({controlnet_builder_node}),
             )
         )
@@ -1185,7 +1185,7 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         artifact_class = ModelComponentArtifact
 
     if source_type == "Local Folder":
-        folder_path = values.get("folder_path")
+        folder_path = values.get("component_folder")
         if not isinstance(folder_path, str) or not folder_path:
             return None
         folder_path = str(Path(_expand_component_path(folder_path)).absolute())
@@ -1220,7 +1220,7 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         file_path = values.get("file_path")
         if not isinstance(file_path, str) or not file_path:
             return None
-        config_source = values.get("config_source")
+        config_source = values.get("config")
         if not isinstance(config_source, str) or not config_source:
             config_source = None
         file_path = str(Path(_expand_component_path(file_path)).absolute())
@@ -1245,7 +1245,7 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
         return None
 
     if source_type == "Text Config":
-        raw_config = values.get("text_config")
+        raw_config = values.get("scheduler_config")
         config: dict[str, Any] | None = None
         # As in the node: a connected JSON Input or dictionary node delivers a dict, not JSON text.
         if isinstance(raw_config, dict):
@@ -1254,10 +1254,10 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
             try:
                 config = json.loads(raw_config)
             except json.JSONDecodeError as error:
-                msg = f"Attempted to read {node}. Failed because its text_config is not valid JSON: {error}"
+                msg = f"Attempted to read {node}. Failed because its scheduler_config is not valid JSON: {error}"
                 raise WorkflowExtractionError(msg) from error
             if not isinstance(config, dict):
-                msg = f"Attempted to read {node}. Failed because its text_config is not a JSON object."
+                msg = f"Attempted to read {node}. Failed because its scheduler_config is not a JSON object."
                 raise WorkflowExtractionError(msg)
         # As in the node: an empty config is hashed as `{}` and stored as no config.
         text_config = json.dumps(config or {}, sort_keys=True)
@@ -1299,7 +1299,7 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
         )
 
     if source_type == "Local Path":
-        config_path = values.get("config_path")
+        config_path = values.get("config")
         if not isinstance(config_path, str) or not config_path:
             return None
         config_path = str(Path(_expand_component_path(config_path)).absolute())

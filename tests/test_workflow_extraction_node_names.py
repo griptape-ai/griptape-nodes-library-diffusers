@@ -22,7 +22,7 @@ ENGINE_NODE_TYPES = frozenset({*workflow_extraction.VALUE_NODE_PARAMETERS, workf
 # Names the reader looks up that are written out in its functions rather than held in a table.
 NAMES_IN_READER_FUNCTIONS = [
     {workflow_extraction.CONTROLNET_BUILDER_NODE_TYPE: "pipeline"},
-    {workflow_extraction.CONTROLNET_BUILDER_NODE_TYPE: "control_nets"},
+    {workflow_extraction.CONTROLNET_BUILDER_NODE_TYPE: "controlnets"},
     {workflow_extraction.LORA_ACTIVATION_NODE_TYPE: "pipeline"},
     dict.fromkeys(workflow_extraction.LORA_LIST_NODE_TYPES, "loras"),
 ]

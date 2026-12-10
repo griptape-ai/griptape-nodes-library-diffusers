@@ -200,6 +200,9 @@ TEMPLATE_ROWS: dict[str, TemplateRow] = {
         ),
     ),
     "WanReplace": TemplateRow(targets=(WAN_ANIMATE,)),
+    "WireRemoval-VideoInpainting": TemplateRow(
+        targets=(EstimateTarget("WanVACEPipeline", "Wan-AI/Wan2.1-VACE-1.3B-diffusers", 1088, 1088, 49),),
+    ),
     # Preconfigured workflows run inside an outer workflow, which passes their pipeline in through
     # Start Flow, so their pipeline is only known when they run.
     "preconfigured/Image2Image": TemplateRow(),

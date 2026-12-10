@@ -703,7 +703,7 @@ def test_generation_whose_pipeline_cannot_be_traced_is_skipped_with_a_warning(tm
         _connection("builder", "pipeline", "noise", "pipeline"),
         *_generation("noise"),
         _node("estimate", "PipelineMemoryEstimateNode", label="Estimate Pipeline Memory"),
-        _connection("noise", "output_latent", "estimate", "latent"),
+        _connection("noise", "output_latent", "estimate", "input_latent"),
     ]
 
     extracted = _extract(tmp_path, *statements)
@@ -755,7 +755,7 @@ def test_runtime_loras_keep_targets_with_the_same_pipeline_and_size_apart(tmp_pa
         *_noise("second_stage"),
         _connection("builder", "pipeline", "first_stage", "pipeline"),
         _connection("first_stage", "pipeline", "activate_lora", "pipeline"),
-        _connection("load_lora", "loras", "activate_lora", LORA_ENTRY),
+        _connection("load_lora", "output_lora", "activate_lora", LORA_ENTRY),
         _connection("activate_lora", "lora_pipeline", "second_stage", "pipeline"),
         *_generation("first_stage"),
         *_generation("second_stage"),
@@ -789,7 +789,7 @@ def test_connected_lora_entry_reads_the_load_lora_node_not_saved_values(
         _value("activate_lora", "loras", [{"path": "/loras/disconnected.safetensors", "weight": 1.0}]),
         *_noise("noise"),
         _connection("builder", "pipeline", "activate_lora", "pipeline"),
-        _connection("load_lora", "loras", "activate_lora", LORA_ENTRY),
+        _connection("load_lora", "output_lora", "activate_lora", LORA_ENTRY),
         _connection("activate_lora", "lora_pipeline", "noise", "pipeline"),
         *_generation("noise"),
     ]
@@ -810,7 +810,7 @@ def test_relative_lora_path_is_made_absolute(tmp_path: Path, monkeypatch: pytest
         _node("activate_lora", "LoraActivationPipelineNode"),
         *_noise("noise"),
         _connection("builder", "pipeline", "activate_lora", "pipeline"),
-        _connection("load_lora", "loras", "activate_lora", LORA_ENTRY),
+        _connection("load_lora", "output_lora", "activate_lora", LORA_ENTRY),
         _connection("activate_lora", "lora_pipeline", "noise", "pipeline"),
         *_generation("noise"),
     ]
@@ -880,7 +880,7 @@ def test_quantized_override_marks_the_pipeline_prequantized(tmp_path: Path) -> N
         _value("load_transformer", "source_type", "Single File"),
         _value("load_transformer", "file_path", "/models/flux1-dev-Q4.gguf"),
         *_noise("noise"),
-        _connection("load_transformer", "component_output", "builder", "component_transformer"),
+        _connection("load_transformer", "output_component", "builder", "component_transformer"),
         _connection("builder", "pipeline", "noise", "pipeline"),
         *_generation("noise"),
     ]
@@ -920,9 +920,9 @@ def test_scheduler_loaded_from_a_local_path_is_an_override(tmp_path: Path) -> No
         _node("load_scheduler", "LoadSchedulerComponent"),
         _value("load_scheduler", "scheduler_class", "FlowMatchEulerDiscreteScheduler"),
         _value("load_scheduler", "source_type", "Local Path"),
-        _value("load_scheduler", "config_path", "/models/scheduler"),
+        _value("load_scheduler", "config", "/models/scheduler"),
         *_noise("noise"),
-        _connection("load_scheduler", "component_output", "builder", "component_scheduler"),
+        _connection("load_scheduler", "output_component", "builder", "component_scheduler"),
         _connection("builder", "pipeline", "noise", "pipeline"),
         *_generation("noise"),
     ]
@@ -944,9 +944,11 @@ def test_apply_controlnet_on_a_controlnet_pipeline_is_reported(tmp_path: Path) -
         _node("second_apply", "ControlNetDiffusionPipelineBuilderNode", label="Apply ControlNet 2"),
         *_noise("noise"),
         _connection("builder", "pipeline", "first_apply", "pipeline"),
-        _connection("first_controlnet", "control_net", "first_apply", "control_nets_ParameterListUniqueParamID_1"),
+        _connection("first_controlnet", "output_controlnet", "first_apply", "controlnets_ParameterListUniqueParamID_1"),
         _connection("first_apply", "controlnet_pipeline", "second_apply", "pipeline"),
-        _connection("second_controlnet", "control_net", "second_apply", "control_nets_ParameterListUniqueParamID_2"),
+        _connection(
+            "second_controlnet", "output_controlnet", "second_apply", "controlnets_ParameterListUniqueParamID_2"
+        ),
         _connection("second_apply", "controlnet_pipeline", "noise", "pipeline"),
         *_generation("noise"),
     ]
@@ -990,7 +992,7 @@ def test_estimate_pipeline_memory_node_is_a_target(tmp_path: Path) -> None:
         _node("estimate", "PipelineMemoryEstimateNode"),
         _connection("builder", "pipeline", "noise", "pipeline"),
         _connection("noise", "pipeline", "estimate", "pipeline"),
-        _connection("noise", "output_latent", "estimate", "latent"),
+        _connection("noise", "output_latent", "estimate", "input_latent"),
     ]
 
     extracted = _extract(tmp_path, *statements)
@@ -1240,7 +1242,7 @@ def test_generation_from_an_encoded_latent_is_skipped_with_a_warning(tmp_path: P
         _connection("builder", "pipeline", "noise", "pipeline"),
         _connection("builder", "pipeline", "encode", "pipeline"),
         _connection("encode", "pipeline", "image_to_image", "pipeline"),
-        _connection("encode", "latent_tensor", "image_to_image", "input_latent"),
+        _connection("encode", "output_latent", "image_to_image", "input_latent"),
     ]
 
     extracted = _extract(tmp_path, *statements)
@@ -1376,7 +1378,7 @@ def test_override_through_a_reroute_is_applied(tmp_path: Path) -> None:
         _value("load_transformer", "source_type", "Single File"),
         _value("load_transformer", "file_path", "/models/flux1-dev-Q4.gguf"),
         _node("dot", "DotNode"),
-        _connection("load_transformer", "component_output", "dot", "value"),
+        _connection("load_transformer", "output_component", "dot", "value"),
         _connection("dot", "value", "builder", "component_transformer"),
         *_noise("noise"),
         _connection("builder", "pipeline", "noise", "pipeline"),
@@ -1396,7 +1398,7 @@ def test_override_chained_from_another_builder_is_applied(tmp_path: Path) -> Non
         _value("load_transformer", "component", "Transformer"),
         _value("load_transformer", "source_type", "Single File"),
         _value("load_transformer", "file_path", "/models/flux1-dev-Q4.gguf"),
-        _connection("load_transformer", "component_output", "first_builder", "component_transformer"),
+        _connection("load_transformer", "output_component", "first_builder", "component_transformer"),
         _connection("first_builder", "component_transformer", "second_builder", "component_transformer"),
         *_noise("noise"),
         _connection("second_builder", "pipeline", "noise", "pipeline"),
@@ -1452,9 +1454,9 @@ def test_runtime_loras_chained_from_another_apply_runtime_lora_are_applied(tmp_p
         _value("load_detail", "file_path", "/loras/detail.safetensors"),
         _node("first_apply", "LoraActivationPipelineNode"),
         _node("second_apply", "LoraActivationPipelineNode"),
-        _connection("load_style", "loras", "first_apply", "loras_ParameterListUniqueParamID_1"),
+        _connection("load_style", "output_lora", "first_apply", "loras_ParameterListUniqueParamID_1"),
         _connection("first_apply", "loras", "second_apply", "loras_ParameterListUniqueParamID_2"),
-        _connection("load_detail", "loras", "second_apply", "loras_ParameterListUniqueParamID_3"),
+        _connection("load_detail", "output_lora", "second_apply", "loras_ParameterListUniqueParamID_3"),
         *_noise("noise"),
         _connection("builder", "pipeline", "second_apply", "pipeline"),
         _connection("second_apply", "lora_pipeline", "noise", "pipeline"),
@@ -1476,8 +1478,8 @@ def test_controlnets_chained_from_another_apply_controlnet_are_applied(tmp_path:
         _value("load_controlnet", "controlnet_model", controlnet_model),
         _node("first_apply", "ControlNetDiffusionPipelineBuilderNode"),
         _node("second_apply", "ControlNetDiffusionPipelineBuilderNode"),
-        _connection("load_controlnet", "control_net", "first_apply", "control_nets_ParameterListUniqueParamID_1"),
-        _connection("first_apply", "control_nets", "second_apply", "control_nets_ParameterListUniqueParamID_2"),
+        _connection("load_controlnet", "output_controlnet", "first_apply", "controlnets_ParameterListUniqueParamID_1"),
+        _connection("first_apply", "controlnets", "second_apply", "controlnets_ParameterListUniqueParamID_2"),
         # Each Apply ControlNet feeds its own generation, the second at another size so both are listed.
         *_noise("small"),
         _node("large", NOISE),
@@ -1524,7 +1526,7 @@ def test_controlnet_from_another_node_type_is_reported(tmp_path: Path) -> None:
         _node("apply_controlnet", "ControlNetDiffusionPipelineBuilderNode"),
         *_noise("noise"),
         _connection("builder", "pipeline", "apply_controlnet", "pipeline"),
-        _connection("picker", "value", "apply_controlnet", "control_nets_ParameterListUniqueParamID_1"),
+        _connection("picker", "value", "apply_controlnet", "controlnets_ParameterListUniqueParamID_1"),
         _connection("apply_controlnet", "controlnet_pipeline", "noise", "pipeline"),
         *_generation("noise"),
     ]
@@ -1602,7 +1604,7 @@ def test_wire_into_a_setting_of_another_source_type_is_ignored(tmp_path: Path) -
         # Left over from when the node loaded a single file: hidden, and never read by the node.
         _node("join", "JoinText", label="Join Text"),
         _connection("join", "output", "load_vae", "file_path"),
-        _connection("load_vae", "component_output", "builder", "component_vae"),
+        _connection("load_vae", "output_component", "builder", "component_vae"),
         *_noise("noise"),
         _connection("builder", "pipeline", "noise", "pipeline"),
         *_generation("noise"),
@@ -1619,7 +1621,7 @@ def test_wire_into_a_setting_the_source_type_uses_is_reported(tmp_path: Path) ->
         *_hf_repo_vae("load_vae"),
         _node("join", "JoinText", label="Join Text"),
         _connection("join", "output", "load_vae", "repo_id"),
-        _connection("load_vae", "component_output", "builder", "component_vae"),
+        _connection("load_vae", "output_component", "builder", "component_vae"),
         *_noise("noise"),
         _connection("builder", "pipeline", "noise", "pipeline"),
         *_generation("noise"),
@@ -1640,8 +1642,8 @@ def test_scheduler_text_config_is_read_from_a_json_input_node(tmp_path: Path, js
         _value("load_scheduler", "source_type", "Text Config"),
         _node("config", "JsonInput"),
         _value("config", "json", json_value),
-        _connection("config", "json", "load_scheduler", "text_config"),
-        _connection("load_scheduler", "component_output", "builder", "component_scheduler"),
+        _connection("config", "json", "load_scheduler", "scheduler_config"),
+        _connection("load_scheduler", "output_component", "builder", "component_scheduler"),
         *_noise("noise"),
         _connection("builder", "pipeline", "noise", "pipeline"),
         *_generation("noise"),
@@ -1661,7 +1663,7 @@ def test_incomplete_load_component_gives_no_override(tmp_path: Path) -> None:
         _value("load_transformer", "component", "Transformer"),
         _value("load_transformer", "source_type", "Single File"),
         *_noise("noise"),
-        _connection("load_transformer", "component_output", "builder", "component_transformer"),
+        _connection("load_transformer", "output_component", "builder", "component_transformer"),
         _connection("builder", "pipeline", "noise", "pipeline"),
         *_generation("noise"),
     ]
