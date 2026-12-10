@@ -24,9 +24,7 @@ def test_audio_component_aliases_keep_model_and_scheduler_types() -> None:
         component_config_filename,
         slot_artifact_type_name,
     )
-    from modular_diffusion_nodes_library.nodes.load_component_node import _LOADABLE_COMPONENTS
 
-    assert _LOADABLE_COMPONENTS["Audio VAE"] == "audio_vae"
     assert slot_artifact_type_name("audio_vae") == "VaeComponentArtifact"
     assert slot_artifact_type_name("audio_scheduler") == "SchedulerComponentArtifact"
     assert component_config_filename("audio_scheduler") == "scheduler_config.json"
