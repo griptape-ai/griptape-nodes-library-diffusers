@@ -138,6 +138,7 @@ def test_single_file_materialisation_repairs_only_gguf(
     monkeypatch: pytest.MonkeyPatch, gguf_file: Path, suffix: str
 ) -> None:
     from modular_diffusion_nodes_library.artifact_utils import component_artifact as artifacts
+    from modular_diffusion_nodes_library.component_loading.config_resolver import ResolvedConfig
 
     model = TinyModel()
     if suffix == "gguf":
@@ -157,7 +158,8 @@ def test_single_file_materialisation_repairs_only_gguf(
     monkeypatch.setattr(artifacts, "get_component_class", lambda *args: Component)
     monkeypatch.setattr(artifacts, "get_loadable_component_class", lambda *args: Component)
     monkeypatch.setattr(artifacts, "loadable_class_name", lambda component_cls: "Component")
-    monkeypatch.setattr(artifacts, "resolve_config_path", lambda *args, **kwargs: Path("/virtual/config"))
+    config = ResolvedConfig(path=Path("/virtual/config"), source="test")
+    monkeypatch.setattr(artifacts, "resolve_config_path", lambda *args, **kwargs: config)
     monkeypatch.setattr(artifacts, "restore_bf16_gguf_tensors", restore)
     monkeypatch.setattr("diffusers.loaders.single_file_utils.load_single_file_checkpoint", lambda path: {})
     monkeypatch.setattr("diffusers.loaders.single_file_utils.infer_diffusers_model_type", lambda weights: "minimax-h3")

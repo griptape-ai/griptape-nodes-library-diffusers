@@ -41,6 +41,7 @@ class MiniMaxH3PipelineParameters(DiffusersModularPipelineParameters):
     _workflow: ClassVar[str] = "fl2va"
     # fl2va loads `transformer`; `transformer_ref` is ref2va's partition.
     _unloaded_component_slots: ClassVar[frozenset[str]] = frozenset({"transformer_ref"})
+    _disk_backed_component_names: ClassVar[frozenset[str]] = frozenset({"text_encoder"})
     supported_workflows: ClassVar[tuple[str, ...]] = ("t2va", "fl2va")
     text_conditioning_target_dim_key = "text_dim"
     audio_latent_target_dim_key = "audio_in_channels"
@@ -91,11 +92,12 @@ class MiniMaxH3PipelineParameters(DiffusersModularPipelineParameters):
             return cls._load_processor(context.source, context.revision)
 
         return ModularPipelineLoadOptions(
-            workflows=cls.supported_workflows,
+            workflows=(cls._workflow,),
             dtype=torch.bfloat16,
             component_loaders={"processor": load_processor},
             device=get_best_device(),
             memory_reserve_margin=AUTO_CPU_OFFLOAD_MEMORY_RESERVE_MARGIN,
+            disk_backed_components=cls._disk_backed_component_names,
         )
 
     @staticmethod

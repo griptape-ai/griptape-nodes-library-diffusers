@@ -118,4 +118,4 @@ async def test_minimax_h3_restores_component_overrides_before_execution(
         assert pipeline.is_prequantized
         assert not pipeline.supports_layerwise_casting
         assert overrides["transformer"] == values[("Modular Diffusion Pipeline Builder", "component_transformer")]
-        assert overrides["transformer"] == values[("Load Transformer (GGUF)", "component_output")]
+        assert overrides["transformer"] == values[("Load Transformer (GGUF)", "output_component")]
