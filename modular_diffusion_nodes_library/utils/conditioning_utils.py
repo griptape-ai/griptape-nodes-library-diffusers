@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 class ConditioningMode(StrEnum):
     IMAGE = "image"
     VIDEO = "video"
+    AUDIO = "audio"
 
 
 class FramePosition(StrEnum):

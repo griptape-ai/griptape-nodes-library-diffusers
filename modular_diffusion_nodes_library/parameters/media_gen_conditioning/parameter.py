@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from griptape.artifacts.audio_url_artifact import AudioUrlArtifact
+from griptape.artifacts.video_url_artifact import VideoUrlArtifact
 from griptape_nodes.exe_types.core_types import Parameter, ParameterMode
 from griptape_nodes.exe_types.node_types import BaseNode
 
@@ -158,10 +160,9 @@ class MediaGenConditioningParameter:
         return values
 
     def _active_mode(self) -> ConditioningMode:
-        if self._config.image is None:
-            return ConditioningMode.VIDEO
-        if self._config.video is None:
-            return ConditioningMode.IMAGE
+        allowed_modes = self._config.allowed_modes
+        if len(allowed_modes) == 1:
+            return allowed_modes[0]
         if self._node.get_parameter_by_name(PARAM_CONDITIONING_TYPE) is None:
             return self._config.default_mode
         raw = self._node.get_parameter_value(PARAM_CONDITIONING_TYPE)
@@ -177,6 +178,11 @@ class MediaGenConditioningParameter:
         if artifact is None:
             msg = f"{self._node.name}: missing required '{ci.media_param}' conditioning input."
             raise ValueError(msg)
+
+        if ci.kind == "audio" and isinstance(artifact, VideoUrlArtifact):
+            # Only the soundtrack is used, and the driver decodes it straight from the video file. Rewrapping
+            # keeps every audio entry an AudioUrlArtifact, which the payload's wire form relies on.
+            artifact = AudioUrlArtifact(value=artifact.value)
 
         frame_index: int | str
         if ci.kind == "video":

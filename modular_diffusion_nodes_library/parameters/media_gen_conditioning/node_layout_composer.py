@@ -173,6 +173,9 @@ class LayoutComposer:
         if conditioning_input.kind == "video":
             self._add_video_input(conditioning_input)
             return
+        if conditioning_input.kind == "audio":
+            self._add_audio_input(conditioning_input)
+            return
         self._add_image_input(conditioning_input)
 
     def _add_image_input(self, conditioning_input: ConditioningInput) -> None:
@@ -279,6 +282,21 @@ class LayoutComposer:
                         "slider": {"min_val": 0.0, "max_val": 1.0},
                         "step": 0.01,
                     },
+                    user_defined=True,
+                )
+            )
+
+    def _add_audio_input(self, conditioning_input: ConditioningInput) -> None:
+        # A video is accepted too: only its soundtrack is used downstream.
+        if self._node.get_parameter_by_name(conditioning_input.media_param) is None:
+            self._node.add_parameter(
+                Parameter(
+                    name=conditioning_input.media_param,
+                    input_types=["AudioUrlArtifact", "VideoUrlArtifact"],
+                    type="AudioUrlArtifact",
+                    tooltip=conditioning_input.image_tooltip,
+                    allowed_modes={ParameterMode.INPUT},
+                    ui_options={"display_name": conditioning_input.label, "hide_property": True},
                     user_defined=True,
                 )
             )

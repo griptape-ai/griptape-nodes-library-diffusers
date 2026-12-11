@@ -1,0 +1,116 @@
+"""Audio mode on Set Reference Media: 1 to 3 clip inputs, each taking an audio file or a video's soundtrack.
+
+The layout is pure data, so it is checked without a node. The rewrap of a connected video into an
+`AudioUrlArtifact` is checked through the coordinator with a stub node, since it only reads parameter values.
+"""
+
+from __future__ import annotations
+
+from typing import Any, cast
+
+import pytest
+from griptape.artifacts.audio_url_artifact import AudioUrlArtifact
+from griptape.artifacts.video_url_artifact import VideoUrlArtifact
+
+from modular_diffusion_nodes_library.parameters.conditioning_parameters import _default_config
+from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_layout import (
+    PARAM_CONDITIONING_TYPE,
+    PARAM_NUM_AUDIO_CLIPS,
+    AudioConditioningConfig,
+    ConditioningInput,
+)
+from modular_diffusion_nodes_library.parameters.media_gen_conditioning.parameter import (
+    MediaGenConditioningParameter,
+)
+from modular_diffusion_nodes_library.runtime_parameters.minimax_h3_ref2va_runtime_parameters import (
+    MiniMaxH3Ref2VAPipelineRuntimeParameters,
+)
+from modular_diffusion_nodes_library.utils.conditioning_utils import ConditioningMode
+
+
+def _audio_layout(count: Any = None):
+    control_values: dict[str, Any] = {PARAM_CONDITIONING_TYPE: ConditioningMode.AUDIO.value}
+    if count is not None:
+        control_values[PARAM_NUM_AUDIO_CLIPS] = count
+    return _default_config().derive_layout(control_values)
+
+
+def test_audio_is_offered_with_no_pipeline_connected() -> None:
+    toggle = _default_config().derive_layout({}).control_params[0]
+
+    assert toggle.choices == ("image", "video", "audio")
+    assert toggle.default == "image"
+
+
+def test_audio_mode_starts_with_one_clip_and_a_one_to_three_slider() -> None:
+    layout = _audio_layout()
+
+    slider = layout.control_params[1]
+    assert slider.name == PARAM_NUM_AUDIO_CLIPS
+    assert (slider.slider_min, slider.slider_max, slider.default) == (1, 3, 1)
+    assert [ci.media_param for ci in layout.cond_inputs] == ["audio_0"]
+
+
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [
+        (1, ["audio_0"]),
+        (3, ["audio_0", "audio_1", "audio_2"]),
+        (7, ["audio_0", "audio_1", "audio_2"]),
+        (0, ["audio_0"]),
+    ],
+)
+def test_the_clip_count_follows_the_slider_within_its_range(requested: int, expected: list[str]) -> None:
+    assert [ci.media_param for ci in _audio_layout(requested).cond_inputs] == expected
+
+
+def test_audio_clips_have_no_strength_frame_index_or_group() -> None:
+    layout = _audio_layout(2)
+
+    assert layout.all_param_names == (PARAM_CONDITIONING_TYPE, PARAM_NUM_AUDIO_CLIPS, "audio_0", "audio_1")
+    assert [ci.label for ci in layout.cond_inputs] == ["Audio 1", "Audio 2"]
+
+
+def test_a_pipeline_without_audio_falls_back_from_audio_mode() -> None:
+    """ref2va does not declare audio yet, so a saved audio selection resolves to its first mode."""
+    config = MiniMaxH3Ref2VAPipelineRuntimeParameters.CONDITIONING_CONFIG
+    assert config is not None
+
+    layout = config.derive_layout({PARAM_CONDITIONING_TYPE: ConditioningMode.AUDIO.value})
+
+    assert ConditioningMode.AUDIO.value not in layout.control_params[0].choices
+    assert all(ci.kind == "image" for ci in layout.cond_inputs)
+
+
+def test_an_audio_config_needs_at_least_one_clip() -> None:
+    with pytest.raises(ValueError, match="min_count must be >= 1"):
+        AudioConditioningConfig(min_count=0)
+
+
+class _StubNode:
+    name = "Set Reference Media"
+
+    def __init__(self, values: dict[str, Any]) -> None:
+        self._values = values
+
+    def get_parameter_value(self, name: str) -> Any:
+        return self._values.get(name)
+
+
+def _resolve(artifact: Any):
+    parameter = MediaGenConditioningParameter(cast(Any, _StubNode({"audio_0": artifact})), _default_config())
+    return parameter._value_for_input(ConditioningInput.audio(0))  # noqa: SLF001 - the unit under test
+
+
+def test_a_connected_video_contributes_its_soundtrack_as_an_audio_artifact() -> None:
+    value = _resolve(VideoUrlArtifact(value="http://localhost:8124/static/clip.mp4"))
+
+    assert value.kind == "audio"
+    assert type(value.artifact) is AudioUrlArtifact
+    assert value.artifact.value == "http://localhost:8124/static/clip.mp4"
+
+
+def test_a_connected_audio_file_passes_through_unchanged() -> None:
+    audio = AudioUrlArtifact(value="http://localhost:8124/static/voice.wav")
+
+    assert _resolve(audio).artifact is audio
