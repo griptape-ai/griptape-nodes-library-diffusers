@@ -39,7 +39,6 @@ from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
     BasePipelineIdentity,
     DiffusionPipelineArtifact,
 )
-from modular_diffusion_nodes_library.nodes.load_component_node import _compute_load_id
 from modular_diffusion_nodes_library.utils.path_macros import expand_path_macros
 
 
@@ -59,15 +58,6 @@ async def build_workflow() -> None:
         "{workflow_dir}/assets/models/minimax-h3/minimax_h3_fl2va-Q4_K_M.gguf"
     )
     transformer = ModelComponentArtifact(
-        load_id=_compute_load_id(
-            source_type="Single File",
-            component="transformer",
-            path=transformer_path,
-            config_source="",
-            repo_id="",
-            revision="",
-            subfolder="",
-        ),
         source_type=ComponentSourceType.SINGLE_FILE,
         component="transformer",
         file_path=transformer_path,
