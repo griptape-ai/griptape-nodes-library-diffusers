@@ -53,7 +53,6 @@ def _single_file_artifact(tmp_path: Path) -> ModelComponentArtifact:
     config_dir.mkdir()
     (config_dir / "config.json").write_text("{}")
     return ModelComponentArtifact(
-        load_id="test",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="transformer",
         file_path=str(tmp_path / "flux.safetensors"),
@@ -132,7 +131,6 @@ def test_z_image_text_encoder_loads_from_local_dir(tmp_path: Path) -> None:
     )
     Qwen3Model(config).save_pretrained(tmp_path)
     artifact = TextEncoderComponentArtifact(
-        load_id="z-image-text-encoder",
         source_type=ComponentSourceType.LOCAL_DIR,
         component="text_encoder",
         file_path=str(tmp_path),
@@ -162,7 +160,6 @@ def test_ltx2_gemma3_gguf_uses_its_nested_text_config(monkeypatch: pytest.Monkey
         classmethod(lambda _cls, _path, **kwargs: kwargs),
     )
     artifact = TextEncoderComponentArtifact(
-        load_id="ltx2-gemma3-gguf",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="text_encoder",
         file_path=str(gguf_file),
@@ -226,7 +223,7 @@ def test_model_type_guess_is_limited_to_the_pipelines_own_types(monkeypatch: pyt
     )
     from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import model_types_for_pipeline
 
-    artifact = ModelComponentArtifact(load_id="x", source_type=ComponentSourceType.SINGLE_FILE, component="transformer")
+    artifact = ModelComponentArtifact(source_type=ComponentSourceType.SINGLE_FILE, component="transformer")
 
     def infer_for(pipeline_name: str, inferred_model_type: str) -> str | None:
         monkeypatch.setattr(single_file_utils, "infer_diffusers_model_type", lambda _checkpoint: inferred_model_type)
@@ -377,7 +374,6 @@ def test_flux_dev_file_in_a_schnell_build_loads_and_warns(
         ModelComponentArtifact, "_key_fit", staticmethod(lambda config_path, **_kwargs: fits[repo_of(config_path)])
     )
     artifact = ModelComponentArtifact(
-        load_id="x",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="transformer",
         file_path=str(tmp_path / "flux1-dev-Q8.gguf"),

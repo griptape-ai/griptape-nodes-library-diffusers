@@ -16,6 +16,7 @@ dependencies = [
     # questions about a component without diffusers. Declared because the orchestrator imports it: the
     # host engine happens to provide it today, and that is not a guarantee this library can rely on.
     "huggingface-hub>=1.5.0,<2.0",
+    "pyyaml>=6.0.2",
 ]
 
 [project.optional-dependencies]

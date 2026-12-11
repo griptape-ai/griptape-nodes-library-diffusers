@@ -8,6 +8,7 @@ from griptape_nodes.exe_types.param_components.log_parameter import LogParameter
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import HFRepoRef, base_repo_ref
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
+    DEFAULT_BAKED_DTYPE,
     BasePipelineIdentity,
     DiffusionPipelineArtifact,
     normalize_diffusion_pipeline_value,
@@ -123,7 +124,7 @@ class LatentDiffusionPipelineBuilderNode(
             config_kwargs=self.params.get_config_kwargs(),
             loras=self.loras_params.get_loras(),
             optimization_kwargs=self.huggingface_pipeline_params.get_hf_pipeline_parameters(),
-            torch_dtype="bfloat16",  # Currently hardcoded
+            torch_dtype=DEFAULT_BAKED_DTYPE,
         )
         return identity.cache_key()
 
