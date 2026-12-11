@@ -78,7 +78,7 @@ def test_audio_override_validation_reads_the_same_config_as_materialisation(
         component="vae",
         repo_ref=artifacts.HFRepoRef("org/h3", subfolder=subfolder),
     )
-    resolver = compatibility._ConfigResolver({"audio_vae": artifact}, "org/base")
+    resolver = compatibility._ConfigResolver({"audio_vae": artifact}, artifacts.HFRepoRef("org/base"))
 
     config = resolver.resolved_config("audio_vae")
     artifact.materialize(pipeline_cls=pipeline_cls, slot="audio_vae")
@@ -93,19 +93,22 @@ def test_audio_override_validation_reads_the_same_config_as_materialisation(
 def test_h3_single_file_override_resolves_its_canonical_config(monkeypatch: pytest.MonkeyPatch) -> None:
     diffusers = pytest.importorskip("diffusers")
     from modular_diffusion_nodes_library.artifact_utils import component_artifact as artifacts
-    from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import get_component_class
+    from modular_diffusion_nodes_library.component_loading.config_resolver import ResolvedConfig
+    from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
+        get_component_class,
+        model_types_for_pipeline,
+    )
 
     pipeline_cls = diffusers.MiniMaxH3ModularPipeline
     component_cls = get_component_class(pipeline_cls, "transformer")
     checkpoint = {"test-weight": object()}
     component = object()
 
-    def resolve(model_type: str, model_cls: type, config_source: str | None, **kwargs: Any) -> Path:
+    def resolve(model_type: str, config_source: str | None, **kwargs: Any) -> ResolvedConfig:
         assert model_type == "minimax-h3"
-        assert model_cls is component_cls
         assert config_source is None
         assert kwargs["pipeline_slot"] == "transformer"
-        return Path("/virtual/transformer")
+        return ResolvedConfig(path=Path("/virtual/transformer"), source="test")
 
     def load(**kwargs: Any) -> object:
         assert kwargs["config"] == "/virtual/transformer"
@@ -124,7 +127,9 @@ def test_h3_single_file_override_resolves_its_canonical_config(monkeypatch: pyte
         file_path="/virtual/h3.safetensors",
     )
 
-    assert artifact.materialize(pipeline_cls=pipeline_cls, slot="transformer") is component
+    context = artifacts.MaterializeContext(model_types=model_types_for_pipeline("MiniMaxH3ModularPipeline"))
+
+    assert artifact.materialize(pipeline_cls=pipeline_cls, slot="transformer", context=context) is component
 
 
 @pytest.fixture
@@ -147,7 +152,7 @@ def h3_implicit_gguf_config(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             file_path="/unused/h3.gguf",
         )
     }
-    monkeypatch.setattr(compatibility, "_read_base_repo_config", lambda repo, slot, revision: configs.get(slot))
+    monkeypatch.setattr(compatibility, "read_cached_config", lambda repo, slot, component, revision: configs.get(slot))
     params = MiniMaxH3PipelineParameters.__new__(MiniMaxH3PipelineParameters)
     params.get_build_data = lambda: params.build_data("MiniMaxAI/MiniMax-H3", "selected")
     params.validate_before_node_run = lambda: None
@@ -193,6 +198,7 @@ def test_implicit_gguf_config_still_blocks_incompatible_overrides_before_loading
         pipeline_type_parameters=SimpleNamespace(pipeline_type_pipeline_params=state.params),
         component_override_params=SimpleNamespace(get_component_overrides=lambda: state.overrides),
     )
+    node.get_pipeline_artifact = lambda: SimpleNamespace(build_data=state.params.get_build_data())
     node.get_pipeline_artifact_or_raise = forbidden
 
     errors = node.validate_before_node_run()
@@ -206,6 +212,7 @@ def test_implicit_gguf_config_still_blocks_incompatible_overrides_before_loading
 def test_implicit_gguf_config_keeps_explicit_config_authoritative(
     h3_implicit_gguf_config: SimpleNamespace, tmp_path: Path
 ) -> None:
+    from modular_diffusion_nodes_library.artifact_utils.component_artifact import HFRepoRef
     from modular_diffusion_nodes_library.component_loading.component_compatibility import _ConfigResolver
 
     config = {"in_channels": 16, "audio_in_channels": 16, "text_dim": 4096}
@@ -213,7 +220,7 @@ def test_implicit_gguf_config_keeps_explicit_config_authoritative(
     config_file.write_text(json.dumps(config))
     state = h3_implicit_gguf_config
     state.overrides["transformer"] = replace(state.overrides["transformer"], config_source=str(config_file))
-    resolver = _ConfigResolver(state.overrides, "MiniMaxAI/MiniMax-H3", "selected")
+    resolver = _ConfigResolver(state.overrides, HFRepoRef("MiniMaxAI/MiniMax-H3", revision="selected"))
 
     assert resolver.resolved_config("transformer") == config
 
@@ -222,7 +229,7 @@ def test_implicit_gguf_config_keeps_explicit_config_authoritative(
 def test_missing_explicit_or_directory_config_is_not_replaced_by_base_config(
     h3_implicit_gguf_config: SimpleNamespace, source: str
 ) -> None:
-    from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentSourceType
+    from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentSourceType, HFRepoRef
     from modular_diffusion_nodes_library.component_loading.component_compatibility import _ConfigResolver
 
     source_type = ComponentSourceType.SINGLE_FILE
@@ -234,6 +241,6 @@ def test_missing_explicit_or_directory_config_is_not_replaced_by_base_config(
     state.overrides["transformer"] = replace(
         state.overrides["transformer"], source_type=source_type, config_source=config_source
     )
-    resolver = _ConfigResolver(state.overrides, "MiniMaxAI/MiniMax-H3", "selected")
+    resolver = _ConfigResolver(state.overrides, HFRepoRef("MiniMaxAI/MiniMax-H3", revision="selected"))
 
     assert resolver.resolved_config("transformer") is None

@@ -46,7 +46,7 @@ def test_text_encoder_gguf_validation_uses_the_adjacent_config_used_by_loading(
         file_path=str(checkpoint),
         config_source=config_source,
     )
-    resolver = _ConfigResolver({"text_encoder": artifact}, "org/base")
+    resolver = _ConfigResolver({"text_encoder": artifact}, artifacts.HFRepoRef("org/base"))
 
     assert resolver.resolved_config("text_encoder") == adjacent
     assert artifact.materialize(pipeline_cls=Encoder, slot="text_encoder") == adjacent
@@ -84,7 +84,9 @@ def test_text_encoder_gguf_compatibility_checks_adjacent_dimensions(
         "vae": {"latent_channels": 32},
         "text_encoder": {"text_config": {"hidden_size": 2560, "num_hidden_layers": 36}},
     }
-    monkeypatch.setattr(compatibility, "_read_base_repo_config", lambda repo, slot, revision: base_configs.get(slot))
+    monkeypatch.setattr(
+        compatibility, "read_cached_config", lambda repo, slot, component, revision: base_configs.get(slot)
+    )
     overrides: dict[str, artifacts.ComponentArtifact] = {
         "text_encoder": TextEncoderComponentArtifact(
             load_id="test-adjacent-dimensions",
@@ -105,7 +107,7 @@ def test_text_encoder_gguf_compatibility_checks_adjacent_dimensions(
         )
 
     findings = compatibility.evaluate_component_compatibility(
-        overrides, "org/base", pipeline_params_cls=Flux3PipelineParameters
+        overrides, artifacts.HFRepoRef("org/base"), pipeline_params_cls=Flux3PipelineParameters
     )
 
     assert sorted(type(finding).__name__ for finding in findings) == sorted(expected_types)
@@ -115,7 +117,7 @@ def test_text_encoder_gguf_compatibility_checks_adjacent_dimensions(
 def test_text_encoder_gguf_does_not_borrow_base_config_when_adjacent_config_is_unavailable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, adjacent_config: str
 ) -> None:
-    from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentSourceType
+    from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentSourceType, HFRepoRef
     from modular_diffusion_nodes_library.artifact_utils.text_encoder_component_artifact import (
         TextEncoderComponentArtifact,
     )
@@ -125,18 +127,18 @@ def test_text_encoder_gguf_does_not_borrow_base_config_when_adjacent_config_is_u
         (tmp_path / "config.json").write_text("{invalid json")
     base_reads: list[str] = []
 
-    def base_config(repo: str, slot: str, revision: str | None) -> dict[str, Any]:
+    def base_config(repo: str, slot: str, component: str, revision: str | None) -> dict[str, Any]:
         base_reads.append(slot)
         return {"text_config": {"hidden_size": 5120, "num_hidden_layers": 36}}
 
-    monkeypatch.setattr(compatibility, "_read_base_repo_config", base_config)
+    monkeypatch.setattr(compatibility, "read_cached_config", base_config)
     artifact = TextEncoderComponentArtifact(
         load_id="test-unavailable-adjacent",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="text_encoder",
         file_path=str(tmp_path / "encoder.gguf"),
     )
-    resolver = compatibility._ConfigResolver({"text_encoder": artifact}, "org/base")
+    resolver = compatibility._ConfigResolver({"text_encoder": artifact}, HFRepoRef("org/base"))
 
     assert resolver.resolved_config("text_encoder") is None
     assert base_reads == []

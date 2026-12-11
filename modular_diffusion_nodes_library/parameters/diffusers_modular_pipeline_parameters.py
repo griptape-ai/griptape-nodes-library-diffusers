@@ -47,4 +47,5 @@ class DiffusersModularPipelineParameters(ModularDiffusionPipelineTypePipelinePar
             build_data["base_repo_id"],
             revision=build_data.get("base_revision") or build_data.get("revision"),
             overrides=build_data.get("_component_overrides", {}),
+            materialize_context=cls._materialize_context(build_data),
         )

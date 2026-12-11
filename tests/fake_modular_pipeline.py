@@ -124,6 +124,13 @@ class FakeModularPipeline:
             self.events.append(f"register:{name}")
             setattr(self, name, component)
 
+    def register_components(self, **components: Any) -> None:
+        for name, component in components.items():
+            if name not in self._component_specs:
+                continue
+            self.events.append(f"register_components:{name}")
+            setattr(self, name, component)
+
 
 def loader_test_pipeline(**specs: ComponentSpec) -> FakeModularPipeline:
     """The default pipeline for loader tests; pass specs by name to replace or add components.
@@ -167,6 +174,49 @@ def patch_components_manager(
     import diffusers.modular_pipelines.modular_pipeline  # noqa: F401
 
     monkeypatch.setattr("diffusers.modular_pipelines.components_manager.ComponentsManager", make_manager)
+
+
+class DiskBackedOffloadRecorder:
+    """Stands in for `utils/disk_backed_offload.py`, so a loader test needs no checkpoint on disk.
+
+    `described` holds what each disk-backed component would be reloaded from, as (repo, subfolder,
+    revision, dtype). `enabled` holds the arguments of each `enable_disk_backed_offload` call.
+    """
+
+    def __init__(self, events: Callable[[], list[str]]) -> None:
+        self._events = events
+        self.described: dict[str, tuple[Any, Any, Any, Any]] = {}
+        self.empty: dict[str, object] = {}
+        self.enabled: list[dict[str, Any]] = []
+
+    def disk_backed_component_from_spec(self, spec: ComponentSpec, *, dtype: Any) -> str:
+        self.described[str(spec.name)] = (spec.pretrained_model_name_or_path, spec.subfolder, spec.revision, dtype)
+        return f"reload:{spec.name}"
+
+    def empty_component_from_spec(self, spec: ComponentSpec, *, dtype: Any) -> object:
+        empty = object()
+        self.empty[str(spec.name)] = empty
+        return empty
+
+    def enable_disk_backed_offload(
+        self, manager: Any, device: Any, components: dict[str, Any], *, memory_reserve_margin: str
+    ) -> None:
+        self.enabled.append(
+            {"device": device, "components": components, "memory_reserve_margin": memory_reserve_margin}
+        )
+        self._events().append("disk_backed_offload")
+
+
+def record_disk_backed_offload(
+    monkeypatch: pytest.MonkeyPatch, events: Callable[[], list[str]]
+) -> DiskBackedOffloadRecorder:
+    """Replace the three functions the loader calls for a disk-backed component with a recorder."""
+    from modular_diffusion_nodes_library.utils import disk_backed_offload
+
+    recorder = DiskBackedOffloadRecorder(events)
+    for name in ("disk_backed_component_from_spec", "empty_component_from_spec", "enable_disk_backed_offload"):
+        monkeypatch.setattr(disk_backed_offload, name, getattr(recorder, name))
+    return recorder
 
 
 def install_components_manager(monkeypatch: pytest.MonkeyPatch, pipeline: FakeModularPipeline) -> FakeComponentsManager:
