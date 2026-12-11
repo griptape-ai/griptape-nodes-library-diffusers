@@ -1,7 +1,7 @@
 """Declarative layout for the media-gen conditioning parameter surface.
 
 Configs (`FlexibleImageConfig`, `PresetCatalogImageConfig`, `HybridImageConfig`,
-`VideoConditioningConfig`, and the top-level `MediaGenConditioningConfig`)
+`VideoConditioningConfig`, `AudioConditioningConfig`, and the top-level `MediaGenConditioningConfig`)
 produce a `Layout` of `ControlParam`/`ConditioningInput` via
 `derive_layout(control_values)`. Pure data \u2014 the composer in
 `node_layout_composer.py` is what applies a layout to the host node.
@@ -29,8 +29,9 @@ PARAM_IMAGE_PRESET = "image_preset"
 PARAM_VIDEO = "video"
 PARAM_VIDEO_FRAME_INDEX = "video_frame_index"
 PARAM_VIDEO_STRENGTH = "video_strength"
+PARAM_NUM_AUDIO_CLIPS = "number_of_audio_clips"
 
-CONTROL_PARAM_NAMES = frozenset({PARAM_CONDITIONING_TYPE, PARAM_NUM_IMAGES, PARAM_IMAGE_PRESET})
+CONTROL_PARAM_NAMES = frozenset({PARAM_CONDITIONING_TYPE, PARAM_NUM_IMAGES, PARAM_IMAGE_PRESET, PARAM_NUM_AUDIO_CLIPS})
 
 
 # ----------------------------------------------------------------------
@@ -77,7 +78,7 @@ class ControlParam:
             kind=ControlKind.OPTION,
             default=default_value,
             display_name="Conditioning Type",
-            tooltip="Select conditioning input type: image or video.",
+            tooltip="Select conditioning input type: image, video or audio.",
             choices=tuple(mode.value for mode in allowed_modes),
             hide=hide,
         )
@@ -93,6 +94,18 @@ class ControlParam:
             slider_min=min_count,
             slider_max=max_count,
             hide=hide,
+        )
+
+    @classmethod
+    def num_audio_clips_slider(cls, min_count: int, max_count: int) -> ControlParam:
+        return cls(
+            name=PARAM_NUM_AUDIO_CLIPS,
+            kind=ControlKind.SLIDER,
+            default=min_count,
+            display_name="Number of Audio Clips",
+            tooltip="Number of conditioning audio clips.",
+            slider_min=min_count,
+            slider_max=max_count,
         )
 
     @classmethod
@@ -117,10 +130,10 @@ class ControlParam:
 
 @dataclass(frozen=True)
 class ConditioningInput:
-    """One conditioning input the user provides (one image or one video)."""
+    """One conditioning input the user provides (one image, one video or one audio clip)."""
 
     index: int
-    kind: Literal["image", "video"]
+    kind: Literal["image", "video", "audio"]
     label: str
     group_label: str
     fixed_position: FramePosition | None
@@ -136,33 +149,41 @@ class ConditioningInput:
         """Stable diff identity used by the composer across layout transitions."""
         if self.kind == "video":
             return "video"
+        if self.kind == "audio":
+            return f"audio_{self.index}"
         if self.fixed_position is not None:
             return self.fixed_position.value
         return f"extra_{self.index}"
 
     @property
     def media_param(self) -> str:
-        """Name of the image/video Parameter on the host node."""
+        """Name of the image/video/audio Parameter on the host node."""
         if self.kind == "video":
             return PARAM_VIDEO
+        if self.kind == "audio":
+            return f"audio_{self.index}"
         return f"image_{self.index}"
 
     @property
     def strength_param(self) -> str:
         if self.kind == "video":
             return PARAM_VIDEO_STRENGTH
+        if self.kind == "audio":
+            return f"audio_{self.index}_strength"
         return f"image_{self.index}_strength"
 
     @property
     def frame_index_param(self) -> str:
         if self.kind == "video":
             return PARAM_VIDEO_FRAME_INDEX
+        if self.kind == "audio":
+            return f"audio_{self.index}_frame_index"
         return f"image_{self.index}_frame_index"
 
     @property
     def group_param(self) -> str | None:
-        """Wrapping `ParameterGroup` name, or None for video (ungrouped)."""
-        if self.kind == "video":
+        """Wrapping `ParameterGroup` name, or None for video and audio (ungrouped)."""
+        if self.kind in ("video", "audio"):
             return None
         return f"image_{self.index}_group"
 
@@ -220,6 +241,25 @@ class ConditioningInput:
             image_tooltip="Conditioning video.",
             strength_tooltip="Strength for the conditioning video.",
             frame_index_tooltip="Frame index in the output video where conditioning video is applied.",
+        )
+
+    @classmethod
+    def audio(cls, index: int) -> ConditioningInput:
+        label = f"Audio {index + 1}"
+        return cls(
+            index=index,
+            kind="audio",
+            label=label,
+            group_label=label,
+            fixed_position=None,
+            expose_strength=False,
+            expose_frame_index=False,
+            default_strength=1.0,
+            image_tooltip=(
+                f"Conditioning audio clip {index + 1}. Connect an audio file, or a video whose soundtrack is used."
+            ),
+            strength_tooltip="",
+            frame_index_tooltip="",
         )
 
 
@@ -440,14 +480,39 @@ class VideoConditioningConfig:
 
 
 @dataclass(frozen=True)
+class AudioConditioningConfig:
+    """min_count..max_count audio clip inputs; count driven by `number_of_audio_clips`. No strength or frame index."""
+
+    min_count: int = 1
+    max_count: int = 3
+
+    def __post_init__(self) -> None:
+        if self.min_count < 1:
+            raise ValueError(f"min_count must be >= 1, got {self.min_count}.")
+        if self.max_count < self.min_count:
+            raise ValueError(f"max_count ({self.max_count}) must be >= min_count ({self.min_count}).")
+
+    def derive_layout(self, control_values: Mapping[str, Any]) -> Layout:
+        raw = control_values.get(PARAM_NUM_AUDIO_CLIPS)
+        if raw is None:
+            count = self.min_count
+        else:
+            count = max(self.min_count, min(self.max_count, int(raw)))
+        controls = (ControlParam.num_audio_clips_slider(self.min_count, self.max_count),)
+        cond_inputs = tuple(ConditioningInput.audio(i) for i in range(count))
+        return Layout(control_params=controls, cond_inputs=cond_inputs)
+
+
+@dataclass(frozen=True)
 class MediaGenConditioningConfig:
     """Top-level conditioning surface for one runtime-parameters subclass.
 
       * `image` only → image input(s); mode toggle present but hidden (single choice).
       * `video` only → single video input; mode toggle present but hidden (single choice).
-      * both → mode toggle visible; initial side from `default_mode`.
+      * `audio` only → 1..N audio clip inputs; mode toggle present but hidden (single choice).
+      * more than one → mode toggle visible; initial side from `default_mode`.
 
-    At least one of `image`/`video` must be set.
+    At least one of `image`/`video`/`audio` must be set.
 
     Invariant: every ``Layout`` returned by ``derive_layout`` has the mode toggle
     (``PARAM_CONDITIONING_TYPE``) as ``control_params[0]``.  Violating it causes three silent bugs:
@@ -464,27 +529,30 @@ class MediaGenConditioningConfig:
 
     image: ImageConditioningConfig | None = None
     video: VideoConditioningConfig | None = None
+    audio: AudioConditioningConfig | None = None
     default_mode: ConditioningMode = ConditioningMode.IMAGE
 
     def __post_init__(self) -> None:
-        if self.image is None and self.video is None:
-            raise ValueError("MediaGenConditioningConfig requires at least one of `image` or `video`.")
+        if self.image is None and self.video is None and self.audio is None:
+            raise ValueError("MediaGenConditioningConfig requires at least one of `image`, `video` or `audio`.")
+
+    @property
+    def allowed_modes(self) -> tuple[ConditioningMode, ...]:
+        """Configured modes in dropdown order. Never empty: __post_init__ requires one."""
+        modes: list[ConditioningMode] = []
+        if self.image is not None:
+            modes.append(ConditioningMode.IMAGE)
+        if self.video is not None:
+            modes.append(ConditioningMode.VIDEO)
+        if self.audio is not None:
+            modes.append(ConditioningMode.AUDIO)
+        return tuple(modes)
 
     def derive_layout(self, control_values: Mapping[str, Any]) -> Layout:
         image_config = self.image
         video_config = self.video
-
-        # __post_init__ guarantees at least one side is configured.
-        if image_config is None or video_config is None:
-            if image_config is not None:
-                allowed_modes = (ConditioningMode.IMAGE,)
-            elif video_config is not None:
-                allowed_modes = (ConditioningMode.VIDEO,)
-            else:
-                msg = "MediaGenConditioningConfig requires at least one of `image` or `video`."
-                raise ValueError(msg)
-        else:
-            allowed_modes = (ConditioningMode.IMAGE, ConditioningMode.VIDEO)
+        audio_config = self.audio
+        allowed_modes = self.allowed_modes
 
         toggle = ControlParam.mode_toggle(self.default_mode, allowed_modes=allowed_modes)
         mode = self._resolve_mode(control_values.get(PARAM_CONDITIONING_TYPE))
@@ -496,6 +564,15 @@ class MediaGenConditioningConfig:
                 msg = "Video configuration is required when mode resolves to video."
                 raise ValueError(msg)
             layout = Layout(control_params=(toggle,), cond_inputs=(ConditioningInput.video(video_config),))
+        elif mode is ConditioningMode.AUDIO:
+            if audio_config is None:
+                msg = "Audio configuration is required when mode resolves to audio."
+                raise ValueError(msg)
+            audio_layout = audio_config.derive_layout(control_values)
+            layout = Layout(
+                control_params=(toggle, *audio_layout.control_params),
+                cond_inputs=audio_layout.cond_inputs,
+            )
         else:
             if image_config is None:
                 msg = "Image configuration is required when mode resolves to image."

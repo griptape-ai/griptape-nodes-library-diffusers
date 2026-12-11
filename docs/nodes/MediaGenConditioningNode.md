@@ -1,5 +1,5 @@
 ---
-description: Bundles reference images or a video, with a frame position and strength for each, so the model can use them as guidance.
+description: Bundles reference images, a video or audio clips, with a frame position and strength for each image or video, so the model can use them as guidance.
 when_to_use: Use it when a generation should start from, end on, or be guided by existing frames, such as a plate's first and last frame or a set of reference stills.
 ---
 
@@ -30,7 +30,7 @@ Load Image (last)  ───┴→ [Set Reference Media] ───┘
 
 | Pipeline | Layout |
 |----------|--------|
-| None connected | Image or video. Image presets: Custom (default), First + Middle + Last, First + Last, First frame. |
+| None connected | Image, video or audio. Image presets: Custom (default), First + Middle + Last, First + Last, First frame. Audio takes 1 to 3 clips, with no strength or frame position. |
 | LTX, LTX2 | Same as none connected, but First + Middle + Last is the default preset. |
 | WAN Image-to-Video | Images only. Presets: First + Last (default), First frame. No strength. |
 | WAN VACE | Image or video, image by default. The same presets as LTX, with no strength. Custom allows up to 8 images with no strength. Video has a frame index and no strength. |
@@ -45,17 +45,19 @@ Load Image (last)  ───┴→ [Set Reference Media] ───┘
 
 For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `reference_media`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. Video audio is dropped.
 
+Audio is offered only with no pipeline connected. No pipeline accepts audio yet, so Generate Latent stops the run with a message when it receives audio.
+
 A pipeline that does not support conditioning stops the run with a message.
 
 ## Parameters
 
 ### pipeline
 
-Optional. Connecting a pipeline swaps the inputs to that model's layout. When the layout changes, connections to image and video inputs that exist in the new layout, and to `output_reference_media`, are reconnected. Disconnecting the pipeline leaves the current layout as it is.
+Optional. Connecting a pipeline swaps the inputs to that model's layout. When the layout changes, connections to image, video and audio inputs that exist in the new layout, and to `output_reference_media`, are reconnected. Disconnecting the pipeline leaves the current layout as it is.
 
 ### conditioning_type
 
-Shown as **Conditioning Type**. Choose `image` or `video`. When the pipeline supports only one, only that choice is listed. Changing it rebuilds the inputs, so any images or video already connected to them are removed and the inputs start empty.
+Shown as **Conditioning Type**. Choose `image`, `video` or `audio`. Only the choices the pipeline supports are listed. Changing it rebuilds the inputs, so any images, video or audio already connected to them are removed and the inputs start empty.
 
 ### image_preset
 
@@ -89,9 +91,17 @@ Shown as **Video Frame Index**. In video mode, the frame of the output where the
 
 In video mode, how strongly the video guides the result. A value from 0.0 to 1.0, default 1.0.
 
+### number_of_audio_clips
+
+Shown as **Number of Audio Clips**. In audio mode, how many audio inputs to show, from 1 to 3. The default is 1. Changing it rebuilds all audio inputs, so set it before you connect audio.
+
+### audio_0
+
+Shown as **Audio 1**. Present for every audio slot as `audio_N`, counting from 0, and shown as **Audio N+1**. Connect an audio file, for example from Load Audio, or a video. For a video, only its soundtrack is used. It is required: the run stops with a message if any shown audio input is empty.
+
 ### output_reference_media
 
-Shown as **Reference Media Output**. The package of images or video with their frame positions and strengths. Connect it to the matching input on Generate Latent.
+Shown as **Reference Media Output**. The package of images or video with their frame positions and strengths, or of audio clips. Connect it to the matching input on Generate Latent.
 
 ## Tips
 

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from griptape.artifacts import ImageUrlArtifact
+from griptape.artifacts.audio_url_artifact import AudioUrlArtifact
 from griptape.artifacts.video_url_artifact import VideoUrlArtifact
 from griptape_nodes.retained_mode.events.event_converter import register_polymorphic_dataclass
 
@@ -20,20 +21,21 @@ _PAYLOAD_TAG = "__media_gen_conditioning__"
 
 #: The artifact class each `kind` names. `kind` is the union's discriminator, so rebuilding never has to
 #: guess between two artifact dicts.
-_ARTIFACT_CLASSES: dict[str, type[ImageUrlArtifact] | type[VideoUrlArtifact]] = {
+_ARTIFACT_CLASSES: dict[str, type[ImageUrlArtifact] | type[VideoUrlArtifact] | type[AudioUrlArtifact]] = {
     "image": ImageUrlArtifact,
     "video": VideoUrlArtifact,
+    "audio": AudioUrlArtifact,
 }
 
 
 @dataclass(frozen=True)
 class ConditioningInputValue:
-    """Resolved value of one `ConditioningInput`; `kind` discriminates image vs video."""
+    """Resolved value of one `ConditioningInput`; `kind` discriminates image vs video vs audio."""
 
-    artifact: ImageUrlArtifact | VideoUrlArtifact
+    artifact: ImageUrlArtifact | VideoUrlArtifact | AudioUrlArtifact
     frame_index: int | str  # int, or a `FramePosition` value (str)
     strength: float
-    kind: Literal["image", "video"]
+    kind: Literal["image", "video", "audio"]
 
     def _cattrs_unstructure(self) -> dict[str, Any]:
         return {

@@ -5,7 +5,7 @@ on a conditioning node and dynamically swaps the underlying
 `MediaGenConditioningParameter` based on the connected pipeline class.
 
 Registry-driven design:
-  * No pipeline connected  → flexible image-or-video config.
+  * No pipeline connected  → flexible image, video or audio config.
   * Supported pipeline     → the `CONDITIONING_CONFIG` ClassVar on the
     pipeline's runtime-params class.
   * Unsupported pipeline   → defaults to flexible config but
@@ -35,6 +35,7 @@ from modular_diffusion_nodes_library.parameters.media_gen_conditioning.condition
     PRESET_FIRST,
     PRESET_FIRST_LAST,
     PRESET_FIRST_MIDDLE_LAST,
+    AudioConditioningConfig,
     FlexibleImageConfig,
     HybridImageConfig,
     MediaGenConditioningConfig,
@@ -60,6 +61,7 @@ def _default_config() -> MediaGenConditioningConfig:
             default_choice="Custom",
         ),
         video=VideoConditioningConfig(),
+        audio=AudioConditioningConfig(),
         default_mode=ConditioningMode.IMAGE,
     )
 
@@ -202,7 +204,9 @@ class ModularDiffusionConditioningParameters:
             return [], []
 
         incoming = [
-            conn for conn in result.incoming_connections if conn.target_parameter_name.startswith(("image_", "video"))
+            conn
+            for conn in result.incoming_connections
+            if conn.target_parameter_name.startswith(("image_", "video", "audio_"))
         ]
         outgoing = [
             conn for conn in result.outgoing_connections if conn.source_parameter_name.startswith("conditioning")
