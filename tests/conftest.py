@@ -67,6 +67,7 @@ def loader_environment(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         FakeComponentsManager,
         loader_test_pipeline,
         patch_components_manager,
+        record_disk_backed_offload,
     )
 
     env = SimpleNamespace(pipeline=loader_test_pipeline(), make_pipeline=loader_test_pipeline)
@@ -84,6 +85,7 @@ def loader_environment(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     patch_components_manager(monkeypatch, lambda: FakeComponentsManager(env.pipeline.events))
     env.make_loader = make_loader
     env.pipeline_cls = PipelineClass
+    env.disk_backed_offload = record_disk_backed_offload(monkeypatch, lambda: env.pipeline.events)
     return env
 
 

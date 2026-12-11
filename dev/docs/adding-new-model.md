@@ -129,12 +129,15 @@ Choose these options according to what your model needs:
 - `component_options`: kwargs forwarded through `ComponentSpec.load(...)` to the component's
     `from_pretrained(...)`, e.g. `{"vae": {"dtype": torch.float32}}`. Custom loaders receive them in
     `context.options` instead. `pretrained_model_name_or_path`, `subfolder`, `revision` and `variant`
-    here replace where the component loads from.
+    here replace where the component loads from. An override of the component loads in its `dtype`
+    too; the other options do not apply to an override.
 - `component_validators`: checks before loading weights, e.g. whether the GPU supports FP8.
 - `component_loaders`: custom loading functions when `from_pretrained(...)` is not enough,
     e.g. Flux3's quantised transformer needs `from_single_file(...)`.
 - `prepare_pipeline`: adjust optional processing steps before choosing components,
     e.g. remove Flux3's prompt-expansion step when disabled.
+- `disk_backed_components`: components kept on disk and reloaded each time they run instead of
+    being parked in RAM, e.g. MiniMax-H3's 62 GB text encoder. An overridden one stays in RAM.
 
 Validators and loaders receive a `ComponentLoadContext` containing the component's name, source,
 subfolder, revision, variant and loading arguments. `prepare_pipeline` receives the pipeline itself.

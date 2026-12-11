@@ -201,14 +201,19 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         return cls._unloaded_component_slots
 
     @classmethod
-    def _materialize_overrides(cls, build_data: dict[str, Any], *, pipeline_cls: type) -> dict[str, Any]:
-        """Extract and materialize component overrides from build_data."""
-        raw: dict[str, ComponentArtifact] = build_data.get("_component_overrides", {})
-        context = MaterializeContext(
+    def _materialize_context(cls, build_data: dict[str, Any]) -> MaterializeContext:
+        """Where a single-file override of this pipeline type can take its config from."""
+        return MaterializeContext(
             base_repo=base_repo_ref(build_data),
             config_repos=tuple(cls._repo_ids),
             model_types=model_types_for_pipeline(cls.pipeline_name()),
         )
+
+    @classmethod
+    def _materialize_overrides(cls, build_data: dict[str, Any], *, pipeline_cls: type) -> dict[str, Any]:
+        """Extract and materialize component overrides from build_data."""
+        raw: dict[str, ComponentArtifact] = build_data.get("_component_overrides", {})
+        context = cls._materialize_context(build_data)
         return {
             slot: artifact.materialize(pipeline_cls=pipeline_cls, slot=slot, context=context)
             for slot, artifact in raw.items()

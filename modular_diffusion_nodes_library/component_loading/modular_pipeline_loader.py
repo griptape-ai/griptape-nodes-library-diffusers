@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentArtifact
+from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentArtifact, MaterializeContext
 from modular_diffusion_nodes_library.utils.torch_utils import get_best_device
 
 if TYPE_CHECKING:
     from diffusers.modular_pipelines.components_manager import ComponentsManager
     from diffusers.modular_pipelines.modular_pipeline import ModularPipeline
     from diffusers.modular_pipelines.modular_pipeline_utils import ComponentSpec
+
+    from modular_diffusion_nodes_library.utils.disk_backed_offload import DiskBackedComponent
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,10 @@ class ModularPipelineLoadOptions:
     placement: Literal["cpu", "auto_cpu_offload"] = "auto_cpu_offload"
     device: Any = None
     memory_reserve_margin: str = "12GB"
+    # Components kept on disk and reloaded each time they run, instead of parked in RAM between runs
+    # (see `utils/disk_backed_offload.py`). Applies to a component loaded from the repository by the
+    # default loader; an overridden one stays in RAM like every other override.
+    disk_backed_components: frozenset[str] = frozenset()
 
 
 class ModularPipelineLoader:
@@ -55,6 +61,7 @@ class ModularPipelineLoader:
         *,
         revision: str | None = None,
         overrides: Mapping[str, Any] | None = None,
+        materialize_context: MaterializeContext | None = None,
     ) -> ModularPipeline:
         import torch
         from diffusers.modular_pipelines.components_manager import ComponentsManager
@@ -75,7 +82,9 @@ class ModularPipelineLoader:
         pending_components = self._prepare_pending_components(
             pipe, required, overrides, source=source, revision=revision, dtype=dtype
         )
-        supplied = self._materialize_overrides(overrides)
+        disk_backed = self._register_disk_backed_components(pipe, pending_components)
+        pending_components = [context for context in pending_components if context.name not in disk_backed]
+        supplied = self._materialize_overrides(overrides, materialize_context, dtype=dtype)
         if supplied:
             pipe.update_components(**supplied)
         self._load_custom_components(pipe, pending_components)
@@ -86,24 +95,65 @@ class ModularPipelineLoader:
                 f"Attempted to build {self.pipeline_cls.__name__} from '{source}'. Failed because components "
                 f"{missing} did not load."
             )
-        self._apply_placement(pipe, manager)
+        self._apply_placement(pipe, manager, disk_backed)
         return pipe
 
-    def _apply_placement(self, pipe: ModularPipeline, manager: ComponentsManager) -> None:
+    def _apply_placement(
+        self, pipe: ModularPipeline, manager: ComponentsManager, disk_backed: dict[str, DiskBackedComponent]
+    ) -> None:
         if self.options.placement == "auto_cpu_offload":
             device = self.options.device
             if device is None:
                 device = get_best_device()
-            manager.enable_auto_cpu_offload(device=device, memory_reserve_margin=self.options.memory_reserve_margin)
+            if disk_backed:
+                from modular_diffusion_nodes_library.utils.disk_backed_offload import enable_disk_backed_offload
+
+                enable_disk_backed_offload(
+                    manager, device, disk_backed, memory_reserve_margin=self.options.memory_reserve_margin
+                )
+            else:
+                manager.enable_auto_cpu_offload(device=device, memory_reserve_margin=self.options.memory_reserve_margin)
         else:
             pipe.to("cpu")
         cast(Any, pipe)._manages_runtime_optimisation = True
 
-    def _materialize_overrides(self, overrides: Mapping[str, Any]) -> dict[str, Any]:
+    def _register_disk_backed_components(
+        self, pipe: ModularPipeline, pending_components: list[ComponentLoadContext]
+    ) -> dict[str, DiskBackedComponent]:
+        """Register each disk-backed component empty and describe how to reload it from its resolved location.
+
+        Only the component's config is read here. Its weights load from disk when it first runs.
+        """
+        disk_backed: dict[str, DiskBackedComponent] = {}
+        for context in pending_components:
+            if context.name not in self.options.disk_backed_components:
+                continue
+            from modular_diffusion_nodes_library.utils.disk_backed_offload import (
+                disk_backed_component_from_spec,
+                empty_component_from_spec,
+            )
+
+            spec = pipe.get_component_spec(context.name)
+            spec.pretrained_model_name_or_path = context.source
+            spec.subfolder = context.subfolder
+            spec.revision = context.revision
+            dtype = context.options["dtype"]
+            disk_backed[context.name] = disk_backed_component_from_spec(spec, dtype=dtype)
+            # `register_components`, because `update_components` would drop the spec's repo fields.
+            pipe.register_components(**{context.name: empty_component_from_spec(spec, dtype=dtype)})
+        return disk_backed
+
+    def _materialize_overrides(
+        self, overrides: Mapping[str, Any], context: MaterializeContext | None, *, dtype: Any
+    ) -> dict[str, Any]:
+        """Load each override in the data type the pipeline declares for that component."""
         supplied = {}
         for name, component in overrides.items():
             if isinstance(component, ComponentArtifact):
-                component = component.materialize(pipeline_cls=self.pipeline_cls, slot=name)
+                component_dtype = self.options.component_options.get(name, {}).get("dtype", dtype)
+                # The artifact names its data type, e.g. "float32".
+                component = replace(component, torch_dtype=str(component_dtype).removeprefix("torch."))
+                component = component.materialize(pipeline_cls=self.pipeline_cls, slot=name, context=context)
             supplied[name] = component
         return supplied
 
@@ -234,6 +284,7 @@ class ModularPipelineLoader:
             set(self.options.component_options)
             | set(self.options.component_validators)
             | set(self.options.component_loaders)
+            | set(self.options.disk_backed_components)
         )
         unknown_options = sorted(configured - required_names)
         if unknown_options:

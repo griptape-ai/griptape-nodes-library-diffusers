@@ -509,7 +509,7 @@ async def build_workflow() -> None:
         await GriptapeNodes.ahandle_request(
             CreateConnectionRequest(
                 source_node_name=node0_name,
-                source_parameter_name="component_output",
+                source_parameter_name="output_component",
                 target_node_name=node2_name,
                 target_parameter_name="component_transformer",
                 initial_setup=True,
@@ -590,7 +590,7 @@ async def build_workflow() -> None:
             )
             await GriptapeNodes.ahandle_request(
                 SetParameterValueRequest(
-                    parameter_name="config_source",
+                    parameter_name="config",
                     node_name=node0_name,
                     value="",
                     initial_setup=True,
@@ -599,7 +599,7 @@ async def build_workflow() -> None:
             )
             await GriptapeNodes.ahandle_request(
                 SetParameterValueRequest(
-                    parameter_name="folder_path",
+                    parameter_name="component_folder",
                     node_name=node0_name,
                     value="",
                     initial_setup=True,
@@ -931,7 +931,7 @@ async def build_workflow() -> None:
             )
         )
         for node_name, parameter_name, value in [
-            (node0_name, "component_output", transformer),
+            (node0_name, "output_component", transformer),
             (node2_name, "component_transformer", transformer),
             (node2_name, "pipeline", pipeline),
         ]:
@@ -944,7 +944,7 @@ async def build_workflow() -> None:
                     is_output=False,
                 )
             )
-            if parameter_name in {"component_output", "pipeline"}:
+            if parameter_name in {"output_component", "pipeline"}:
                 await GriptapeNodes.ahandle_request(
                     SetParameterValueRequest(
                         parameter_name=parameter_name,

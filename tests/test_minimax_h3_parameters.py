@@ -112,47 +112,60 @@ def test_text_encoder_reloads_after_the_hand_fired_hook_and_submodule_call(check
 def test_builder_registers_an_empty_text_encoder_before_loading_the_rest(
     checkpoint_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from tests.fake_modular_pipeline import FakeComponent, FakeModularPipeline, component_spec
+
+    params_cls = minimax_h3_parameters.MiniMaxH3PipelineParameters
     monkeypatch.setattr(minimax_h3_parameters, "get_best_device", lambda: "cpu")
-    snapshot_download_calls: list[tuple[str, dict[str, Any]]] = []
+    processor_requests: list[tuple[str, str | None]] = []
 
-    def fake_snapshot_download(repo_id: str, **kwargs: Any) -> str:
-        snapshot_download_calls.append((repo_id, kwargs))
-        return "/cache/snapshot"
+    def load_processor(source: str, revision: str | None) -> object:
+        processor_requests.append((source, revision))
+        return object()
 
-    monkeypatch.setattr(minimax_h3_parameters, "snapshot_download", fake_snapshot_download)
-    manager = ComponentsManager()
-    spec = ComponentSpec(
-        name="text_encoder",
-        type_hint=Qwen3VLForConditionalGeneration,
-        pretrained_model_name_or_path=str(checkpoint_root),
-        subfolder="text_encoder",
-        default_creation_method="from_pretrained",
+    monkeypatch.setattr(params_cls, "_load_processor", load_processor)
+    meta_when_rest_loaded: list[bool] = []
+
+    class _Rest(FakeComponent):
+        @classmethod
+        def from_pretrained(cls, pretrained_model_name_or_path: Any, **kwargs: Any) -> FakeComponent:
+            meta_when_rest_loaded.append(all(p.device.type == "meta" for p in pipe.text_encoder.parameters()))
+            return super().from_pretrained(pretrained_model_name_or_path, **kwargs)
+
+    class _Pipe(FakeModularPipeline):
+        manager: ComponentsManager
+
+        def register_components(self, **components: Any) -> None:
+            # Diffusers adds a registered module to the pipeline's manager.
+            super().register_components(**components)
+            for name, component in components.items():
+                self.manager.add(name, component)
+
+    rest = [name for name in [*params_cls.get_component_slots(), "processor"] if name != "text_encoder"]
+    specs = [component_spec(name, type_hint=_Rest, pretrained_model_name_or_path=str(checkpoint_root)) for name in rest]
+    specs.append(
+        ComponentSpec(
+            name="text_encoder",
+            type_hint=Qwen3VLForConditionalGeneration,
+            pretrained_model_name_or_path=str(checkpoint_root),
+            subfolder="text_encoder",
+            default_creation_method="from_pretrained",
+        )
     )
+    pipe = _Pipe(specs, sub_blocks={"generate": [*rest, "text_encoder"]}, workflows={"fl2va": ["generate"]})
 
-    class _FakePipe:
-        text_encoder: Qwen3VLForConditionalGeneration
-        meta_when_rest_loaded: bool
-
-        def get_component_spec(self, name: str) -> ComponentSpec:
-            return spec
-
-        def register_components(self, text_encoder: Qwen3VLForConditionalGeneration) -> None:
-            self.text_encoder = text_encoder
-            manager.add("text_encoder", text_encoder)
-
-        def load_components(self, workflow: str, **kwargs: Any) -> None:
+    class _PipelineClass:
+        @classmethod
+        def from_pretrained(cls, source: str, **kwargs: Any) -> _Pipe:
             assert kwargs["local_files_only"] is True
-            assert kwargs["pretrained_model_name_or_path"] == {"processor": "/cache/snapshot"}
-            self.meta_when_rest_loaded = all(p.device.type == "meta" for p in self.text_encoder.parameters())
+            pipe.manager = kwargs["components_manager"]
+            return pipe
 
-    pipe = _FakePipe()
-    minimax_h3_parameters.MiniMaxH3PipelineParameters._load_components_with_disk_backed_offload(
-        cast(Any, pipe), manager, "MiniMaxAI/MiniMax-H3", "main"
-    )
+    monkeypatch.setattr(params_cls, "pipeline_cls", lambda: _PipelineClass)
 
-    assert snapshot_download_calls == [
-        ("MiniMaxAI/MiniMax-H3", {"revision": "main", "local_files_only": True, "allow_patterns": "processor/*"})
-    ]
-    assert pipe.meta_when_rest_loaded
+    params_cls.build_pipeline_from_build_data(params_cls.build_data(str(checkpoint_root), "main"))
+
+    assert processor_requests == [(str(checkpoint_root), "main")]
+    assert meta_when_rest_loaded
+    assert all(meta_when_rest_loaded)
     assert isinstance(cast(Any, pipe.text_encoder)._hf_hook, DiskBackedOffloadHook)
     assert pipe.text_encoder.lm_head.weight.dtype == torch.bfloat16

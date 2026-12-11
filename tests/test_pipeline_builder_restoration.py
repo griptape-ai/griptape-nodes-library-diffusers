@@ -41,7 +41,12 @@ def test_flux3_restoration_does_not_query_connections(
             node.set_parameter_value("model", values["model"])
 
     monkeypatch.setattr(BaseNode, "set_parameter_value", store)
-    node.params = SimpleNamespace(before_value_set=lambda *args, **kwargs: None, after_value_set=after_value_set)
+    node.params = SimpleNamespace(
+        raise_if_unsupported_value=lambda *args: None,
+        before_value_set=lambda *args, **kwargs: None,
+        after_value_set=after_value_set,
+    )
+    node._refresh_component_config_badges = lambda: None
     node.huggingface_pipeline_params = SimpleNamespace(after_value_set=lambda *args: None)
     repo_parameter = Flux3ModelRepoParameter.__new__(Flux3ModelRepoParameter)
     repo_parameter._node = node
