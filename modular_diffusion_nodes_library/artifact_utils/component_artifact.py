@@ -31,6 +31,7 @@ from modular_diffusion_nodes_library.component_loading.config_resolver import (
     resolve_hf_repo_config_subfolder,
     try_load_json_dict,
 )
+from modular_diffusion_nodes_library.component_loading.gguf_bf16 import restore_bf16_gguf_tensors
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
     get_component_class,
     get_loadable_component_class,
@@ -191,6 +192,13 @@ class ComponentArtifact(ABC):
             "torch_dtype": self.torch_dtype,
         }
 
+    def borrows_base_config(self) -> bool:
+        """True if config-only checks may use the base repo's config when this artifact carries none.
+
+        Only an artifact that loads with a config it does not carry itself should say so.
+        """
+        return False
+
     @abstractmethod
     def materialize(
         self, *, pipeline_cls: type, slot: str | None = None, context: MaterializeContext | None = None
@@ -287,6 +295,15 @@ class ModelComponentArtifact(ComponentArtifact):
         return self.file_path is not None and self.file_path.lower().endswith(".gguf")
 
     @override
+    def borrows_base_config(self) -> bool:
+        """A single file with no config source loads with its model type's canonical config.
+
+        Config-only checks use the base repo's config for the slot in its place. The two match when the
+        checkpoint is a variant of the selected model.
+        """
+        return self.source_type == ComponentSourceType.SINGLE_FILE and self.config_source is None
+
+    @override
     def materialize(
         self, *, pipeline_cls: type, slot: str | None = None, context: MaterializeContext | None = None
     ) -> Any:
@@ -347,7 +364,7 @@ class ModelComponentArtifact(ComponentArtifact):
             return f"local directory '{self.file_path}'"
         return f"{self.source_type} (details unavailable)"
 
-    def try_read_config(self) -> dict[str, Any] | None:
+    def try_read_config(self, *, slot: str | None = None) -> dict[str, Any] | None:
         """Read this artifact's config file without materializing weights.
 
         Reads only what is already on disk. Deriving a config path from a component class, which is what
@@ -360,7 +377,10 @@ class ModelComponentArtifact(ComponentArtifact):
         """
         from huggingface_hub import try_to_load_from_cache
 
-        config_name = component_config_filename(self.component)
+        effective_slot = self.component
+        if slot is not None:
+            effective_slot = slot
+        config_name = component_config_filename(effective_slot)
         if self.source_type == ComponentSourceType.HF_REPO:
             if self.repo_ref is None:
                 return None
@@ -369,7 +389,7 @@ class ModelComponentArtifact(ComponentArtifact):
                 subfolder = (
                     resolve_hf_repo_config_subfolder(
                         self.repo_ref.repo_id,
-                        self.component,
+                        effective_slot,
                         self.component,
                         revision=self.repo_ref.revision,
                         config_filename=config_name,
@@ -388,7 +408,7 @@ class ModelComponentArtifact(ComponentArtifact):
             return try_load_json_dict(Path(self.file_path) / config_name)
 
         if self.source_type == ComponentSourceType.SINGLE_FILE:
-            return self._try_read_single_file_config()
+            return self._try_read_single_file_config(slot=effective_slot)
 
         return None
 
@@ -420,7 +440,7 @@ class ModelComponentArtifact(ComponentArtifact):
         )
         return model_type
 
-    def _try_read_single_file_config(self) -> dict[str, Any] | None:
+    def _try_read_single_file_config(self, *, slot: str | None = None) -> dict[str, Any] | None:
         """Read config for a single-file artifact from an explicit config source, if provided.
 
         A `config_source` naming an HF repo rather than a local path reads as no config: resolving it
@@ -429,7 +449,10 @@ class ModelComponentArtifact(ComponentArtifact):
         if self.config_source is None:
             return None
 
-        config_name = component_config_filename(self.component)
+        effective_slot = self.component
+        if slot is not None:
+            effective_slot = slot
+        config_name = component_config_filename(effective_slot)
         config_path = Path(self.config_source)
         if config_path.is_file():
             return try_load_json_dict(config_path)
@@ -614,6 +637,10 @@ class ModelComponentArtifact(ComponentArtifact):
             )
         kwargs.pop("pretrained_model_link_or_path_or_dict", None)
         del checkpoint
+        if self.is_quantized:
+            restored = restore_bf16_gguf_tensors(component)
+            if restored:
+                logger.info("Restored %d BF16-stored GGUF tensors in %s", restored, component_cls.__name__)
         return component
 
     @staticmethod

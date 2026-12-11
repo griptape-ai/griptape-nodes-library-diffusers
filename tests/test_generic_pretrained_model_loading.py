@@ -344,6 +344,7 @@ def test_flux_dev_file_in_a_schnell_build_loads_and_warns(
     from diffusers.loaders import single_file_utils
     from diffusers.models.transformers.transformer_flux import FluxTransformer2DModel
 
+    from modular_diffusion_nodes_library.artifact_utils import component_artifact
     from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
         HFRepoRef,
         MaterializeContext,
@@ -373,6 +374,8 @@ def test_flux_dev_file_in_a_schnell_build_loads_and_warns(
     monkeypatch.setattr(
         ModelComponentArtifact, "_key_fit", staticmethod(lambda config_path, **_kwargs: fits[repo_of(config_path)])
     )
+    # The stubbed loader returns a repo name, which has no tensors for the GGUF BF16 restore to walk.
+    monkeypatch.setattr(component_artifact, "restore_bf16_gguf_tensors", lambda _component: 0)
     artifact = ModelComponentArtifact(
         source_type=ComponentSourceType.SINGLE_FILE,
         component="transformer",

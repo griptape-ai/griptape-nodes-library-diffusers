@@ -5,12 +5,30 @@ from pathlib import Path
 from typing import Any, override
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import MaterializeContext, ModelComponentArtifact
+from modular_diffusion_nodes_library.component_loading.config_resolver import try_load_json_dict
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import get_loadable_component_class
 
 
 @dataclass(frozen=True)
 class TextEncoderComponentArtifact(ModelComponentArtifact):
     """Descriptor for a text encoder component loaded via diffusers."""
+
+    @override
+    def borrows_base_config(self) -> bool:
+        """A GGUF text encoder loads with its config source or the config.json beside the file, never the base repo's."""
+        return False
+
+    @override
+    def _try_read_single_file_config(self, *, slot: str | None = None) -> dict[str, Any] | None:
+        """Read the config the GGUF loads with: its config source if set, else the config.json beside the file."""
+        if not self.file_path or not self.is_quantized:
+            return None
+
+        if self.config_source:
+            config = super()._try_read_single_file_config(slot=slot)
+        else:
+            config = try_load_json_dict(Path(self.file_path).parent / "config.json")
+        return config
 
     @override
     def _materialize_single_file(

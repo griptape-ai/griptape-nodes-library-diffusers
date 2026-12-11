@@ -70,6 +70,10 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     _unloaded_component_slots: ClassVar[frozenset[str]] = frozenset()
     # Denoiser config key to compare text-conditioning width against (None = skip).
     text_conditioning_target_dim_key: str | None = None
+    # Denoiser config key to compare the audio VAE's latent channels against (None = skip).
+    audio_latent_target_dim_key: str | None = None
+    # Text-encoder hidden states the pipeline reads; the encoder needs at least the highest (empty = skip).
+    text_encoder_hidden_state_indices: ClassVar[tuple[int, ...]] = ()
     # Channel multiplier from packing latents into spatial patches (1 = no packing).
     latent_packing_ratio: int = 1
 
@@ -197,14 +201,19 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         return cls._unloaded_component_slots
 
     @classmethod
-    def _materialize_overrides(cls, build_data: dict[str, Any], *, pipeline_cls: type) -> dict[str, Any]:
-        """Extract and materialize component overrides from build_data."""
-        raw: dict[str, ComponentArtifact] = build_data.get("_component_overrides", {})
-        context = MaterializeContext(
+    def _materialize_context(cls, build_data: dict[str, Any]) -> MaterializeContext:
+        """Where a single-file override of this pipeline type can take its config from."""
+        return MaterializeContext(
             base_repo=base_repo_ref(build_data),
             config_repos=tuple(cls._repo_ids),
             model_types=model_types_for_pipeline(cls.pipeline_name()),
         )
+
+    @classmethod
+    def _materialize_overrides(cls, build_data: dict[str, Any], *, pipeline_cls: type) -> dict[str, Any]:
+        """Extract and materialize component overrides from build_data."""
+        raw: dict[str, ComponentArtifact] = build_data.get("_component_overrides", {})
+        context = cls._materialize_context(build_data)
         return {
             slot: artifact.materialize(pipeline_cls=pipeline_cls, slot=slot, context=context)
             for slot, artifact in raw.items()

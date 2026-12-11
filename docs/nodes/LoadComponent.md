@@ -12,7 +12,7 @@ You have a particular model file or folder, such as a GGUF [transformer](../guid
 ## What it needs
 
 - Weights already on your machine. Nothing is downloaded. For a Hugging Face repo, download it first in Model Manager. See [Hugging Face and Diffusers](../guides/hugging-face-and-diffusers.md).
-- A component override port on Build Pipeline that fits the chosen component. A loader for a kind of component can also feed the numbered ports of that kind, such as Text Encoder 2 or Transformer 2.
+- A component override port on Build Pipeline that fits the chosen component. A loader for a kind of component can also feed the numbered ports of that kind, such as Text Encoder 2 or Transformer 2. A `VAE` loader also feeds the Audio VAE port.
 
 ## Where it fits
 
@@ -58,7 +58,7 @@ HuggingFace Repo only. A branch, tag or commit. The default is `main`.
 
 ### subfolder
 
-Shown as **Subfolder (Optional)**. HuggingFace Repo only, optional. The folder inside the repo that holds the component. Leave it empty and the node looks for a folder named after the Build Pipeline port it feeds, such as `transformer_2` or `text_encoder_2`. If there is none, it tries the component's own name (`transformer`, `unet`, `vae`, `tokenizer` or `text_encoder`), then the top of the repo. It uses the first one that has a config file. Type the folder name to choose it yourself.
+Shown as **Subfolder (Optional)**. HuggingFace Repo only, optional. The folder inside the repo that holds the component. Leave it empty and the node looks for a folder named after the Build Pipeline port it feeds, such as `transformer_2`, `text_encoder_2` or `audio_vae`. If there is none, it tries the component's own name (`transformer`, `unet`, `vae`, `tokenizer` or `text_encoder`), then the top of the repo. It uses the first one that has a config file. Type the folder name to choose it yourself.
 
 ### output_component
 
