@@ -15,14 +15,20 @@ class TextEncoderComponentArtifact(ModelComponentArtifact):
 
     @override
     def borrows_base_config(self) -> bool:
-        """A GGUF text encoder loads with the config.json beside the file, never the base repo's."""
+        """A GGUF text encoder loads with its config source or the config.json beside the file, never the base repo's."""
         return False
 
     @override
     def _try_read_single_file_config(self, *, slot: str | None = None) -> dict[str, Any] | None:
+        """Read the config the GGUF loads with: its config source if set, else the config.json beside the file."""
         if not self.file_path or not self.is_quantized:
             return None
-        return try_load_json_dict(Path(self.file_path).parent / "config.json")
+
+        if self.config_source:
+            config = super()._try_read_single_file_config(slot=slot)
+        else:
+            config = try_load_json_dict(Path(self.file_path).parent / "config.json")
+        return config
 
     @override
     def _materialize_single_file(

@@ -164,7 +164,6 @@ def test_single_file_materialisation_repairs_only_gguf(
     monkeypatch.setattr("diffusers.loaders.single_file_utils.load_single_file_checkpoint", lambda path: {})
     monkeypatch.setattr("diffusers.loaders.single_file_utils.infer_diffusers_model_type", lambda weights: "minimax-h3")
     artifact = artifacts.ModelComponentArtifact(
-        load_id=f"test-{suffix}",
         source_type=artifacts.ComponentSourceType.SINGLE_FILE,
         component="transformer",
         file_path=f"/virtual/model.{suffix}",

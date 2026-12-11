@@ -73,7 +73,6 @@ def test_audio_override_validation_reads_the_same_config_as_materialisation(
     pipeline_cls = diffusers.MiniMaxH3ModularPipeline
     monkeypatch.setattr(get_component_class(pipeline_cls, "audio_vae"), "from_pretrained", load)
     artifact = artifacts.ModelComponentArtifact(
-        load_id="test-audio-slot",
         source_type=artifacts.ComponentSourceType.HF_REPO,
         component="vae",
         repo_ref=artifacts.HFRepoRef("org/h3", subfolder=subfolder),
@@ -121,7 +120,6 @@ def test_h3_single_file_override_resolves_its_canonical_config(monkeypatch: pyte
     monkeypatch.setattr(artifacts, "resolve_config_path", resolve)
     monkeypatch.setattr(component_cls, "from_single_file", load)
     artifact = artifacts.ModelComponentArtifact(
-        load_id="test-h3-single-file",
         source_type=artifacts.ComponentSourceType.SINGLE_FILE,
         component="transformer",
         file_path="/virtual/h3.safetensors",
@@ -146,7 +144,6 @@ def h3_implicit_gguf_config(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     }
     overrides: dict[str, Any] = {
         "transformer": artifacts.ModelComponentArtifact(
-            load_id="test-h3-config-only",
             source_type=artifacts.ComponentSourceType.SINGLE_FILE,
             component="transformer",
             file_path="/unused/h3.gguf",
@@ -183,7 +180,6 @@ def test_implicit_gguf_config_still_blocks_incompatible_overrides_before_loading
     (tmp_path / "config.json").write_text(json.dumps(config))
     state = h3_implicit_gguf_config
     state.overrides[slot] = artifacts.ModelComponentArtifact(
-        load_id=f"test-incompatible-{slot}",
         source_type=artifacts.ComponentSourceType.LOCAL_DIR,
         component=slot,
         file_path=str(tmp_path),

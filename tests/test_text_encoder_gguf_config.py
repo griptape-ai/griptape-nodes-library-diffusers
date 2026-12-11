@@ -10,10 +10,12 @@ import pytest
 
 
 @pytest.mark.parametrize("config_source", [None, "local", "hf"], ids=["implicit", "explicit-local", "explicit-repo"])
-def test_text_encoder_gguf_validation_uses_the_adjacent_config_used_by_loading(
+def test_text_encoder_gguf_validation_reads_the_config_used_by_loading(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, config_source: str | None
 ) -> None:
     pytest.importorskip("torch", reason="Loads through the real text-encoder path; run `make test/exec`.")
+    import transformers
+
     from modular_diffusion_nodes_library.artifact_utils import component_artifact as artifacts
     from modular_diffusion_nodes_library.artifact_utils import text_encoder_component_artifact as text_artifacts
     from modular_diffusion_nodes_library.component_loading.component_compatibility import _ConfigResolver
@@ -23,24 +25,38 @@ def test_text_encoder_gguf_validation_uses_the_adjacent_config_used_by_loading(
     (tmp_path / "config.json").write_text(json.dumps(adjacent))
     checkpoint = tmp_path / "encoder.gguf"
     checkpoint.touch()
+    # An HF repo config source is resolved only when the encoder loads, so the check has no config to read.
+    expected_validation_config = adjacent
     if config_source == "local":
         explicit = tmp_path / "explicit.json"
         explicit.write_text(json.dumps(other))
         config_source = str(explicit)
+        expected_validation_config = other
     elif config_source == "hf":
         config_source = "org/other-encoder"
+        expected_validation_config = None
+    expected_load_config = adjacent
+    if config_source is not None:
+        expected_load_config = other
+
+    def config_from_source(source: str, **kwargs: Any) -> dict[str, Any]:
+        assert source == config_source
+        assert kwargs["local_files_only"] is True
+        return other
 
     class Encoder:
         @classmethod
         def from_pretrained(cls, source: str, **kwargs: Any) -> dict[str, Any]:
             assert kwargs["gguf_file"] == checkpoint.name
             assert kwargs["local_files_only"] is True
+            if "config" in kwargs:
+                return kwargs["config"]
             return json.loads((Path(source) / "config.json").read_text())
 
+    monkeypatch.setattr(transformers.AutoConfig, "from_pretrained", config_from_source)
     monkeypatch.setattr(artifacts, "get_loadable_component_class", lambda *args: Encoder)
     monkeypatch.setattr(text_artifacts, "get_loadable_component_class", lambda *args: Encoder)
     artifact = text_artifacts.TextEncoderComponentArtifact(
-        load_id="test-adjacent-encoder",
         source_type=artifacts.ComponentSourceType.SINGLE_FILE,
         component="text_encoder",
         file_path=str(checkpoint),
@@ -48,8 +64,8 @@ def test_text_encoder_gguf_validation_uses_the_adjacent_config_used_by_loading(
     )
     resolver = _ConfigResolver({"text_encoder": artifact}, artifacts.HFRepoRef("org/base"))
 
-    assert resolver.resolved_config("text_encoder") == adjacent
-    assert artifact.materialize(pipeline_cls=Encoder, slot="text_encoder") == adjacent
+    assert resolver.resolved_config("text_encoder") == expected_validation_config
+    assert artifact.materialize(pipeline_cls=Encoder, slot="text_encoder") == expected_load_config
 
 
 @pytest.mark.parametrize(
@@ -89,7 +105,6 @@ def test_text_encoder_gguf_compatibility_checks_adjacent_dimensions(
     )
     overrides: dict[str, artifacts.ComponentArtifact] = {
         "text_encoder": TextEncoderComponentArtifact(
-            load_id="test-adjacent-dimensions",
             source_type=artifacts.ComponentSourceType.SINGLE_FILE,
             component="text_encoder",
             file_path=str(tmp_path / "encoder.gguf"),
@@ -99,7 +114,6 @@ def test_text_encoder_gguf_compatibility_checks_adjacent_dimensions(
         transformer_config = tmp_path / "transformer.json"
         transformer_config.write_text(json.dumps({"in_channels": 128, "joint_attention_dim": target_dim}))
         overrides["transformer"] = artifacts.ModelComponentArtifact(
-            load_id="test-compatible-transformer",
             source_type=artifacts.ComponentSourceType.SINGLE_FILE,
             component="transformer",
             file_path="/unused/transformer.gguf",
@@ -133,7 +147,6 @@ def test_text_encoder_gguf_does_not_borrow_base_config_when_adjacent_config_is_u
 
     monkeypatch.setattr(compatibility, "read_cached_config", base_config)
     artifact = TextEncoderComponentArtifact(
-        load_id="test-unavailable-adjacent",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="text_encoder",
         file_path=str(tmp_path / "encoder.gguf"),

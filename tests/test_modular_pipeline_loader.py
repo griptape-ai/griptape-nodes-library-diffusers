@@ -53,9 +53,7 @@ def test_preflight_precedes_override_materialisation(
 
     monkeypatch.setattr(ModelComponentArtifact, "materialize", lambda *args, **kwargs: pytest.fail("weights loaded"))
     loader = loader_environment.make_loader(workflows=("active",), component_validators={"transformer": reject})
-    override = ModelComponentArtifact(
-        load_id="test-vae", source_type=ComponentSourceType.LOCAL_DIR, component="vae", file_path="/unused"
-    )
+    override = ModelComponentArtifact(source_type=ComponentSourceType.LOCAL_DIR, component="vae", file_path="/unused")
 
     with pytest.raises(RuntimeError, match="unsupported backend"):
         loader.from_pretrained("org/base", overrides={"vae": override})
@@ -154,9 +152,7 @@ def test_overrides_materialise_with_the_given_context(
 
     monkeypatch.setattr(ModelComponentArtifact, "materialize", materialize)
     context = MaterializeContext(model_types=("test-type",))
-    override = ModelComponentArtifact(
-        load_id="test-vae", source_type=ComponentSourceType.LOCAL_DIR, component="vae", file_path="/unused"
-    )
+    override = ModelComponentArtifact(source_type=ComponentSourceType.LOCAL_DIR, component="vae", file_path="/unused")
 
     loader_environment.make_loader(workflows=("active",), device="cpu").from_pretrained(
         BASE_REPO, overrides={"vae": override}, materialize_context=context
@@ -186,9 +182,7 @@ def test_override_loads_in_the_data_type_declared_for_its_component(
 
     monkeypatch.setattr(ModelComponentArtifact, "materialize", materialize)
     overrides = {
-        name: ModelComponentArtifact(
-            load_id=f"test-{name}", source_type=ComponentSourceType.LOCAL_DIR, component=name, file_path="/unused"
-        )
+        name: ModelComponentArtifact(source_type=ComponentSourceType.LOCAL_DIR, component=name, file_path="/unused")
         for name in ("transformer", "vae")
     }
 
@@ -376,7 +370,6 @@ def test_h3_build_materialises_overrides_with_the_base_repository_context(
 
     monkeypatch.setattr(ModelComponentArtifact, "materialize", materialize)
     override = ModelComponentArtifact(
-        load_id="test-h3-transformer",
         source_type=ComponentSourceType.SINGLE_FILE,
         component="transformer",
         file_path="/unused/h3.gguf",
