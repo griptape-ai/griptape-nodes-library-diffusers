@@ -23,11 +23,14 @@ from modular_diffusion_nodes_library.utils import pipeline_utils  # noqa: E402
 
 
 class _FakeOverrideArtifact:
-    def materialize(self, *, pipeline_cls: type, slot: str) -> Any:  # noqa: ARG002
+    def materialize(self, *, pipeline_cls: type, slot: str, context: Any) -> Any:  # noqa: ARG002
         return torch.nn.Linear(2, 2)
 
 
 class _FakeDeviceMapPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
+    _pipeline_cls_path = "diffusers:WanPipeline"
+    _repo_ids = ["org/model"]
+
     @classmethod
     def pipeline_cls(cls) -> type:  # type: ignore[override]
         return SimpleNamespace
