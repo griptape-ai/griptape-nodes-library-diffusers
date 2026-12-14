@@ -8,10 +8,10 @@ pipeline than the one the artist configured.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from griptape_nodes.retained_mode.events.execution_events import ExecuteNodeRequest
+from griptape_nodes.retained_mode.events.execution_events import ExecuteNodeRequest, NodeMetadata
 from griptape_nodes.retained_mode.griptape_nodes import GriptapeNodes
 
 from tests.test_load_without_graph_edits import (  # noqa: F401 - fixtures
@@ -66,12 +66,15 @@ def test_worker_copy_of_a_reopened_builder_keeps_the_saved_model(
     assert values.index("model") < values.index("pipeline_type")
 
     manager = GriptapeNodes.NodeManager()
-    request = ExecuteNodeRequest(node_name=node.name, node_metadata=dict(node.metadata), parameter_values={})
+    request = ExecuteNodeRequest(
+        node_name=node.name, node_metadata=cast(NodeMetadata, dict(node.metadata)), parameter_values={}
+    )
     assert manager._prepare_for_worker(node, request) is None  # noqa: SLF001
 
     workflow = manager.engine.current_workflow_or_none()
     assert workflow is not None
     flow_name = manager._create_worker_copy_flow(workflow, "builder_copy")  # noqa: SLF001
+    assert isinstance(flow_name, str)
     request.node_name = "builder_copy"
     copy: Any = manager._load_worker_copy(workflow, request, flow_name)  # noqa: SLF001
 
