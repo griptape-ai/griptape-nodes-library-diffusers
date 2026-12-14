@@ -91,6 +91,7 @@ def load_slot_state_dict(folder: Path) -> dict[str, torch.Tensor]:
 
 
 def _align_state_dict_to_qmap(
+    component: nn.Module,
     state: dict[str, torch.Tensor],
     qmap: dict[str, dict[str, str]],
 ) -> dict[str, torch.Tensor]:
@@ -104,7 +105,43 @@ def _align_state_dict_to_qmap(
     if not qmap or not state:
         return state
     target_keys = {f"{name}.weight._data" for name in qmap}
+    if not target_keys <= set(state):
+        state = _rename_transformers_checkpoint_keys(component, state)
     return align_state_dict_to_module_keys(state, target_keys)
+
+
+def _rename_transformers_checkpoint_keys(
+    component: nn.Module,
+    state: dict[str, torch.Tensor],
+) -> dict[str, torch.Tensor]:
+    """Apply the key renames `from_pretrained` would apply, which `save_pretrained` reverted on save.
+
+    Transformers saves some models under their original checkpoint names: Gemma 3 language layers
+    as `language_model.model.*` rather than `model.language_model.*`, two Gemma 4 Unified vision
+    layers as `vision_embedder.*`. `from_pretrained` renames plain weights back, but packed tensors
+    are loaded here, so they need the same renames.
+    """
+    from transformers import PreTrainedModel  # type: ignore[reportMissingImports]
+    from transformers.conversion_mapping import get_model_conversion_mapping  # type: ignore[reportMissingImports]
+    from transformers.core_model_loading import WeightRenaming, rename_source_key  # type: ignore[reportMissingImports]
+
+    if not isinstance(component, PreTrainedModel):
+        return state
+
+    renamings = [rule for rule in get_model_conversion_mapping(component) if isinstance(rule, WeightRenaming)]
+    renamed: dict[str, torch.Tensor] = {}
+    for key, value in state.items():
+        # Some rules are anchored on `weight$`, so rename `x.weight` and keep quanto's `._data` / `._scale` suffix.
+        head, separator, suffix = key.rpartition(".weight.")
+        if separator:
+            base_key = f"{head}.weight"
+            packed_suffix = f".{suffix}"
+        else:
+            base_key = key
+            packed_suffix = ""
+        new_base_key, _ = rename_source_key(base_key, renamings, [])
+        renamed[new_base_key + packed_suffix] = value
+    return renamed
 
 
 def align_state_dict_to_module_keys(
@@ -116,7 +153,8 @@ def align_state_dict_to_module_keys(
         return state
     if target_keys <= set(state):
         return state
-    sample = next(iter(target_keys))
+    missing = sorted(target_keys - set(state))
+    sample = missing[0]
     prefixes = {key[: -len(sample)] for key in state if key.endswith(sample) and len(key) > len(sample)}
     if len(prefixes) == 1:
         prefix = prefixes.pop()
@@ -125,8 +163,8 @@ def align_state_dict_to_module_keys(
             logger.info("Stripping checkpoint key prefix %r to match module names", prefix)
             return aligned
     msg = (
-        "Attempted to align a GGUF state dict to module keys. Failed because the "
-        f"checkpoint keys do not match the module (sample module key {sample!r})."
+        "Attempted to align a packed quantized state dict to module keys. Failed because "
+        f"{len(missing)} module keys are not in the checkpoint (first missing: {sample!r})."
     )
     raise ValueError(msg)
 
@@ -176,7 +214,7 @@ def requantize_component(
         raise FileNotFoundError(msg)
     if state is None:
         state = load_slot_state_dict(folder)
-    state = _align_state_dict_to_qmap(state, qmap)
+    state = _align_state_dict_to_qmap(component, state, qmap)
     # Not a second quantisation pass: requantize restores QModules from saved weight._data + map.
     requantize(component, state, qmap, device=torch.device("cpu"))
     _assert_qmodules_frozen(component, qmap, folder)
