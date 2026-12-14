@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import gc
 import logging
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -333,8 +333,9 @@ def _quantize_diffusion_pipeline(
     pipe: DiffusionPipeline,
     quantization_mode: str,
     device: torch.device,
+    skip_components: Collection[str] = (),
 ) -> None:
-    """Uses optimum.quanto to quantize the pipeline components."""
+    """Uses optimum.quanto to quantize the pipeline components, except those in `skip_components`."""
     from optimum.quanto import freeze, qfloat8, qint4, qint8, quantize  # type: ignore[reportMissingImports]
 
     logger.info("Applying quantization: %s", quantization_mode)
@@ -345,6 +346,11 @@ def _quantize_diffusion_pipeline(
     component_names = get_pipeline_component_names(pipe)
     logger.debug("Quantizing components: %s", component_names)
     for name in component_names:
+        if name in skip_components:
+            logger.info(
+                "Component %s is excluded from quantization (already quantized on disk or at load); skipping", name
+            )
+            continue
         component = getattr(pipe, name, None)
         if component is not None:
             logger.debug("Quantizing %s with %s", name, quantization_mode)
@@ -475,6 +481,7 @@ def _manual_optimize_diffusion_pipeline(  # noqa: C901 PLR0912 PLR0913
     is_prequantized: bool = False,
     supports_layerwise_casting: bool = True,
     requires_device_map: bool = False,
+    skip_quantization_components: Collection[str] = (),
 ) -> None:
     import torch  # type: ignore[reportMissingImports]
 
@@ -482,7 +489,7 @@ def _manual_optimize_diffusion_pipeline(  # noqa: C901 PLR0912 PLR0913
         if is_prequantized:
             logger.info("Pipeline is pre-quantized; skipping quantization step")
         else:
-            _quantize_diffusion_pipeline(pipe, quantization_mode, device)
+            _quantize_diffusion_pipeline(pipe, quantization_mode, device, skip_quantization_components)
     if attention_slicing and hasattr(pipe, "enable_attention_slicing"):
         logger.info("Enabling attention slicing")
         pipe.enable_attention_slicing()
@@ -539,6 +546,7 @@ def optimize_diffusion_pipeline(  # noqa: PLR0913
     is_prequantized: bool = False,
     supports_layerwise_casting: bool = True,
     requires_device_map: bool = False,
+    skip_quantization_components: Collection[str] = (),
 ) -> None:
     """Optimize pipeline performance and memory."""
     import torch  # type: ignore[reportMissingImports]
@@ -573,6 +581,7 @@ def optimize_diffusion_pipeline(  # noqa: PLR0913
             is_prequantized=is_prequantized,
             supports_layerwise_casting=supports_layerwise_casting,
             requires_device_map=requires_device_map,
+            skip_quantization_components=skip_quantization_components,
         )
 
     try:

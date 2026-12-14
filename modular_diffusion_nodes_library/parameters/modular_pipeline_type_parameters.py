@@ -76,8 +76,9 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     _unloaded_component_slots: ClassVar[frozenset[str]] = frozenset()
     # Pipeline attributes that can be quantized as they load, so each component is quantized while it
     # is read instead of the whole pipeline being held at full size first. Empty means `quantization_mode`
-    # is applied only after the pipeline is loaded. Names are pipeline attributes, which may include
-    # components that have no override port (LTX2's `connectors`).
+    # is applied only after the pipeline is loaded. Every other component is quantized after the pipeline
+    # is loaded. Names are pipeline attributes, which may include components that have no override port
+    # (LTX2's `connectors`).
     _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset()
     # Denoiser config key to compare text-conditioning width against (None = skip).
     text_conditioning_target_dim_key: str | None = None
@@ -234,7 +235,7 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
 
     @classmethod
     def get_load_time_quantizable_slots(cls) -> frozenset[str]:
-        """Component slots that ``quantization_mode`` quantizes as they load; every other slot stays unquantized."""
+        """Component slots that ``quantization_mode`` quantizes as they load; every other slot is quantized after load."""
         return cls._load_time_quantizable_slots
 
     @classmethod

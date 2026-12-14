@@ -641,16 +641,27 @@ class DiffusionPipelineArtifact:
             FuseLorasStep(self._loras),
         ]
 
+    def _load_time_quantized_slots(self) -> list[str]:
+        """Pipeline attributes already quantized as they loaded, which the post-load pass must not quantize again."""
+        if not self.quantized_at_load:
+            return []
+        if not self._builder_module or not self._builder_class_name:
+            msg = (
+                f"Attempted to list load-time quantized slots for {self.pipeline_name}. "
+                "Failed because the artifact has no builder module or class name."
+            )
+            raise ValueError(msg)
+        builder_class = getattr(import_module(self._builder_module), self._builder_class_name)
+        return sorted(builder_class.get_load_time_quantizable_slots())
+
     def _optimize_step(self, *, is_reuse: bool) -> ApplyOptimizationStep:
-        optimization_kwargs = dict(self._optimization_kwargs)
-        if self.quantized_at_load:
-            # The pipeline was quantized as it loaded; the optimize step must not quantize it again.
-            optimization_kwargs["quantization_mode"] = "None"
+        skip_quantization_components = [*self.gguf_override_slots(), *self._load_time_quantized_slots()]
         return ApplyOptimizationStep(
-            optimization_kwargs=optimization_kwargs,
+            optimization_kwargs=dict(self._optimization_kwargs),
             is_prequantized=self._is_prequantized,
             supports_layerwise_casting=self._supports_layerwise_casting,
             requires_device_map=self._requires_device_map,
+            skip_quantization_components=skip_quantization_components,
             is_reuse=is_reuse,
         )
 

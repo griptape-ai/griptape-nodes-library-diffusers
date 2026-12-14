@@ -52,13 +52,16 @@ def _ltx2_builder(*, quantization_mode: str, memory_optimization_strategy: str) 
 
 
 @pytest.mark.parametrize("mode", MODES)
-def test_manual_quantization_is_done_at_load_and_not_repeated_after_build(mode: str) -> None:
+def test_manual_quantization_is_done_at_load_and_the_rest_after_build(mode: str) -> None:
     artifact = _ltx2_builder(quantization_mode=mode, memory_optimization_strategy="Manual").build_pipeline_artifact()
 
     assert artifact is not None
     assert artifact.build_data["_load_time_quantization_mode"] == mode
     assert not artifact.is_prequantized
-    assert artifact._optimize_step(is_reuse=False)._optimization_kwargs["quantization_mode"] == "None"  # noqa: SLF001
+    step = artifact._optimize_step(is_reuse=False)  # noqa: SLF001
+    assert step._optimization_kwargs["quantization_mode"] == mode  # noqa: SLF001
+    # vae, audio_vae and vocoder are not skipped, so the post-load pass quantizes them.
+    assert step._skip_quantization_components == ["connectors", "text_encoder", "transformer"]  # noqa: SLF001
     assert not artifact.supports_layerwise_casting
 
 

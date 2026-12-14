@@ -180,10 +180,10 @@ class LatentDiffusionPipelineBuilderNode(
                 build_data["_load_time_quantization_mode"] = quantization_mode
 
         if build_from_overrides_only:
-            is_prequantized = override_is_quantized
+            is_prequantized = False
             supports_layerwise_casting = not override_is_quantized
         else:
-            is_prequantized = pipeline_params.is_prequantized() or override_is_quantized
+            is_prequantized = pipeline_params.is_prequantized()
             supports_layerwise_casting = (
                 pipeline_params.supports_layerwise_casting() and not override_is_quantized and not quantize_at_load
             )

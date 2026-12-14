@@ -158,9 +158,11 @@ class ApplyOptimizationStep:
         is_prequantized: bool,
         supports_layerwise_casting: bool,
         requires_device_map: bool,
+        skip_quantization_components: list[str] | None = None,
         is_reuse: bool = False,
     ) -> None:
         self._optimization_kwargs = dict(optimization_kwargs)
+        self._skip_quantization_components = list(skip_quantization_components or [])
         # Reused pipelines are treated as prequantized to skip re-quantization.
         self._is_prequantized = is_prequantized or is_reuse
         self._supports_layerwise_casting = supports_layerwise_casting
@@ -176,6 +178,7 @@ class ApplyOptimizationStep:
                 is_prequantized=self._is_prequantized,
                 supports_layerwise_casting=self._supports_layerwise_casting,
                 requires_device_map=self._requires_device_map,
+                skip_quantization_components=self._skip_quantization_components,
                 **self._optimization_kwargs,
             )
         msg = "Pipeline reuse complete.\n" if self._is_reuse else "Pipeline creation complete.\n"
