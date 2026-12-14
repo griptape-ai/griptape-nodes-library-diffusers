@@ -786,6 +786,20 @@ def _controlnet_slot_estimates(
     return estimates
 
 
+def _slot_quantization_mode(
+    artifact: DiffusionPipelineArtifact,
+    builder_class: type[ModularDiffusionPipelineTypePipelineParameters],
+    slot: str,
+    quantization_mode: str,
+) -> str:
+    """The quantization mode applied to ``slot``, or "None" if the build leaves it at its stored size."""
+    if slot in artifact.gguf_override_slots():
+        return "None"
+    if artifact.quantized_at_load and slot not in builder_class.get_load_time_quantizable_slots():
+        return "None"
+    return quantization_mode
+
+
 def estimate_pipeline_memory_from_build_data(
     artifact: DiffusionPipelineArtifact,
     latent: LatentArtifact,
@@ -854,10 +868,11 @@ def estimate_pipeline_memory_from_build_data(
             components.append(ComponentMemoryEstimate.create(slot, role, 0, 0, is_estimated=True, warning=str(e)))
             continue
 
+        slot_quantization_mode = _slot_quantization_mode(artifact, builder_class, slot, quantization_mode)
         effective_bytes_per_element = resolve_effective_bytes_per_element(
             stored_bytes_per_element,
             slot=slot,
-            quantization_mode=quantization_mode,
+            quantization_mode=slot_quantization_mode,
             transformer_layerwise_casting=transformer_layerwise_casting,
             is_prequantized=artifact.is_prequantized,
             supports_layerwise_casting=artifact.supports_layerwise_casting,
@@ -866,11 +881,11 @@ def estimate_pipeline_memory_from_build_data(
             not artifact.is_prequantized
             and meta_component is not None
             and not (transformer_layerwise_casting and slot == "transformer" and artifact.supports_layerwise_casting)
-            and quantization_mode in QUANTIZATION_MODE_BYTES_PER_ELEMENT
+            and slot_quantization_mode in QUANTIZATION_MODE_BYTES_PER_ELEMENT
         ):
             weight_bytes = estimate_component_weight_bytes(
                 meta_component,
-                quantization_mode=quantization_mode,
+                quantization_mode=slot_quantization_mode,
                 total_weight_bytes=weight_bytes,
             )
         else:

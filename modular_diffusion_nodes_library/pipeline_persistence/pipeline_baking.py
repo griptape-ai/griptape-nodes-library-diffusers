@@ -29,6 +29,7 @@ from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides i
     find_gguf_slots,
     gguf_overrides_from_artifact,
     noop_official_saves,
+    quanto_saved_as_post_hoc,
 )
 from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (
     QUANT_MAP_FILENAME,
@@ -156,17 +157,18 @@ def _write_baked_pipeline_contents(
     runtime_lora_copies: list[RuntimeLoraCopy],
 ) -> None:
     skip_slots = find_gguf_slots(pipe, artifact)
-    assert_baked_save_feasible(pipe, artifact, skip_slots)
-    with prepare_pipeline_for_baked_save(pipe):
-        if skip_slots:
-            logger.warning(
-                "Skipping official save_pretrained for %s (GGUF); copying .gguf files.",
-                sorted(skip_slots),
-            )
-        with noop_official_saves(pipe, skip_slots):
-            pipe.save_pretrained(str(folder))
-        file_overrides = _copy_gguf_overrides(artifact, folder)
-        packed_slots = write_packed_quant_maps(pipe, folder)
+    with quanto_saved_as_post_hoc(pipe, folder):
+        assert_baked_save_feasible(pipe, artifact, skip_slots)
+        with prepare_pipeline_for_baked_save(pipe):
+            if skip_slots:
+                logger.warning(
+                    "Skipping official save_pretrained for %s (GGUF); copying .gguf files.",
+                    sorted(skip_slots),
+                )
+            with noop_official_saves(pipe, skip_slots):
+                pipe.save_pretrained(str(folder))
+            file_overrides = _copy_gguf_overrides(artifact, folder)
+            packed_slots = write_packed_quant_maps(pipe, folder)
 
     runtime_loras = _copy_runtime_loras(runtime_lora_copies, folder)
     if packed_slots:

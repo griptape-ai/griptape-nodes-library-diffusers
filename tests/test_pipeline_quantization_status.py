@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentSourceType,
     ModelComponentArtifact,
 )
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
+from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import quanto_saved_as_post_hoc
 from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import (
     _write_baked_config,
     make_baked_artifact,
@@ -142,3 +149,43 @@ def test_recipe_summary_includes_quantization() -> None:
     )
     summary = format_pipeline_artifact_summary(artifact)
     assert "Quantization: GGUF (transformer)" in summary
+
+
+def _load_time_quantized_artifact(mode: str) -> DiffusionPipelineArtifact:
+    return DiffusionPipelineArtifact(
+        pipeline_name="StableDiffusionXLPipeline",
+        builder_module=STANDARD_PIPELINE_TYPE.__module__,
+        builder_class_name=STANDARD_PIPELINE_TYPE.__name__,
+        build_data={
+            "_component_overrides": {"transformer": _gguf_override()},
+            "_load_time_quantization_mode": mode,
+        },
+    )
+
+
+@pytest.mark.parametrize("mode", ["int4", "int8", "fp8"])
+def test_full_pipeline_save_allows_load_time_quantization_with_a_gguf_override(mode: str) -> None:
+    _load_time_quantized_artifact(mode).check_full_pipeline_bake_policy()
+
+
+def _component_with_quantizer(method: str) -> SimpleNamespace:
+    quantization_config = SimpleNamespace(quant_method=SimpleNamespace(value=method))
+    return SimpleNamespace(hf_quantizer=SimpleNamespace(quantization_config=quantization_config))
+
+
+def test_quanto_components_save_without_their_quantizer_and_get_it_back(tmp_path: Path) -> None:
+    quanto = _component_with_quantizer("quanto")
+    bitsandbytes = _component_with_quantizer("bitsandbytes")
+    original_quantizer = quanto.hf_quantizer
+    pipe = SimpleNamespace(components={"text_encoder": quanto, "transformer": bitsandbytes})
+    for slot in pipe.components:
+        (tmp_path / slot).mkdir()
+        (tmp_path / slot / "config.json").write_text('{"quantization_config": {}, "hidden_size": 8}', encoding="utf-8")
+
+    with quanto_saved_as_post_hoc(pipe, tmp_path):  # type: ignore[reportArgumentType]
+        assert quanto.hf_quantizer is None
+        assert bitsandbytes.hf_quantizer is not None
+
+    assert quanto.hf_quantizer is original_quantizer
+    assert json.loads((tmp_path / "text_encoder" / "config.json").read_text(encoding="utf-8")) == {"hidden_size": 8}
+    assert "quantization_config" in json.loads((tmp_path / "transformer" / "config.json").read_text(encoding="utf-8"))

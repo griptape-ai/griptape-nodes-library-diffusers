@@ -1,0 +1,233 @@
+"""`quantization_mode` is applied while an LTX2 pipeline loads, so no component is held at full size first.
+
+diffusers quantizes each component as it is read and skips one passed in as an override, so a component override
+is quantized here as it is built, unless its weights are already quantized (a GGUF transformer).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
+    ComponentSourceType,
+    HFRepoRef,
+    MaterializeContext,
+    ModelComponentArtifact,
+)
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
+    LOAD_TIME_QUANTIZATION_MODES,
+    load_time_quantization_config,
+)
+from modular_diffusion_nodes_library.nodes.latent_diffusion_pipeline_builder_node import (
+    LatentDiffusionPipelineBuilderNode,
+)
+from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (
+    ModularDiffusionPipelineTypePipelineParameters,
+)
+from modular_diffusion_nodes_library.standard_parameters.ltx2_parameters import LTX2PipelineParameters
+
+MODES = sorted(LOAD_TIME_QUANTIZATION_MODES)
+
+
+def test_every_quantization_mode_is_handled_at_load() -> None:
+    assert MODES == ["fp8", "int4", "int8"]
+    for mode in MODES:
+        assert LTX2PipelineParameters.handles_quantization_at_load(mode)
+    assert not LTX2PipelineParameters.handles_quantization_at_load("None")
+
+
+def test_a_pipeline_type_without_declared_slots_is_never_quantized_at_load() -> None:
+    for mode in MODES:
+        assert not ModularDiffusionPipelineTypePipelineParameters.handles_quantization_at_load(mode)
+
+
+def _ltx2_builder(*, quantization_mode: str, memory_optimization_strategy: str) -> LatentDiffusionPipelineBuilderNode:
+    node = LatentDiffusionPipelineBuilderNode(name="builder")
+    node.set_parameter_value("provider", "LTX2")
+    node.set_parameter_value("memory_optimization_strategy", memory_optimization_strategy)
+    node.set_parameter_value("quantization_mode", quantization_mode)
+    return node
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_manual_quantization_is_done_at_load_and_not_repeated_after_build(mode: str) -> None:
+    artifact = _ltx2_builder(quantization_mode=mode, memory_optimization_strategy="Manual").build_pipeline_artifact()
+
+    assert artifact is not None
+    assert artifact.build_data["_load_time_quantization_mode"] == mode
+    assert not artifact.is_prequantized
+    assert artifact._optimize_step(is_reuse=False)._optimization_kwargs["quantization_mode"] == "None"  # noqa: SLF001
+    assert not artifact.supports_layerwise_casting
+
+
+@pytest.mark.parametrize(("mode", "strategy"), [("None", "Manual"), *[(mode, "Automatic") for mode in MODES]])
+def test_nothing_is_quantized_at_load_without_a_manual_mode(mode: str, strategy: str) -> None:
+    artifact = _ltx2_builder(quantization_mode=mode, memory_optimization_strategy=strategy).build_pipeline_artifact()
+
+    assert artifact is not None
+    assert "_load_time_quantization_mode" not in artifact.build_data
+    assert not artifact.is_prequantized
+    assert artifact.supports_layerwise_casting
+
+
+def _kwargs(build_data: dict, overrides: dict) -> dict:
+    pytest.importorskip("diffusers", reason="Builds a real PipelineQuantizationConfig; run `make test/exec`.")
+    pipeline_cls = LTX2PipelineParameters.pipeline_cls()
+    return LTX2PipelineParameters._load_time_quantization_kwargs(  # noqa: SLF001
+        build_data, overrides, pipeline_cls=pipeline_cls
+    )
+
+
+def test_no_quantization_requested_adds_no_kwargs() -> None:
+    assert _kwargs({}, {}) == {}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_each_slot_gets_the_config_of_its_own_library(mode: str) -> None:
+    quant_mapping = _kwargs({"_load_time_quantization_mode": mode}, {})["quantization_config"].quant_mapping
+
+    assert sorted(quant_mapping) == ["connectors", "text_encoder", "transformer"]
+    assert type(quant_mapping["text_encoder"]).__module__.startswith("transformers")
+    assert type(quant_mapping["transformer"]).__module__.startswith("diffusers")
+    assert type(quant_mapping["connectors"]).__module__.startswith("diffusers")
+
+
+def test_an_overridden_slot_is_not_quantized_by_the_pipeline() -> None:
+    quant_mapping = _kwargs({"_load_time_quantization_mode": "int4"}, {"transformer": object()})[
+        "quantization_config"
+    ].quant_mapping
+
+    assert sorted(quant_mapping) == ["connectors", "text_encoder"]
+
+
+def test_an_empty_slot_list_must_not_become_quantize_everything() -> None:
+    all_overridden = dict.fromkeys(("transformer", "text_encoder", "connectors"), object())
+
+    assert _kwargs({"_load_time_quantization_mode": "int4"}, all_overridden) == {}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_each_mode_builds_a_config_for_both_libraries(mode: str) -> None:
+    pytest.importorskip("diffusers", reason="Builds real quantization configs; run `make test/exec`.")
+    from diffusers.models.modeling_utils import ModelMixin
+    from transformers import PreTrainedModel
+
+    transformers_config = load_time_quantization_config(mode, PreTrainedModel)
+    diffusers_config = load_time_quantization_config(mode, ModelMixin)
+
+    assert type(transformers_config).__module__.startswith("transformers")
+    assert type(diffusers_config).__module__.startswith("diffusers")
+    if mode == "int4":
+        assert transformers_config.load_in_4bit
+        assert diffusers_config.load_in_4bit
+    else:
+        expected = {"fp8": "float8", "int8": "int8"}[mode]
+        assert transformers_config.weights == expected
+        assert diffusers_config.weights_dtype == expected
+
+
+def test_an_unsupported_mode_is_refused() -> None:
+    with pytest.raises(ValueError, match="quantization_mode='int2'"):
+        load_time_quantization_config("int2", object)
+
+
+def test_declared_slots_are_pipeline_components() -> None:
+    pytest.importorskip("diffusers", reason="Reads the real pipeline signature; run `make test/exec`.")
+
+    pipeline_cls = LTX2PipelineParameters.pipeline_cls()
+    components, _ = pipeline_cls._get_signature_keys(pipeline_cls)  # noqa: SLF001  # type: ignore[reportAttributeAccessIssue]
+
+    assert LTX2PipelineParameters._load_time_quantizable_slots <= set(components)  # noqa: SLF001
+
+
+class _FakeComponent:
+    """Stands in for a diffusers model: records how `from_pretrained` was called."""
+
+    calls: list[dict[str, Any]]  # noqa: RUF012
+
+    @classmethod
+    def from_pretrained(cls, *args: Any, **kwargs: Any) -> str:
+        cls.calls.append({"args": args, **kwargs})
+        return "built"
+
+
+class _FakePipeline:
+    @classmethod
+    def _get_signature_types(cls) -> dict[str, tuple[type, ...]]:
+        return {"transformer": (_FakeComponent,), "vae": (_FakeComponent,)}
+
+
+def _hf_override(slot: str) -> ModelComponentArtifact:
+    return ModelComponentArtifact(
+        source_type=ComponentSourceType.HF_REPO,
+        component=slot,
+        repo_ref=HFRepoRef(repo_id="org/model", revision="abc", subfolder=slot),
+    )
+
+
+@pytest.fixture
+def fake_component() -> type[_FakeComponent]:
+    pytest.importorskip("torch", reason="The loader reads a torch dtype; run `make test/exec`.")
+    pytest.importorskip("diffusers", reason="Builds a real quantization config; run `make test/exec`.")
+    _FakeComponent.calls = []
+    return _FakeComponent
+
+
+def test_a_repo_override_in_a_quantizable_slot_is_quantized_as_it_loads(fake_component: type[_FakeComponent]) -> None:
+    context = MaterializeContext(quantization_mode="int4", quantizable_slots=frozenset({"transformer"}))
+
+    _hf_override("transformer").materialize(pipeline_cls=_FakePipeline, slot="transformer", context=context)
+
+    assert fake_component.calls[0]["quantization_config"].load_in_4bit
+
+
+def test_an_override_outside_the_quantizable_slots_is_loaded_as_it_is(fake_component: type[_FakeComponent]) -> None:
+    context = MaterializeContext(quantization_mode="int4", quantizable_slots=frozenset({"transformer"}))
+
+    _hf_override("vae").materialize(pipeline_cls=_FakePipeline, slot="vae", context=context)
+
+    assert "quantization_config" not in fake_component.calls[0]
+
+
+def test_no_mode_loads_an_override_as_it_is(fake_component: type[_FakeComponent]) -> None:
+    context = MaterializeContext(quantizable_slots=frozenset({"transformer"}))
+
+    _hf_override("transformer").materialize(pipeline_cls=_FakePipeline, slot="transformer", context=context)
+
+    assert "quantization_config" not in fake_component.calls[0]
+
+
+def test_a_local_folder_override_is_quantized_as_it_loads(fake_component: type[_FakeComponent], tmp_path: Any) -> None:
+    (tmp_path / "config.json").write_text("{}", encoding="utf-8")
+    override = ModelComponentArtifact(
+        source_type=ComponentSourceType.LOCAL_DIR, component="transformer", file_path=str(tmp_path)
+    )
+    context = MaterializeContext(quantization_mode="int8", quantizable_slots=frozenset({"transformer"}))
+
+    override.materialize(pipeline_cls=_FakePipeline, slot="transformer", context=context)
+
+    assert fake_component.calls[0]["quantization_config"].weights_dtype == "int8"
+
+
+def test_a_quantized_override_is_never_quantized_again() -> None:
+    gguf = ModelComponentArtifact(
+        source_type=ComponentSourceType.SINGLE_FILE, component="transformer", file_path="/models/unet.gguf"
+    )
+    context = MaterializeContext(quantization_mode="int4", quantizable_slots=frozenset({"transformer"}))
+
+    assert gguf._load_time_quantization_kwargs(context, "transformer", object) == {}  # noqa: SLF001
+
+
+def test_int4_falls_back_to_quanto_without_bitsandbytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("diffusers", reason="Builds real quantization configs; run `make test/exec`.")
+    from diffusers.models.modeling_utils import ModelMixin
+    from transformers import PreTrainedModel
+
+    monkeypatch.setattr(
+        "modular_diffusion_nodes_library.component_loading.load_time_quantization.find_spec", lambda _: None
+    )
+
+    assert load_time_quantization_config("int4", PreTrainedModel).weights == "int4"
+    assert load_time_quantization_config("int4", ModelMixin).weights_dtype == "int4"

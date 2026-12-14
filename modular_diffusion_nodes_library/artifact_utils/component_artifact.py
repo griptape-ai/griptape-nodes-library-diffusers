@@ -31,6 +31,7 @@ from modular_diffusion_nodes_library.component_loading.config_resolver import (
     resolve_hf_repo_config_subfolder,
     try_load_json_dict,
 )
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import load_time_quantization_config
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
     get_component_class,
     get_loadable_component_class,
@@ -130,6 +131,10 @@ class MaterializeContext:
     config_repos: tuple[str, ...] = ()
     #: The ``model_type`` strings this pipeline type registers, default variant first.
     model_types: tuple[str, ...] = ()
+    #: The ``quantization_mode`` to apply while a component loads, or None for none.
+    quantization_mode: str | None = None
+    #: The slots ``quantization_mode`` covers. A component in any other slot is loaded as it is.
+    quantizable_slots: frozenset[str] = frozenset()
 
 
 class ComponentSourceType(StrEnum):
@@ -309,13 +314,17 @@ class ModelComponentArtifact(ComponentArtifact):
         component_cls = get_loadable_component_class(pipeline_cls, effective_slot)
         try:
             if self.source_type == ComponentSourceType.HF_REPO:
-                return self._materialize_hf_repo(pipeline_cls=pipeline_cls, effective_slot=effective_slot)
+                return self._materialize_hf_repo(
+                    pipeline_cls=pipeline_cls, effective_slot=effective_slot, context=context
+                )
             if self.source_type == ComponentSourceType.SINGLE_FILE:
                 return self._materialize_single_file(
                     pipeline_cls=pipeline_cls, effective_slot=effective_slot, context=context
                 )
             if self.source_type == ComponentSourceType.LOCAL_DIR:
-                return self._materialize_local_dir(pipeline_cls=pipeline_cls, effective_slot=effective_slot)
+                return self._materialize_local_dir(
+                    pipeline_cls=pipeline_cls, effective_slot=effective_slot, context=context
+                )
 
             msg = (
                 f"Attempted to materialize {self.component}. "
@@ -331,6 +340,18 @@ class ModelComponentArtifact(ComponentArtifact):
                 f"Failed to load {self.component} as {component_cls.__name__} from {source_info}. Original error: {e!s}"
             )
             raise RuntimeError(msg) from e
+
+    def _load_time_quantization_kwargs(
+        self, context: MaterializeContext, slot: str, component_cls: type
+    ) -> dict[str, Any]:
+        """`quantization_config` for the loader, or `{}` when this component is not quantized as it loads.
+
+        A component whose weights are already quantized (GGUF) is left alone, as is any slot the pipeline
+        type does not declare quantizable.
+        """
+        if context.quantization_mode is None or slot not in context.quantizable_slots or self.is_quantized:
+            return {}
+        return {"quantization_config": load_time_quantization_config(context.quantization_mode, component_cls)}
 
     def _describe_source(self) -> str:
         """Return a human-readable description of this component's source."""
@@ -437,7 +458,7 @@ class ModelComponentArtifact(ComponentArtifact):
             return try_load_json_dict(config_path / config_name)
         return None
 
-    def _materialize_hf_repo(self, *, pipeline_cls: type, effective_slot: str) -> Any:
+    def _materialize_hf_repo(self, *, pipeline_cls: type, effective_slot: str, context: MaterializeContext) -> Any:
         import torch  # type: ignore[reportMissingImports]
 
         if not self.repo_ref:
@@ -470,6 +491,7 @@ class ModelComponentArtifact(ComponentArtifact):
         if subfolder:
             kwargs["subfolder"] = subfolder
         kwargs["torch_dtype"] = getattr(torch, self.torch_dtype)
+        kwargs.update(self._load_time_quantization_kwargs(context, effective_slot, component_cls))
 
         logger.info(
             "Materializing %s (%s) from HF_REPO repo='%s' subfolder='%s' revision='%s'.",
@@ -535,8 +557,17 @@ class ModelComponentArtifact(ComponentArtifact):
             "torch_dtype": getattr(torch, self.torch_dtype),
             "local_files_only": True,
         }
+        quantization_kwargs = self._load_time_quantization_kwargs(context, effective_slot, component_cls)
         if self.is_quantized:
             kwargs["quantization_config"] = GGUFQuantizationConfig(compute_dtype=getattr(torch, self.torch_dtype))
+        elif quantization_kwargs and hasattr(component_cls, "from_single_file"):
+            kwargs.update(quantization_kwargs)
+        elif quantization_kwargs:
+            logger.warning(
+                "%s: %s has no from_single_file, so it is loaded without quantization.",
+                self.component,
+                component_cls.__name__,
+            )
 
         config = resolve_config_path(
             model_type,
@@ -703,7 +734,7 @@ class ModelComponentArtifact(ComponentArtifact):
         )
         return KeyFit(missing=len(missing), unused=len(unused))
 
-    def _materialize_local_dir(self, *, pipeline_cls: type, effective_slot: str) -> Any:
+    def _materialize_local_dir(self, *, pipeline_cls: type, effective_slot: str, context: MaterializeContext) -> Any:
         import torch  # type: ignore[reportMissingImports]
 
         if not self.file_path:
@@ -737,8 +768,6 @@ class ModelComponentArtifact(ComponentArtifact):
             component_cls.__name__,
             self.file_path,
         )
-        return component_cls.from_pretrained(
-            self.file_path,
-            torch_dtype=getattr(torch, self.torch_dtype),
-            local_files_only=True,
-        )
+        kwargs: dict[str, Any] = {"torch_dtype": getattr(torch, self.torch_dtype), "local_files_only": True}
+        kwargs.update(self._load_time_quantization_kwargs(context, effective_slot, component_cls))
+        return component_cls.from_pretrained(self.file_path, **kwargs)

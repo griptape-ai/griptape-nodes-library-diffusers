@@ -19,6 +19,10 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     base_repo_ref,
 )
 from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
+    LOAD_TIME_QUANTIZATION_MODES,
+    load_time_quantization_config,
+)
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
     get_loadable_component_class,
     model_types_for_pipeline,
@@ -70,6 +74,11 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     # pre-build memory estimate must not count their weights. Needed when one pipeline class
     # serves several workflows that load different weights (MiniMax-H3 fl2va vs ref2va).
     _unloaded_component_slots: ClassVar[frozenset[str]] = frozenset()
+    # Pipeline attributes that can be quantized as they load, so each component is quantized while it
+    # is read instead of the whole pipeline being held at full size first. Empty means `quantization_mode`
+    # is applied only after the pipeline is loaded. Names are pipeline attributes, which may include
+    # components that have no override port (LTX2's `connectors`).
+    _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset()
     # Denoiser config key to compare text-conditioning width against (None = skip).
     text_conditioning_target_dim_key: str | None = None
     # Channel multiplier from packing latents into spatial patches (1 = no packing).
@@ -215,11 +224,48 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
             base_repo=base_repo_ref(build_data),
             config_repos=tuple(cls._repo_ids),
             model_types=model_types_for_pipeline(cls.pipeline_name()),
+            quantization_mode=build_data.get("_load_time_quantization_mode"),
+            quantizable_slots=cls._load_time_quantizable_slots,
         )
         return {
             slot: artifact.materialize(pipeline_cls=pipeline_cls, slot=slot, context=context)
             for slot, artifact in raw.items()
         }
+
+    @classmethod
+    def get_load_time_quantizable_slots(cls) -> frozenset[str]:
+        """Component slots that ``quantization_mode`` quantizes as they load; every other slot stays unquantized."""
+        return cls._load_time_quantizable_slots
+
+    @classmethod
+    def handles_quantization_at_load(cls, quantization_mode: str) -> bool:
+        """True if ``quantization_mode`` is applied while the pipeline loads rather than after."""
+        return bool(cls._load_time_quantizable_slots) and quantization_mode in LOAD_TIME_QUANTIZATION_MODES
+
+    @classmethod
+    def _load_time_quantization_kwargs(
+        cls, build_data: dict[str, Any], overrides: dict[str, Any], *, pipeline_cls: type
+    ) -> dict[str, Any]:
+        """`from_pretrained` kwargs that quantize each component as it loads, or `{}` for none.
+
+        A slot supplied as an override is left out: `_materialize_overrides` quantizes it as it builds it, and
+        diffusers does not load a component it is handed. Each slot gets its own config, because a
+        transformers model and a diffusers model take the same backend's config from different libraries.
+        """
+        quantization_mode = build_data.get("_load_time_quantization_mode")
+        if quantization_mode is None:
+            return {}
+        slots = sorted(cls._load_time_quantizable_slots - overrides.keys())
+        if not slots:
+            return {}
+
+        from diffusers import PipelineQuantizationConfig  # type: ignore[reportMissingImports]
+
+        quant_mapping = {
+            slot: load_time_quantization_config(quantization_mode, get_loadable_component_class(pipeline_cls, slot))
+            for slot in slots
+        }
+        return {"quantization_config": PipelineQuantizationConfig(quant_mapping=quant_mapping)}
 
     @classmethod
     def supports_build_from_overrides_only(cls) -> bool:

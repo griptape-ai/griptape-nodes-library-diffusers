@@ -58,4 +58,11 @@ The first Generate Latent run compiles the transformer, a one-time setup that ma
 
 LTX2 makes video. The `LTX2Pipeline` type lists the LTX-2.3, LTX-2.3 Distilled and LTX-2 checkpoints in `model`. `LTX-2.5 Distilled` and `LTX-2.5 Full (SFT)` are separate pipeline types in the Build Pipeline list, both built from the one `Lightricks/LTX-2.5-Diffusers` repo. They differ only in the transformer: distilled, or full. The VAE used to decode the video is the same for all of them.
 
+`quantization_mode` shrinks the model while it loads, so LTX-2 needs much less memory to build. This works with the `LTX2Pipeline` type when `memory_optimization_strategy` is `Manual`. A part you swap in through [component overrides](../nodes/LatentDiffusionPipelineBuilderNode.md#component_overrides) is shrunk too, unless it is already compressed, like a GGUF transformer, which is left as it is. The LTX-2.5 types shrink the model only after it has fully loaded, so they need more memory while building.
+
+- `int4` needs the least memory where bitsandbytes is installed, because it shrinks the [text encoder](what-is-a-text-encoder.md) as it loads. Without bitsandbytes (Intel Macs), `int4` uses quanto, which loads each part at full size before shrinking it, so it needs about as much memory as `int8`.
+- `int8` and `fp8` use quanto and need more of your computer's system memory than `int4` while building. They still run on a smaller graphics card.
+
+With `int4`, the model is built on the graphics card, so the card needs room for all the parts at once while it loads. Connect a GGUF transformer to leave the transformer out of this, which lowers the card memory needed while building.
+
 For the settings every model shares, see [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) and [How pipelines work](how-pipelines-work.md).
