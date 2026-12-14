@@ -18,6 +18,9 @@ from modular_diffusion_nodes_library.parameters.media_gen_conditioning.condition
     PARAM_NUM_AUDIO_CLIPS,
     AudioConditioningConfig,
     ConditioningInput,
+    FlexibleImageConfig,
+    MediaGenConditioningConfig,
+    VideoConditioningConfig,
 )
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.parameter import (
     MediaGenConditioningParameter,
@@ -72,14 +75,45 @@ def test_audio_clips_have_no_strength_frame_index_or_group() -> None:
 
 
 def test_a_pipeline_without_audio_falls_back_from_audio_mode() -> None:
-    """ref2va does not declare audio yet, so a saved audio selection resolves to its first mode."""
-    config = MiniMaxH3Ref2VAPipelineRuntimeParameters.CONDITIONING_CONFIG
-    assert config is not None
+    """A saved audio selection on a pipeline that does not declare audio resolves to its first mode."""
+    config = MediaGenConditioningConfig(image=FlexibleImageConfig(), video=VideoConditioningConfig())
 
     layout = config.derive_layout({PARAM_CONDITIONING_TYPE: ConditioningMode.AUDIO.value})
 
     assert ConditioningMode.AUDIO.value not in layout.control_params[0].choices
     assert all(ci.kind == "image" for ci in layout.cond_inputs)
+
+
+def _ref2va_config() -> MediaGenConditioningConfig:
+    config = MiniMaxH3Ref2VAPipelineRuntimeParameters.CONDITIONING_CONFIG
+    assert config is not None
+    return config
+
+
+def test_ref2va_offers_audio_mode_with_one_to_three_clips() -> None:
+    config = _ref2va_config()
+
+    assert config.derive_layout({}).control_params[0].choices == ("image", "video", "audio")
+    layout = config.derive_layout({PARAM_CONDITIONING_TYPE: ConditioningMode.AUDIO.value, PARAM_NUM_AUDIO_CLIPS: 3})
+    slider = layout.control_params[1]
+    assert (slider.slider_min, slider.slider_max) == (1, 3)
+    assert [ci.media_param for ci in layout.cond_inputs] == ["audio_0", "audio_1", "audio_2"]
+
+
+def test_ref2va_video_input_warns_that_its_soundtrack_is_dropped() -> None:
+    layout = _ref2va_config().derive_layout({PARAM_CONDITIONING_TYPE: ConditioningMode.VIDEO.value})
+
+    (video_input,) = layout.cond_inputs
+    assert video_input.warning_title == "Soundtrack dropped"
+    assert video_input.warning_message is not None
+    assert "audio mode" in video_input.warning_message
+
+
+def test_video_input_has_no_soundtrack_warning_when_the_pipeline_keeps_it() -> None:
+    layout = _default_config().derive_layout({PARAM_CONDITIONING_TYPE: ConditioningMode.VIDEO.value})
+
+    (video_input,) = layout.cond_inputs
+    assert video_input.warning_message is None
 
 
 def test_an_audio_config_needs_at_least_one_clip() -> None:

@@ -143,6 +143,8 @@ class ConditioningInput:
     image_tooltip: str
     strength_tooltip: str
     frame_index_tooltip: str
+    warning_title: str | None = None
+    warning_message: str | None = None
 
     @property
     def key(self) -> str:
@@ -229,6 +231,14 @@ class ConditioningInput:
 
     @classmethod
     def video(cls, config: VideoConditioningConfig) -> ConditioningInput:
+        warning_title = None
+        warning_message = None
+        if config.drops_soundtrack:
+            warning_title = "Soundtrack dropped"
+            warning_message = (
+                "This pipeline uses only the video's frames; its soundtrack is dropped. To use the soundtrack "
+                "as an audio reference, connect the same video to another Set Reference Media node in audio mode."
+            )
         return cls(
             index=0,
             kind="video",
@@ -241,6 +251,8 @@ class ConditioningInput:
             image_tooltip="Conditioning video.",
             strength_tooltip="Strength for the conditioning video.",
             frame_index_tooltip="Frame index in the output video where conditioning video is applied.",
+            warning_title=warning_title,
+            warning_message=warning_message,
         )
 
     @classmethod
@@ -468,11 +480,15 @@ ImageConditioningConfig = FlexibleImageConfig | PresetCatalogImageConfig | Hybri
 
 @dataclass(frozen=True)
 class VideoConditioningConfig:
-    """Single video input with optional strength + frame index."""
+    """Single video input with optional strength + frame index.
+
+    `drops_soundtrack`: the pipeline uses only the video's frames; the input shows a warning saying so.
+    """
 
     default_strength: float = 1.0
     expose_strength: bool = True
     expose_frame_index: bool = True
+    drops_soundtrack: bool = False
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.default_strength <= 1.0:

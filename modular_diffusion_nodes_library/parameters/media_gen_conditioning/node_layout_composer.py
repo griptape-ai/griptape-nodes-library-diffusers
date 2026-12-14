@@ -239,17 +239,24 @@ class LayoutComposer:
             )
 
     def _add_video_input(self, conditioning_input: ConditioningInput) -> None:
-        if self._node.get_parameter_by_name(conditioning_input.media_param) is None:
-            self._node.add_parameter(
-                Parameter(
-                    name=conditioning_input.media_param,
-                    input_types=["VideoUrlArtifact"],
-                    type="VideoUrlArtifact",
-                    tooltip=conditioning_input.image_tooltip,
-                    allowed_modes={ParameterMode.INPUT},
-                    ui_options={"display_name": conditioning_input.label, "hide_property": True},
-                    user_defined=True,
-                )
+        video_param = self._node.get_parameter_by_name(conditioning_input.media_param)
+        if video_param is None:
+            video_param = Parameter(
+                name=conditioning_input.media_param,
+                input_types=["VideoUrlArtifact"],
+                type="VideoUrlArtifact",
+                tooltip=conditioning_input.image_tooltip,
+                allowed_modes={ParameterMode.INPUT},
+                ui_options={"display_name": conditioning_input.label, "hide_property": True},
+                user_defined=True,
+            )
+            self._node.add_parameter(video_param)
+        # Also applied to a param restored on workflow load, which skips the creation above.
+        if conditioning_input.warning_message is not None:
+            video_param.set_badge(
+                variant="warning",
+                title=conditioning_input.warning_title,
+                message=conditioning_input.warning_message,
             )
         if (
             conditioning_input.expose_frame_index

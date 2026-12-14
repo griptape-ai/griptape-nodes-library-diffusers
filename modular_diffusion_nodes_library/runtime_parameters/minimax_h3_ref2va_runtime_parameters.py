@@ -3,11 +3,13 @@ from __future__ import annotations
 import logging
 from typing import ClassVar, cast
 
+from griptape.artifacts.audio_url_artifact import AudioUrlArtifact
 from griptape.artifacts.video_url_artifact import VideoUrlArtifact
 from griptape_nodes.exe_types.core_types import Parameter, ParameterMessage
 from griptape_nodes.exe_types.node_types import BaseNode
 
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_layout import (
+    AudioConditioningConfig,
     FlexibleImageConfig,
     MediaGenConditioningConfig,
     VideoConditioningConfig,
@@ -20,7 +22,9 @@ from modular_diffusion_nodes_library.runtime_parameters.runtime_parameters impor
 )
 from modular_diffusion_nodes_library.utils.conditioning_utils import ConditioningMode
 from modular_diffusion_nodes_library.utils.minimax_h3_ref2va_utils import (
+    get_reference_audio_duration_seconds,
     get_reference_video_duration_seconds,
+    plan_reference_audio_trim,
     plan_reference_video_trim,
 )
 
@@ -28,11 +32,12 @@ logger = logging.getLogger("diffusers_nodes_library")
 
 
 class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
-    """Runtime surface for MiniMax-H3 ref2va image and video references."""
+    """Runtime surface for MiniMax-H3 ref2va image, video and audio references."""
 
     CONDITIONING_CONFIG: ClassVar[MediaGenConditioningConfig | None] = MediaGenConditioningConfig(
         image=FlexibleImageConfig(min_count=1, max_count=9, expose_strength=False, expose_frame_index=False),
-        video=VideoConditioningConfig(expose_strength=False, expose_frame_index=False),
+        video=VideoConditioningConfig(expose_strength=False, expose_frame_index=False, drops_soundtrack=True),
+        audio=AudioConditioningConfig(min_count=1, max_count=3),
         default_mode=ConditioningMode.IMAGE,
     )
 
@@ -42,16 +47,21 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
             node,
             param_name="reference_media",
             multiple=True,
-            max_count=4,
+            # One image node, three single-clip video nodes and one audio node.
+            max_count=5,
             output_key="references",
-            accepted_modes=(ConditioningMode.IMAGE, ConditioningMode.VIDEO),
-            tooltip="Image and video references for MiniMax-H3 ref2va generation.",
+            accepted_modes=(ConditioningMode.IMAGE, ConditioningMode.VIDEO, ConditioningMode.AUDIO),
+            tooltip="Image, video and audio references for MiniMax-H3 ref2va generation.",
             badge_title="References",
             badge_message=(
-                "Connect one image-mode **Set Reference Media** node with up to 9 images, and up to three "
-                "video-mode nodes (one clip per node). At least one reference is required. Each video must be "
-                "at least 2 seconds; all videos together are limited to 15 seconds. Video audio is discarded.\n\n"
-                "In your prompt, refer to images as `<Picture i>` and videos as `<Video k>`."
+                "Connect one image-mode **Set Reference Media** node with up to 9 images, up to three "
+                "video-mode nodes (one clip per node), and an audio-mode node with up to 3 clips. Use at most "
+                "12 references in total, and at least one image or video: audio cannot be used on its own.\n\n"
+                "Each video and each audio clip must be at least 2 seconds. All videos together, and all audio "
+                "clips together, are limited to 15 seconds; longer sets are trimmed from the end. A video's own "
+                "soundtrack is discarded; to use it, connect the video to an audio-mode node as well.\n\n"
+                "In your prompt, refer to images as `<Picture i>`, videos as `<Video k>` and audio clips as "
+                "`<Audio j>`."
             ),
         )
         self._duration_warning = ParameterMessage(
@@ -61,17 +71,25 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
             value="",
             hide=True,
         )
+        self._audio_duration_warning = ParameterMessage(
+            name="ref2va_audio_duration_warning",
+            variant="warning",
+            title="Reference Audio Duration",
+            value="",
+            hide=True,
+        )
 
     def _add_input_parameters(self) -> None:
         self._node.add_node_element(self._duration_warning)
+        self._node.add_node_element(self._audio_duration_warning)
         self._node.add_parameter(
             Parameter(
                 name="prompt",
                 default_value="",
                 type="str",
                 tooltip=(
-                    "The prompt to guide generation. Refer to image references as `<Picture i>` and video "
-                    "references as `<Video k>`."
+                    "The prompt to guide generation. Refer to image references as `<Picture i>`, video "
+                    "references as `<Video k>` and audio references as `<Audio j>`."
                 ),
             )
         )
@@ -100,6 +118,7 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
         self._node.remove_parameter_element_by_name("prompt")
         self._node.remove_parameter_element_by_name("reference_image_short_edge")
         self._node.remove_parameter_element_by_name("ref2va_duration_warning")
+        self._node.remove_parameter_element_by_name("ref2va_audio_duration_warning")
 
     def on_incoming_connection_added(self, param_name: str) -> None:
         self._references_param.on_incoming_connection_added(param_name)
@@ -114,13 +133,14 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
             **self._references_param.get_pipe_kwargs(),
         }
 
-    def _set_duration_warning(self, message: str | None) -> None:
+    @staticmethod
+    def _set_duration_warning(warning: ParameterMessage, message: str | None) -> None:
         if message:
-            self._duration_warning.value = message
-            self._duration_warning.hide = False
+            warning.value = message
+            warning.hide = False
         else:
-            self._duration_warning.value = ""
-            self._duration_warning.hide = True
+            warning.value = ""
+            warning.hide = True
 
     def validate_before_node_run(self) -> list[Exception] | None:
         errors = super().validate_before_node_run() or []
@@ -145,7 +165,8 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
         if conditioning_errors:
             errors.extend(conditioning_errors)
 
-        self._set_duration_warning(None)
+        self._set_duration_warning(self._duration_warning, None)
+        self._set_duration_warning(self._audio_duration_warning, None)
         if errors:
             return errors
 
@@ -162,6 +183,10 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
         video_entries = [
             entry for payload in payloads if payload.mode is ConditioningMode.VIDEO for entry in payload.entries
         ]
+        audio_entries = [
+            entry for payload in payloads if payload.mode is ConditioningMode.AUDIO for entry in payload.entries
+        ]
+        total_count = image_count + len(video_entries) + len(audio_entries)
         if image_count > 9:
             return [
                 ValueError(
@@ -176,7 +201,30 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
                     f"Failed because {len(video_entries)} videos exceed the limit of 3."
                 )
             ]
-        if image_count + len(video_entries) == 0:
+        if len(audio_entries) > 3:
+            return [
+                ValueError(
+                    f"Attempted to validate MiniMax-H3 ref2va references on '{self._node.name}'. "
+                    f"Failed because {len(audio_entries)} audio clips exceed the limit of 3."
+                )
+            ]
+        if total_count > 12:
+            return [
+                ValueError(
+                    f"Attempted to validate MiniMax-H3 ref2va references on '{self._node.name}'. "
+                    f"Failed because {total_count} references ({image_count} images, {len(video_entries)} videos, "
+                    f"{len(audio_entries)} audio clips) exceed the limit of 12 in total."
+                )
+            ]
+        if image_count + len(video_entries) == 0 and audio_entries:
+            return [
+                ValueError(
+                    f"Attempted to validate MiniMax-H3 ref2va references on '{self._node.name}'. "
+                    f"Failed because {len(audio_entries)} audio clips have no accompanying image or video "
+                    "reference; audio references cannot be used on their own."
+                )
+            ]
+        if total_count == 0:
             return [
                 ValueError(
                     f"Attempted to validate MiniMax-H3 ref2va references on '{self._node.name}'. "
@@ -184,15 +232,31 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
                 )
             ]
 
-        durations: list[float] = []
+        video_durations: list[float] = []
         for entry in video_entries:
             video_artifact = cast(VideoUrlArtifact, entry.artifact)
-            durations.append(get_reference_video_duration_seconds(video_artifact))
+            video_durations.append(get_reference_video_duration_seconds(video_artifact))
         try:
-            trim_plan = plan_reference_video_trim(durations)
+            video_trim_plan = plan_reference_video_trim(video_durations)
         except ValueError as error:
             return [error]
-        self._set_duration_warning(trim_plan.warning_message)
-        if trim_plan.warning_message:
-            logger.warning("%s: %s", self._node.name, trim_plan.warning_message)
+
+        audio_durations: list[float] = []
+        for entry in audio_entries:
+            audio_artifact = cast(AudioUrlArtifact, entry.artifact)
+            try:
+                audio_durations.append(get_reference_audio_duration_seconds(audio_artifact))
+            except ValueError as error:
+                return [error]
+        try:
+            audio_trim_plan = plan_reference_audio_trim(audio_durations)
+        except ValueError as error:
+            return [error]
+
+        self._set_duration_warning(self._duration_warning, video_trim_plan.warning_message)
+        if video_trim_plan.warning_message:
+            logger.warning("%s: %s", self._node.name, video_trim_plan.warning_message)
+        self._set_duration_warning(self._audio_duration_warning, audio_trim_plan.warning_message)
+        if audio_trim_plan.warning_message:
+            logger.warning("%s: %s", self._node.name, audio_trim_plan.warning_message)
         return None

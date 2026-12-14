@@ -1,4 +1,4 @@
-"""MiniMax-H3 ref2va driver for joint video + audio generation from image/video references."""
+"""MiniMax-H3 ref2va driver for joint video + audio generation from image, video and audio references."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from diffusers.modular_pipelines.minimax_h3.modular_blocks_minimax_h3 import (  
 from diffusers.modular_pipelines.modular_pipeline import (  # type: ignore[reportMissingImports]
     SequentialPipelineBlocks,
 )
+from griptape.artifacts.audio_url_artifact import AudioUrlArtifact
 from griptape.artifacts.video_url_artifact import VideoUrlArtifact
 
 from modular_diffusion_nodes_library.artifact_utils.inpaint_mask_artifact import InpaintMaskArtifact
@@ -33,8 +34,11 @@ from modular_diffusion_nodes_library.parameters.media_gen_conditioning.condition
 )
 from modular_diffusion_nodes_library.utils.conditioning_utils import ConditioningMode, resolve_conditioning_image
 from modular_diffusion_nodes_library.utils.minimax_h3_ref2va_utils import (
+    load_reference_audio,
     load_reference_video,
+    plan_reference_audio_trim,
     plan_reference_video_trim,
+    to_stereo_at_rate,
 )
 
 # The cached pipeline config is shared, so serialize temporary per-run overrides.
@@ -61,8 +65,10 @@ class MiniMaxH3Ref2VALatentPipelineDriver(MiniMaxH3LatentPipelineDriver):
     """MiniMax-H3 ref2va driver using the dedicated reference transformer weights."""
 
     @staticmethod
-    def _build_references(payloads: list[MediaGenConditioningPayload] | None) -> list[Any]:
+    def _build_references(payloads: list[MediaGenConditioningPayload] | None, audio_sample_rate: int) -> list[Any]:
+        """Build references in a fixed order: images, then videos, then audio clips, each in slot order."""
         from diffusers.modular_pipelines.minimax_h3.references import (
+            MiniMaxH3AudioReference,
             MiniMaxH3ImageReference,
             MiniMaxH3VideoReference,
         )
@@ -91,6 +97,23 @@ class MiniMaxH3Ref2VALatentPipelineDriver(MiniMaxH3LatentPipelineDriver):
             frame_count = round(kept_seconds * fps)
             references.append(
                 MiniMaxH3VideoReference(frames=loaded_video.reference.frames[:frame_count], fps=fps, audio=None)
+            )
+
+        audio_entries = [
+            entry for payload in payloads if payload.mode is ConditioningMode.AUDIO for entry in payload.entries
+        ]
+        loaded_audios = [load_reference_audio(cast(AudioUrlArtifact, entry.artifact)) for entry in audio_entries]
+        audio_trim_plan = plan_reference_audio_trim([loaded.duration_seconds for loaded in loaded_audios])
+        for loaded_audio, kept_seconds in zip(loaded_audios, audio_trim_plan.kept_seconds, strict=True):
+            if kept_seconds is None:
+                continue
+            source_rate = loaded_audio.reference.sample_rate
+            waveform = loaded_audio.reference.audio[:, : round(kept_seconds * source_rate)]
+            references.append(
+                MiniMaxH3AudioReference(
+                    audio=to_stereo_at_rate(waveform, source_rate, audio_sample_rate),
+                    sample_rate=audio_sample_rate,
+                )
             )
 
         return references
@@ -138,7 +161,7 @@ class MiniMaxH3Ref2VALatentPipelineDriver(MiniMaxH3LatentPipelineDriver):
                 f"reference_image_short_edge={reference_image_short_edge!r} because it must be a positive integer."
             )
 
-        references = self._build_references(payloads)
+        references = self._build_references(payloads, pipe.audio_sampling_rate)
         device, _ = self._get_device_and_type()
         source_shape = latent.source_shape
         geometry = self._latent_geometry(source_shape)
