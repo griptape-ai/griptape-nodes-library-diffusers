@@ -28,6 +28,7 @@ from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import
     load_packed_quant_components,
     place_on_assigned_devices,
 )
+from modular_diffusion_nodes_library.utils.pipeline_utils import move_components_to_mapped_devices
 
 if TYPE_CHECKING:
     from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type: ignore[reportMissingImports]
@@ -294,7 +295,10 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
 
         if build_data.get("_all_overrides"):
             return cls._build_pipeline_from_overrides_only(build_data, overrides)
-        return cls._build_pipeline_from_repo(build_data, overrides)
+        pipe = cls._build_pipeline_from_repo(build_data, overrides)
+        if cls.requires_device_map():
+            move_components_to_mapped_devices(pipe, list(overrides))
+        return pipe
 
     @classmethod
     def _build_pipeline_from_baked(cls, build_data: dict[str, Any], *, pipeline_cls: type) -> DiffusionPipeline:
