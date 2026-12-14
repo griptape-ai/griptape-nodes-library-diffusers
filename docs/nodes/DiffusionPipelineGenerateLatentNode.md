@@ -48,7 +48,7 @@ Appears when the pipeline came from Apply ControlNet. Connect the `controlnet_pa
 
 ### additional_parameters
 
-Optional extra settings passed on to the pipeline, such as conditioning from a media conditioning node.
+Optional extra settings passed on to the pipeline, such as conditioning from a media conditioning node. Depending on the connected pipeline, its reference input can also accept raw image or video artifacts; MiniMax-H3 ref2va also accepts raw audio artifacts directly, alongside Set Reference Media output.
 
 ### prompt
 
