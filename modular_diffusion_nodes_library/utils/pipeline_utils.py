@@ -3,8 +3,11 @@ from __future__ import annotations
 import contextlib
 import gc
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import iter_pipe_components
 from modular_diffusion_nodes_library.utils.torch_utils import (
     get_best_device,
     get_free_cuda_memory,
@@ -40,12 +43,14 @@ def _remove_pipeline_hooks(pipe: DiffusionPipeline) -> None:
             setattr(pipe, attr_name, None)
 
 
-def detect_offload_method(pipe: DiffusionPipeline) -> str | None:
+def detect_offload_method(pipe: DiffusionPipeline, components: dict[str, Any] | None = None) -> str | None:
     """Detect which CPU offload strategy is active on a pipeline.
 
     Returns 'sequential', 'model', or None.
     """
-    for _name, component in pipe.components.items():
+    if components is None:
+        components = pipe.components
+    for _name, component in components.items():
         if component is None or not hasattr(component, "_hf_hook"):
             continue
         hook_class_name = type(component._hf_hook).__name__
@@ -115,6 +120,116 @@ def apply_vae_memory_options(vae: Any | None, *, slicing: bool, tiling: bool) ->
         vae.use_framewise_encoding = True
 
 
+def _create_quantized_pipe_variant(
+    source_pipe: DiffusionPipeline,
+    target_class: type[DiffusionPipeline],
+) -> DiffusionPipeline:
+    """Build a variant without casting quantized components to another dtype (from_pipe minus its dtype cast)."""
+    from diffusers.models.modeling_utils import ModelMixin  # type: ignore[reportMissingImports]
+
+    expected_modules, optional_parameters = target_class._get_signature_keys(target_class)
+    component_types = target_class._get_signature_types()
+    components = {
+        name: component
+        for name, component in source_pipe.components.items()
+        if name in expected_modules
+        and (not isinstance(component, ModelMixin) or type(component) in component_types[name])
+    }
+
+    # Preserve optional init args (including ones stashed under a private name) and the config the target doesn't consume.
+    original_config = dict(source_pipe.config)
+    parameters = {name: value for name, value in original_config.items() if name in optional_parameters}
+    for name in optional_parameters - parameters.keys():
+        if f"_{name}" in original_config:
+            parameters[name] = original_config.pop(f"_{name}")
+
+    new_pipe = target_class(**components, **parameters)
+    new_pipe.register_to_config(
+        **{
+            f"{'' if name.startswith('_') else '_'}{name}": value
+            for name, value in original_config.items()
+            if name not in components and name not in parameters
+        }
+    )
+    return new_pipe
+
+
+def _apply_cpu_offload(pipe: DiffusionPipeline, offload_method: str | None, offload_device: Any = None) -> None:
+    if offload_method is None:
+        return
+    offload_kwargs = {"device": offload_device} if offload_device is not None else {}
+    if offload_method == "sequential" and hasattr(pipe, "enable_sequential_cpu_offload"):
+        pipe.enable_sequential_cpu_offload(**offload_kwargs)
+    elif offload_method == "model" and hasattr(pipe, "enable_model_cpu_offload"):
+        pipe.enable_model_cpu_offload(**offload_kwargs)
+
+
+def find_meta_weight_slots(pipe: DiffusionPipeline) -> list[str]:
+    """Move each component to CPU and return the slots whose weights are still on meta."""
+    meta_slots: list[str] = []
+    for name, component in iter_pipe_components(pipe):
+        if component is None or not hasattr(component, "to"):
+            continue
+        try:
+            component.to("cpu")
+        except NotImplementedError as exc:
+            if "meta tensor" in str(exc).lower():
+                meta_slots.append(name)
+                continue
+            raise
+        if any(param.device.type == "meta" for param in component.parameters()):
+            meta_slots.append(name)
+    return meta_slots
+
+
+@contextmanager
+def prepare_pipeline_for_baked_save(pipe: DiffusionPipeline) -> Iterator[None]:
+    """Temporarily materialize weights for ``save_pretrained``, then restore CPU offload.
+
+    Sequential offload stores real weights on the hook and leaves parameters on ``meta``.
+    ``remove_all_hooks`` copies them back. Only sequential/model offload is touched.
+
+    A failed restore is logged, not raised, so a completed bake is still installed. The caller
+    owns the cached pipeline and can tell by comparing ``detect_offload_method`` before and after.
+    """
+    offload_method = detect_offload_method(pipe)
+    if offload_method is None:
+        yield
+        return
+
+    offload_device = getattr(pipe, "_offload_device", None)
+    if not hasattr(pipe, "remove_all_hooks"):
+        msg = (
+            "Attempted Full Pipeline save. Failed because CPU offload is active "
+            f"({offload_method}) and the pipeline has no remove_all_hooks."
+        )
+        raise ValueError(msg)
+
+    try:
+        logger.info("Preparing pipeline for bake: removing %s CPU offload hooks", offload_method)
+        # Layerwise casting is installed before CPU offload in optimize_diffusion_pipeline,
+        # so the saved forward is the layerwise wrapper and this does not remove it.
+        pipe.remove_all_hooks()
+
+        meta_slots = find_meta_weight_slots(pipe)
+        if meta_slots:
+            slots = ", ".join(sorted(meta_slots))
+            msg = (
+                "Attempted Full Pipeline save. Failed because pipeline slots still have meta weights "
+                f"({slots}). Sequential or model CPU offload can leave weights unmaterialized. "
+                "Set CPU offload to None and rebuild the pipeline, or use Config Only."
+            )
+            raise ValueError(msg)
+        yield
+    finally:
+        logger.info("Restoring %s CPU offload after bake", offload_method)
+        try:
+            _apply_cpu_offload(pipe, offload_method, offload_device)
+        except Exception:
+            # Weights are back on the module, but the offload hook is gone.
+            logger.exception("Failed to restore %s CPU offload after bake.", offload_method)
+
+
 def create_pipe_variant(
     source_pipe: DiffusionPipeline,
     target_class: type[DiffusionPipeline],
@@ -126,17 +241,18 @@ def create_pipe_variant(
     via target_class.from_pipe(), and re-applies the same offload to it.
     The offload device is propagated from the source pipeline.
     """
-    offload_method = detect_offload_method(source_pipe)
+    source_components = source_pipe.components
+    offload_method = detect_offload_method(source_pipe, source_components)
     offload_device = getattr(source_pipe, "_offload_device", None)
 
-    new_pipe = target_class.from_pipe(source_pipe, torch_dtype=torch_dtype)
-
-    offload_kwargs = {"device": offload_device} if offload_device is not None else {}
-    if offload_method == "sequential":
-        new_pipe.enable_sequential_cpu_offload(**offload_kwargs)
-    elif offload_method == "model":
-        new_pipe.enable_model_cpu_offload(**offload_kwargs)
-
+    has_quantized_components = any(
+        getattr(component, "is_quantized", False) for component in source_components.values() if component is not None
+    )
+    if has_quantized_components:
+        new_pipe = _create_quantized_pipe_variant(source_pipe, target_class)
+    else:
+        new_pipe = target_class.from_pipe(source_pipe, torch_dtype=torch_dtype)
+    _apply_cpu_offload(new_pipe, offload_method, offload_device)
     return new_pipe
 
 

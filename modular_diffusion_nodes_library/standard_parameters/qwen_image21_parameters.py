@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 class QwenImage21PipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:QwenImage21Pipeline"
+    _repo_ids: ClassVar[list[str]] = ["Qwen/Qwen-Image-2.1", "Qwen/Qwen-Image-2.1-Turbo"]
     _component_slots: ClassVar[list[str]] = ["transformer", "vae", "text_encoder", "scheduler"]
     text_conditioning_target_dim_key = "context_in_dim"
     latent_packing_ratio = 1
@@ -34,7 +35,7 @@ class QwenImage21PipelineParameters(ModularDiffusionPipelineTypePipelineParamete
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=["Qwen/Qwen-Image-2.1", "Qwen/Qwen-Image-2.1-Turbo"],
+            repo_ids=self._repo_ids,
             parameter_name="model",
             list_all_models=list_all_models,
         )

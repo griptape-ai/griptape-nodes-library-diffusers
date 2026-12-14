@@ -83,7 +83,7 @@ class ControlNetDiffusionPipelineBuilderNode(SuccessFailureExecutionMixin, Succe
         if parameter.name != "controlnet_pipeline":
             self.set_controlnet_pipeline_artifact()
 
-        if parameter.name == "control_nets":
+        if parameter.name == "controlnets":
             self.controlnet_params.sync_output_parameters()
 
     def set_controlnet_pipeline_artifact(self) -> None:

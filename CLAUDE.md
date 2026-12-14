@@ -173,6 +173,7 @@ and has no connections, so a question about the graph is answerable *only* on th
 - `runtime_parameters/` — per-model **generate-time** parameter sets (prompt, negative_prompt, guidance, true_cfg, etc.). Subclass `DiffusionPipelineRuntimeParameters` — never re-add `num_inference_steps`, `seed`, or `generator`; the base class owns those.
 - `parameters/` — shared parameter machinery: `providers.py` (the `Provider` enum), `pipeline_parameters.py` (runtime-parameter dispatch), `pipelinetype_parameters.py` (load-time dispatch + `MODULAR_PIPELINE_TYPE_PROVIDER_MAP`).
 - `artifact_utils/` — `LatentArtifact`, `PipelineArtifact`, `InpaintMaskArtifact` and helpers exchanged between nodes.
+- `pipeline_persistence/` — saving and loading pipelines for the Save Pipeline and Load Pipeline nodes: the Config Only recipe (`pipeline_recipe.py`, `recipe_codec.py`) and the Full Pipeline baked folder (`pipeline_baking.py`, `baked_config.py`, `baked_file_overrides.py`, `packed_quant_io.py`).
 - `mixins/` — reusable behavior for nodes (live preview, cancellation, etc.).
 - `misc/` — orthogonal helpers, notably `partial_denoise.py` (timestep slicing for multi-stage workflows).
 - `utils/` — generic utilities (tensor helpers, dtype mapping, hashing).

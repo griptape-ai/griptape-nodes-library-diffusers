@@ -509,7 +509,7 @@ async def build_workflow() -> None:
         with GriptapeNodes.ContextManager().node(node9_name):
             await GriptapeNodes.ahandle_request(
                 AddParameterToNodeRequest(
-                    parameter_name="image",
+                    parameter_name="input_image",
                     tooltip="Input image to encode into VAE latent space.",
                     type="ImageArtifact",
                     input_types=["ImageArtifact", "ImageUrlArtifact"],
@@ -566,14 +566,14 @@ async def build_workflow() -> None:
                 source_node_name=node8_name,
                 source_parameter_name="image",
                 target_node_name=node9_name,
-                target_parameter_name="image",
+                target_parameter_name="input_image",
                 initial_setup=True,
             )
         )
         await GriptapeNodes.ahandle_request(
             CreateConnectionRequest(
                 source_node_name=node9_name,
-                source_parameter_name="latent_tensor",
+                source_parameter_name="output_latent",
                 target_node_name=node1_name,
                 target_parameter_name="input_latent",
                 initial_setup=True,
@@ -593,7 +593,7 @@ async def build_workflow() -> None:
                 source_node_name=node1_name,
                 source_parameter_name="output_latent",
                 target_node_name=node3_name,
-                target_parameter_name="latent_tensor",
+                target_parameter_name="input_latent",
                 initial_setup=True,
             )
         )
@@ -1023,7 +1023,7 @@ async def build_workflow() -> None:
             )
             await GriptapeNodes.ahandle_request(
                 SetParameterValueRequest(
-                    parameter_name="image",
+                    parameter_name="input_image",
                     node_name=node9_name,
                     value=top_level_unique_values_dict["3740dcbc-a9dd-44f7-82b1-9f4d7bf8003b"],
                     initial_setup=True,

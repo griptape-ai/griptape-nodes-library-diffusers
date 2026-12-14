@@ -51,23 +51,23 @@ class LTX2PipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
         )
         self._media_gen_conditioning_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="media_conditions",
+            param_name="reference_media",
             multiple=True,
             badge_title="Media conditions",
             badge_message=(
-                "Connect one or more **Reference Media** nodes here to insert conditioning frames at "
+                "Connect one or more **Set Reference Media** nodes here to insert conditioning frames at "
                 "chosen positions of the generated video. Accepts both **image** and **video** payloads. "
                 "Each payload sets a frame index (`first`, `last`, or a keyframe index) and a "
                 "strength in `[0, 1]` \u2014 `1.0` keeps the condition fully clean, intermediate values "
                 "mix it with noise. First-frame conditions overwrite the corresponding tokens; "
                 "non-first-frame conditions are appended as keyframe tokens.\n\n"
-                "**Tip:** You can also connect an image or video directly — without a Reference Media node — "
+                "**Tip:** You can also connect an image or video directly — without a Set Reference Media node — "
                 "for quick single-item conditioning at frame index **0** and strength **1.0**."
             ),
         )
         self._reference_conditions_param = MediaGenConditioningRuntimeParameter(
             node,
-            param_name="reference_conditions",
+            param_name="ic_lora_reference_media",
             multiple=True,
             output_key=self._IC_LORA_REFERENCE_KEY,
             accepted_modes=(ConditioningMode.IMAGE, ConditioningMode.VIDEO),

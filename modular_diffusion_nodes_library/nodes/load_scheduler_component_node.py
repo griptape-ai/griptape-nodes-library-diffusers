@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import inspect
 import json
 import logging
@@ -76,9 +75,9 @@ _SOURCE_TYPE_CHOICES = [_SOURCE_LOCAL_PATH, _SOURCE_HF_REPO, _SOURCE_TEXT_CONFIG
 
 # Parameters owned by each config-source branch (for show/hide toggling).
 _SOURCE_TYPE_PARAM_GROUPS: dict[str, tuple[str, ...]] = {
-    _SOURCE_LOCAL_PATH: ("config_path",),
+    _SOURCE_LOCAL_PATH: ("config",),
     _SOURCE_HF_REPO: ("repo_id", "repo_id_download", "revision", "subfolder"),
-    _SOURCE_TEXT_CONFIG: ("text_config",),
+    _SOURCE_TEXT_CONFIG: ("scheduler_config",),
 }
 
 
@@ -153,17 +152,16 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         # ------------------------------------------------------------------
         self._config_path_param = FilePathParameter(
             self,
-            parameter_name="config_path",
+            parameter_name="config",
             file_types=[".json"],
             tooltip="Path to a scheduler_config.json file. The selected scheduler class is instantiated from these settings.",
-            display_name="Config Path",
         )
         self._config_path_param.add_input_parameters()
-        config_path_param = self.get_parameter_by_name("config_path")
+        config_path_param = self.get_parameter_by_name("config")
         assert config_path_param is not None
         config_path_param.set_badge(
             variant="help",
-            title="Config Path",
+            title="Config",
             message=(
                 "Path to a `scheduler_config.json` file.\n\n"
                 "The selected scheduler class is instantiated from these settings; "
@@ -213,7 +211,7 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         # Manual Config branch
         # ------------------------------------------------------------------
         text_config_param = Parameter(
-            name="text_config",
+            name="scheduler_config",
             input_types=["json", "str", "dict"],
             type="json",
             default_value=None,
@@ -223,7 +221,6 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             ),
             allowed_modes={ParameterMode.INPUT, ParameterMode.PROPERTY},
             ui_options={
-                "display_name": "Scheduler Config",
                 "multiline": True,
                 "placeholder_text": '{\n  "shift": 3.0\n}',
             },
@@ -243,7 +240,7 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         artifact_type = slot_artifact_type_name(_SCHEDULER_SLOT)
         self.add_parameter(
             Parameter(
-                name="component_output",
+                name="output_component",
                 type=artifact_type,
                 output_type=artifact_type,
                 default_value=None,
@@ -262,7 +259,7 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
     # ------------------------------------------------------------------
     def after_value_set(self, parameter: Parameter, value: Any) -> None:
         self._config_path_param.on_after_value_set(parameter, value)
-        if parameter.name == "text_config":
+        if parameter.name == "scheduler_config":
             self._auto_format_text_config(value)
 
     def set_parameter_value(
@@ -287,7 +284,7 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
 
         if param_name == "source_type" and isinstance(value, str):
             self._apply_source_type_visibility(value)
-        if param_name != "component_output" and emit_change:
+        if param_name != "output_component" and emit_change:
             self._rebuild_output()
 
     def _apply_source_type_visibility(self, source_type: str) -> None:
@@ -370,16 +367,16 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         try:
             result = self._resolve_artifact_config()
         except Exception as e:  # noqa: BLE001
-            self.set_parameter_value("component_output", None)
+            self.set_parameter_value("output_component", None)
             self._show_warning(f"The selected source could not be read ({e}).")
             return
         if result is None:
-            self.set_parameter_value("component_output", None)
+            self.set_parameter_value("output_component", None)
             self._hide_message()
             return
 
         artifact, config = result
-        self.set_parameter_value("component_output", artifact)
+        self.set_parameter_value("output_component", artifact)
         source_type = self.get_parameter_value("source_type")
         if source_type == _SOURCE_TEXT_CONFIG:
             self._check_unknown_config_keys(config, artifact.scheduler_class)
@@ -404,21 +401,12 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         return None
 
     def _build_local_scheduler_artifact(self, scheduler_class: str) -> SchedulerComponentArtifact | None:
-        raw_path = self.get_parameter_value("config_path")
+        raw_path = self.get_parameter_value("config")
         if not isinstance(raw_path, str) or not raw_path:
             return None
 
         config_source = str(self._config_path_param.get_file_path())
-        load_id = _compute_load_id(
-            source_type=_SOURCE_LOCAL_PATH,
-            scheduler_class=scheduler_class,
-            config_source=config_source,
-            repo_id="",
-            revision="",
-            subfolder="",
-        )
         return SchedulerComponentArtifact(
-            load_id=load_id,
             source_type=ComponentSourceType.LOCAL_DIR,
             component=_SCHEDULER_SLOT,
             scheduler_class=scheduler_class,
@@ -433,16 +421,7 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         repo_id = raw_repo_id.strip()
         revision = (self.get_parameter_value("revision") or "main").strip()
         subfolder = (self.get_parameter_value("subfolder") or "scheduler").strip()
-        load_id = _compute_load_id(
-            source_type=_SOURCE_HF_REPO,
-            scheduler_class=scheduler_class,
-            config_source="",
-            repo_id=repo_id,
-            revision=revision,
-            subfolder=subfolder,
-        )
         return SchedulerComponentArtifact(
-            load_id=load_id,
             source_type=ComponentSourceType.HF_REPO,
             component=_SCHEDULER_SLOT,
             scheduler_class=scheduler_class,
@@ -450,21 +429,11 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         )
 
     def _build_text_scheduler_artifact(self, scheduler_class: str) -> SchedulerComponentArtifact:
-        raw_text_config = self.get_parameter_value("text_config")
+        raw_text_config = self.get_parameter_value("scheduler_config")
         config_dict = parse_json_to_dict(raw_text_config)
-        load_id = _compute_load_id(
-            source_type=_SOURCE_TEXT_CONFIG,
-            scheduler_class=scheduler_class,
-            config_source="",
-            repo_id="",
-            revision="",
-            subfolder="",
-            text_config=json.dumps(config_dict, sort_keys=True),
-        )
         if not config_dict:
             config_dict = None
         return SchedulerComponentArtifact(
-            load_id=load_id,
             source_type=ComponentSourceType.RAW_CONFIG,
             component=_SCHEDULER_SLOT,
             scheduler_class=scheduler_class,
@@ -481,7 +450,7 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
         formatted = json.dumps(config_dict, indent=2)
         if formatted == value:
             return
-        self.set_parameter_value("text_config", formatted, emit_change=False)
+        self.set_parameter_value("scheduler_config", formatted, emit_change=False)
 
     def _update_family_message(self, config_class_name: str | None) -> bool:
         """Warn when the config's scheduler family differs from the chosen class; else hide. Returns True if warning was shown."""
@@ -550,20 +519,3 @@ class LoadSchedulerComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
     def _hide_message(self) -> None:
         self._compat_message.value = ""
         self._compat_message.hide = True
-
-
-def _compute_load_id(
-    *,
-    source_type: str,
-    scheduler_class: str,
-    config_source: str,
-    repo_id: str,
-    revision: str,
-    subfolder: str,
-    text_config: str = "",
-) -> str:
-    """Stable hash for cache-invalidation on the Build Pipeline node side."""
-    payload = "|".join(
-        [source_type, _SCHEDULER_SLOT, scheduler_class, config_source, repo_id, revision, subfolder, text_config]
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]

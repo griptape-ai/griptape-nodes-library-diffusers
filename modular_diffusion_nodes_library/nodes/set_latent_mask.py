@@ -44,11 +44,11 @@ class SetLatentMaskNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         latent_param.set_badge(
             variant="help",
             title="Use an encoded latent",
-            message="Connect the `latent_tensor` output of ***Encode Media Latent***.",
+            message="Connect the `output_latent` output of ***Encode Media***.",
         )
         self.add_parameter(latent_param)
         mask_param = Parameter(
-            name="mask_image",
+            name="mask",
             input_types=["ImageUrlArtifact"],
             type="ImageUrlArtifact",
             tooltip="Mask image. White marks the selected region, black marks the rest, and gray is partial.",
@@ -170,13 +170,13 @@ class SetLatentMaskNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         return latent
 
     def _get_mask_artifact(self) -> ImageUrlArtifact:
-        artifact = self.get_parameter_value("mask_image")
+        artifact = self.get_parameter_value("mask")
         if artifact is None:
-            msg = f"Attempted to read 'mask_image' on '{self.name}'. Failed because no mask image is connected."
+            msg = f"Attempted to read 'mask' on '{self.name}'. Failed because no mask image is connected."
             raise ValueError(msg)
         if not isinstance(artifact, ImageUrlArtifact):
             msg = (
-                f"Attempted to read 'mask_image' on '{self.name}'. Failed because it is a "
+                f"Attempted to read 'mask' on '{self.name}'. Failed because it is a "
                 f"{type(artifact).__name__}, not an ImageUrlArtifact."
             )
             raise ValueError(msg)

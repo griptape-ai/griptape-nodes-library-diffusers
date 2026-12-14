@@ -20,6 +20,7 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 class FluxKontextPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:FluxKontextPipeline"
+    _repo_ids: ClassVar[list[str]] = ["black-forest-labs/FLUX.1-Kontext-dev"]
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -40,9 +41,7 @@ class FluxKontextPipelineParameters(ModularDiffusionPipelineTypePipelineParamete
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=[
-                "black-forest-labs/FLUX.1-Kontext-dev",
-            ],
+            repo_ids=self._repo_ids,
             parameter_name="model",
             list_all_models=list_all_models,
         )

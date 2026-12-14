@@ -45,13 +45,13 @@ class OptionalPromptUpsamplerRepoParameter(ConnectableHuggingFaceRepoParameter):
 
 class _Flux3ModularPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _component_slots: ClassVar[list[str]] = []
-    _repo_id: ClassVar[str]
+    _repo_ids: ClassVar[list[str]]
 
     def __init__(self, node: BaseNode, *, list_all_models: bool = False):
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoVariantParameter(
             node,
-            repo_id=self._repo_id,
+            repo_id=self._repo_ids[0],
             variant_folders=TRANSFORMER_VARIANT_FOLDERS,
             parameter_name="model",
             weights_filename=TRANSFORMER_WEIGHTS_FILENAME,
@@ -218,9 +218,9 @@ class _Flux3ModularPipelineParameters(ModularDiffusionPipelineTypePipelineParame
 
 class Flux3PipelineParameters(_Flux3ModularPipelineParameters):
     _pipeline_cls_path = "diffusers.modular_pipelines.flux3.modular_pipeline:Flux3ModularPipeline"
-    _repo_id = "black-forest-labs/flux-3-image-klein-base"
+    _repo_ids: ClassVar[list[str]] = ["black-forest-labs/flux-3-image-klein-base"]
 
 
 class Flux3DistilledPipelineParameters(_Flux3ModularPipelineParameters):
     _pipeline_cls_path = "diffusers.modular_pipelines.flux3.modular_pipeline:Flux3DistilledModularPipeline"
-    _repo_id = "black-forest-labs/flux-3-image-klein"
+    _repo_ids: ClassVar[list[str]] = ["black-forest-labs/flux-3-image-klein"]

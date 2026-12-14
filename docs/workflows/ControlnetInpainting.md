@@ -11,7 +11,7 @@ This workflow repaints only the masked area of an image, and a guide image shape
 1. [Load ControlNet](../nodes/ControlNetNode.md) sets up the ControlNet with its model, guide image and strength. On the canvas it is named Configure ControlNet.
 1. Two [Load Component](../nodes/LoadComponent.md) nodes supply the text encoders, which read your prompt. One is `google/t5-v1_1-xxl` and one is `openai/clip-vit-large-patch14`. See [What are a text encoder and a tokenizer?](../guides/what-is-a-text-encoder.md).
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model with those text encoders.
-1. [Apply ControlNet](../nodes/ControlNetDiffusionPipelineBuilderNode.md) attaches the ControlNet to the pipeline. On the canvas it is named ControlNet Pipeline. Its `control_parameters` output also goes to Generate Latent.
+1. [Apply ControlNet](../nodes/ControlNetDiffusionPipelineBuilderNode.md) attaches the ControlNet to the pipeline. On the canvas it is named ControlNet Pipeline. Its `controlnet_parameters` output also goes to Generate Latent.
 1. [Encode Masked Media](../nodes/VaeMaskEncodeNode.md) encodes the image and the mask into a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt from a Text Input node and repaints the masked area. It runs 40 steps.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.

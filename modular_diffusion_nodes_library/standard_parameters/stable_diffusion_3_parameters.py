@@ -20,6 +20,12 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 class StableDiffusion3PipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:StableDiffusion3Img2ImgPipeline"
+    _repo_ids: ClassVar[list[str]] = [
+        "stabilityai/stable-diffusion-3.5-large-turbo",
+        "stabilityai/stable-diffusion-3.5-large",
+        "stabilityai/stable-diffusion-3.5-medium",
+        "stabilityai/stable-diffusion-3-medium-diffusers",
+    ]
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -40,33 +46,28 @@ class StableDiffusion3PipelineParameters(ModularDiffusionPipelineTypePipelinePar
 
     def __init__(self, node: BaseNode, *, list_all_models: bool = False):
         super().__init__(node)
-        self._huggingface_repo_parameter = ConnectableHuggingFaceRepoParameter(
+        self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=[
-                "stabilityai/stable-diffusion-3.5-large-turbo",
-                "stabilityai/stable-diffusion-3.5-large",
-                "stabilityai/stable-diffusion-3.5-medium",
-                "stabilityai/stable-diffusion-3-medium-diffusers",
-            ],
+            repo_ids=self._repo_ids,
             list_all_models=list_all_models,
         )
 
     def add_input_parameters(self) -> None:
-        self._huggingface_repo_parameter.add_input_parameters()
+        self._model_repo_parameter.add_input_parameters()
 
     def remove_input_parameters(self) -> None:
-        self._huggingface_repo_parameter.remove_input_parameters()
+        self._model_repo_parameter.remove_input_parameters()
 
     @classmethod
     def pipeline_name(cls) -> str:
         return "StableDiffusion3Pipeline"
 
     def validate_before_node_run(self) -> list[Exception] | None:
-        errors = self._huggingface_repo_parameter.validate_before_node_run()
+        errors = self._model_repo_parameter.validate_before_node_run()
         return errors or None
 
     def get_build_data(self) -> dict[str, Any]:
-        repo_id, revision = self._resolve_repo(self._huggingface_repo_parameter)
+        repo_id, revision = self._resolve_repo(self._model_repo_parameter)
         return self.build_data(repo_id, revision)
 
     @classmethod

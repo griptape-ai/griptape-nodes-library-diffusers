@@ -33,7 +33,7 @@ Paint Mask ──┘
 
 The pipeline whose VAE does the encoding.
 
-### image
+### input_image
 
 The source image.
 
@@ -45,9 +45,9 @@ White marks the area to regenerate and black marks the area to keep. Gray is rou
 
 How strongly the masked area is replaced, from 0.0 to 1.0. The default is 0.95. A value of 1.0 fully replaces it, and lower values blend with the original. A value of 0 is read as 1.0. The strength is stored in the package, so change it here and not on Generate Latent.
 
-### latents
+### output_latent
 
-Shown as **output_latent**. The package holding the mask, the encoded source and masked images, and the strength. Connect it to Generate Latent, not to a decode node. It is kept in the running session and cannot be saved with the workflow.
+The package holding the mask, the encoded source and masked images, and the strength. Connect it to Generate Latent, not to a decode node. It is kept in the running session and cannot be saved with the workflow.
 
 ## See also
 

@@ -21,7 +21,7 @@ class LoraParameters:
     def add_output_parameters(self) -> None:
         self._node.add_parameter(
             Parameter(
-                name="loras",
+                name="output_lora",
                 default_value={},
                 type="loras",
                 output_type="loras",
@@ -34,5 +34,5 @@ class LoraParameters:
         return float(self._node.get_parameter_value("weight"))
 
     def set_output_lora(self, lora: dict) -> None:
-        self._node.set_parameter_value("loras", lora)
-        self._node.parameter_output_values["loras"] = lora
+        self._node.set_parameter_value("output_lora", lora)
+        self._node.parameter_output_values["output_lora"] = lora

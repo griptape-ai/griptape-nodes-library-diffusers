@@ -11,7 +11,7 @@ This workflow repaints only the masked area of an image, guided by a prompt and 
 1. Two [Load Component](../nodes/LoadComponent.md) nodes supply the text encoders, which read your prompt. One is `openai/clip-vit-large-patch14` and one is `google/t5-v1_1-xxl`. See [What are a text encoder and a tokenizer?](../guides/what-is-a-text-encoder.md).
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model with those text encoders.
 1. [Encode Masked Media](../nodes/VaeMaskEncodeNode.md) encodes the image and the mask into a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
-1. A third Load Image node supplies the reference image. It goes to the `image` input of Generate Latent.
+1. A third Load Image node supplies the reference image. It goes to the `reference_images` input of Generate Latent.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the instruction from a Text Input node named Prompt and repaints the masked area. It runs 20 steps.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.
 

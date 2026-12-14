@@ -10,10 +10,10 @@ The template comes with sample files for all five inputs. The prompt is "A danci
 ## What it connects
 
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model. The `pipeline_type` is `WanAnimatePipeline`.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the video size, the length and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the video size and the length. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in.
 1. A Load Image node supplies the character image.
 1. Four Load Video nodes supply the pose video, the face video, the background video and the mask video.
-1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the noise, the image and the four videos. Its `mode` is set to `replace`. The prompt is typed on this node.
+1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) takes the noise, the image and the four videos. Its `animation_mode` is set to `replace`. The prompt is typed on this node.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into a video. Set the playback speed in its `fps` parameter.
 
 ## Steps
@@ -28,8 +28,8 @@ The template comes with sample files for all five inputs. The prompt is "A danci
 
 - Model: Wan 2.2 Animate 14B (`Wan-AI/Wan2.2-Animate-14B-Diffusers`).
 - Mode: `replace`.
-- Size: 576 x 1024, set on Create Noise Latent.
-- Length: 121 frames, set as `num_frames` on Create Noise Latent. About 4.8 seconds at 25 frames per second.
+- Size: 576 x 1024, set on Create Empty Latent.
+- Length: 121 frames, set as `num_frames` on Create Empty Latent. About 4.8 seconds at 25 frames per second.
 - Frame rate: 25 frames per second, set as `fps` on Decode Media.
 - Steps: 20.
 - Guidance: 1.0.
@@ -38,6 +38,6 @@ The template comes with sample files for all five inputs. The prompt is "A danci
 ## Tips
 
 - In `replace` mode the model composites the character from the reference image into the background video. The mask video controls where the character appears in each frame. The pose video controls what the character does.
-- Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- Add Noise is on in Generate Latent, because the starting latent is blank and Generate Latent supplies the noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - If you do not have a background video, use [WanAnimate](WanAnimate.md).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

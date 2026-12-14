@@ -38,7 +38,7 @@ Where the settings come from. Only the fields for the chosen source are shown.
 
 The scheduler class you pick is always the one used. The `_class_name` stored in a config file is ignored.
 
-### config_path
+### config
 
 A `scheduler_config.json` file, or a folder that contains one, such as `.../FLUX.1-dev/scheduler/`. Point at the `scheduler` folder, not the pipeline root.
 
@@ -54,13 +54,13 @@ Branch, tag or commit of the repo. The default is `main`.
 
 Shown as **Subfolder (Optional)**. The folder in the repo that holds `scheduler_config.json`. Leave it empty to use `scheduler`.
 
-### text_config
+### scheduler_config
 
-Shown as **Scheduler Config**. The contents of a `scheduler_config.json`. Paste it, or connect a **JSON Input**, **Create Dictionary** or **Merge Key Value Pairs** node. Dictionaries and JSON text are both accepted, and the text is reformatted after each edit.
+The contents of a `scheduler_config.json`. Paste it, or connect a **JSON Input**, **Create Dictionary** or **Merge Key Value Pairs** node. Dictionaries and JSON text are both accepted, and the text is reformatted after each edit.
 
 Leave it empty to use the scheduler class's built-in defaults. If the JSON has keys the chosen class does not use, a warning lists them. The scheduler still loads and those keys are ignored.
 
-### component_output
+### output_component
 
 The scheduler. Connect it to the `scheduler` input of Build Pipeline.
 

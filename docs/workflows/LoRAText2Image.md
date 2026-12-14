@@ -11,7 +11,7 @@ The LoRA files are not included with the library. You download them first.
 
 1. Two [Load LoRA](../nodes/LoadLora.md) nodes each load one LoRA file and set its weight. The weight is how strongly the LoRA applies.
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model and receives both LoRAs. They are fused into the model when the pipeline is built.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the image size and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the image size. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt from a Text Input node and runs 20 steps.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.
 
@@ -39,4 +39,4 @@ To use a different LoRA, choose one made for the same model family as the pipeli
 - Lower a weight to soften that LoRA. Set it to 0 to turn it off.
 - If a LoRA has a trigger phrase, type the phrase into your prompt yourself. Load LoRA does not add it for you. See [trigger_phrase](../nodes/LoadLora.md#trigger_phrase).
 - To apply a LoRA on only one branch of a workflow, use Apply Runtime LoRA instead. See [Load LoRA](../nodes/LoadLora.md).
-- Add Noise is off on Generate Latent, so the seed that matters is the one on Create Noise Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- Add Noise is on in Generate Latent, which adds the noise to the blank latent, so the seed that matters is the one on Generate Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).

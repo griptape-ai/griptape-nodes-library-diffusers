@@ -3,15 +3,31 @@ from __future__ import annotations
 import importlib
 import inspect
 import logging
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from griptape_nodes.exe_types.node_types import BaseNode
 from griptape_nodes.exe_types.param_components.huggingface.huggingface_model_parameter import HuggingFaceModelParameter
 
-from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentArtifact
+from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
+    ComponentArtifact,
+    MaterializeContext,
+    base_repo_ref,
+)
 from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
+from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
+    get_loadable_component_class,
+    model_types_for_pipeline,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (
+    apply_packed_quant_from_folder,
+    load_packed_quant_components,
+    place_on_assigned_devices,
+)
 from modular_diffusion_nodes_library.utils.pipeline_utils import move_components_to_mapped_devices
 
 if TYPE_CHECKING:
@@ -42,6 +58,8 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     # Holding the class would import diffusers when this module is imported, and the orchestrator
     # imports every parameter module to build node classes without ever running a pipeline.
     _pipeline_cls_path: ClassVar[str]
+    # Model repos offered by this pipeline type's "model" parameter.
+    _repo_ids: ClassVar[list[str]]
     # Component slots this pipeline exposes for override, in ALLOWED_COMPONENT_SLOTS order. Declared
     # rather than read off the pipeline's __init__ signature: reading it imports the pipeline class,
     # and the orchestrator builds these parameters for every Build Pipeline node it shows without the
@@ -90,12 +108,30 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     def remove_input_parameters(self) -> None:
         raise NotImplementedError
 
+    @classmethod
+    def offers_model(cls, model: str) -> bool:
+        """Whether `model`, a choice from this pipeline type's dropdown, names one of its repos.
+
+        A choice is `owner/repo`, optionally followed by ` (<40-hex revision>)` or `/<variant>`.
+        """
+        repo_choice = re.sub(r" \([0-9a-f]{40}\)$", "", model)
+        return any(repo_choice == repo_id or repo_choice.startswith(f"{repo_id}/") for repo_id in cls._repo_ids)
+
     @property
     def model_pickers(self) -> list[HuggingFaceModelParameter]:
         return [value for value in vars(self).values() if isinstance(value, HuggingFaceModelParameter)]
 
     def get_config_kwargs(self) -> dict:
         return self.config_kwargs(self._node.get_parameter_value("model"))
+
+    def get_selected_model_repo_id(self) -> str | None:
+        """Return the selected repo id even when no revision is cached locally."""
+        selected_model = self._node.get_parameter_value("model")
+        if not isinstance(selected_model, str) or not selected_model:
+            return None
+
+        # Every subclass assigns `_model_repo_parameter` (the "model" dropdown) in __init__.
+        return self._model_repo_parameter.repo_id_for_choice(selected_model)  # type: ignore[reportAttributeAccessIssue]
 
     @staticmethod
     def _modular_pipeline_cls() -> type[ModularPipeline]:
@@ -117,6 +153,11 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     def pipeline_name(cls) -> str:
         """Read off the configured path, so naming a pipeline never imports diffusers."""
         return cls._pipeline_cls_path.rpartition(":")[2]
+
+    @classmethod
+    def builds_modular_pipeline(cls) -> bool:
+        """Read off the configured path, so asking never imports diffusers."""
+        return cls._pipeline_cls_path.startswith("diffusers.modular_pipelines.")
 
     @staticmethod
     def _extract_text_conditioning_width(config: dict[str, Any] | None) -> int | None:
@@ -170,7 +211,15 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     def _materialize_overrides(cls, build_data: dict[str, Any], *, pipeline_cls: type) -> dict[str, Any]:
         """Extract and materialize component overrides from build_data."""
         raw: dict[str, ComponentArtifact] = build_data.get("_component_overrides", {})
-        return {slot: artifact.materialize(pipeline_cls=pipeline_cls, slot=slot) for slot, artifact in raw.items()}
+        context = MaterializeContext(
+            base_repo=base_repo_ref(build_data),
+            config_repos=tuple(cls._repo_ids),
+            model_types=model_types_for_pipeline(cls.pipeline_name()),
+        )
+        return {
+            slot: artifact.materialize(pipeline_cls=pipeline_cls, slot=slot, context=context)
+            for slot, artifact in raw.items()
+        }
 
     @classmethod
     def supports_build_from_overrides_only(cls) -> bool:
@@ -230,15 +279,18 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         cls, build_data: dict[str, Any], overrides: dict[str, Any]
     ) -> ModularPipeline | DiffusionPipeline | Any | None:
         """Build pipeline directly from materialized component overrides."""
-        pipeline_cls = build_data.get("_pipeline_cls") or cls.pipeline_cls()
+        pipeline_cls = cls.pipeline_cls()
         return pipeline_cls(**overrides)
 
     @classmethod
     def build_pipeline_from_build_data(
         cls, build_data: dict[str, Any]
     ) -> ModularPipeline | DiffusionPipeline | Any | None:
-        """Build pipeline from build_data. Routes to overrides-only or repo path."""
-        pipeline_cls = build_data.get("_pipeline_cls") or cls.pipeline_cls()
+        """Build pipeline from build_data. Routes to baked, overrides-only, or repo path."""
+        pipeline_cls = cls.pipeline_cls()
+        if "_baked_path" in build_data:
+            return cls._build_pipeline_from_baked(build_data, pipeline_cls=pipeline_cls)
+
         overrides = cls._materialize_overrides(build_data, pipeline_cls=pipeline_cls)
 
         if build_data.get("_all_overrides"):
@@ -246,6 +298,49 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         pipe = cls._build_pipeline_from_repo(build_data, overrides)
         if cls.requires_device_map():
             move_components_to_mapped_devices(pipe, list(overrides))
+        return pipe
+
+    @classmethod
+    def _build_pipeline_from_baked(cls, build_data: dict[str, Any], *, pipeline_cls: type) -> DiffusionPipeline:
+        """Rebuild from a local baked (save_pretrained'd) folder.
+
+        Default: from_pretrained the folder directly. Override for pipeline types with
+        special load requirements. Modular pipelines are refused, because Full Pipeline
+        doesn't support them yet.
+        """
+        import torch  # type: ignore[reportMissingImports]
+        from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type: ignore[reportMissingImports]
+
+        if issubclass(pipeline_cls, ModularPipeline):
+            msg = (
+                f"Attempted to load a Full Pipeline folder for {pipeline_cls.__name__}. Failed because "
+                "Full Pipeline doesn't support modular pipelines yet."
+            )
+            raise ValueError(msg)
+
+        baked_path = build_data["_baked_path"]
+        dtype = getattr(torch, build_data.get("_baked_dtype") or "bfloat16", torch.bfloat16)
+        overrides = cls._materialize_overrides(build_data, pipeline_cls=pipeline_cls)
+        prebuilt: dict[str, Any] = {}
+        load_kwargs = {
+            "torch_dtype": dtype,
+            "local_files_only": True,
+            **overrides,
+        }
+        if build_data["_baked_requires_device_map"] is True:
+            load_kwargs["device_map"] = "balanced"
+            # Packed slots cannot go through the device-mapped load: their quantized layers have
+            # no plain `weight` to dispatch. Restore them on CPU and pass them in ready-made.
+            prebuilt = load_packed_quant_components(
+                Path(baked_path),
+                partial(get_loadable_component_class, pipeline_cls),
+                dtype=dtype,
+                exclude=overrides,
+            )
+            load_kwargs.update(prebuilt)
+        pipe = pipeline_cls.from_pretrained(baked_path, **load_kwargs)
+        place_on_assigned_devices(pipe, prebuilt)
+        apply_packed_quant_from_folder(pipe, Path(baked_path), unpacked_dtype=dtype, skip=prebuilt)
         return pipe
 
     @classmethod

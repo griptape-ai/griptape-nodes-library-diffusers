@@ -96,7 +96,7 @@ Choose a provider from the Build Pipeline node's `provider` dropdown. Supported 
 | **Z-Image** | Turbo | Text-to-image<br>Image-to-image, Inpainting (native)<br>ControlNet (one ControlNet only), Masked denoising, LoRA |
 
 
-Models are loaded from Hugging Face repositories in Diffusers format (single-file `.safetensors` checkpoints are not loaded directly — use a Hugging Face repo ID). To fuse LoRAs into the model weights, connect their outputs to the Build Pipeline node.
+Models are loaded from Hugging Face repositories in Diffusers format; see [Hugging Face and Diffusers](docs/guides/hugging-face-and-diffusers.md) for what that means for single-file checkpoints. To fuse LoRAs into the model weights, connect their outputs to the Build Pipeline node.
 
 > **Note:** All models are downloaded locally to the Hugging Face cache the first time they're used (default: `~/.cache/huggingface/hub` on Linux/macOS, `%USERPROFILE%\.cache\huggingface\hub` on Windows). To store them elsewhere, set the `HF_HOME` environment variable globally before launching the engine — e.g. `HF_HOME=D:\models\hf` on Windows or `export HF_HOME=/mnt/models/hf` on Linux/macOS.
 
@@ -131,8 +131,7 @@ For lower-VRAM setups, the Build Pipeline node provides a **Memory Optimization 
 
 Enable only what you need — each option trades some speed for memory. Each parameter on the Build Pipeline node has a help badge with more detail.
 
-> ## ⚠️ Using alongside the Advanced Media Library
-> The Diffusion Library and the Advanced Media Library's fixed diffusion pipelines each maintain their own in-memory pipeline cache. If both libraries are loaded and used in the same session, you may end up holding two full copies of overlapping model weights in VRAM/RAM at once, leading to significantly higher memory usage and out-of-memory errors. Prefer using one library per session, or reduce memory pressure via the optimization knobs above.
+Using this library and the Advanced Media Library in the same session can run out of memory; see [Memory settings](docs/guides/how-pipelines-work.md#memory-settings).
 
 ## Workflow templates included
 

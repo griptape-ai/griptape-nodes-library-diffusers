@@ -1,0 +1,2 @@
+- Loading LTX-2 single-file components now works correctly for single-file VAEs, Gemma 3 GGUF encoders, transformer overrides, and quantized pipeline components. Diffusers converters is restricted to the selected component and
+  applies the missing LTX-2.3 key mappings, so combined and component-only checkpoints load correctly.

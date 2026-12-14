@@ -32,6 +32,7 @@ FLUX_2_REPO_IDS = [*QUANTIZED_FLUX_2_REPO_IDS, "black-forest-labs/FLUX.2-dev"]
 
 class Flux2PipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:Flux2Pipeline"
+    _repo_ids: ClassVar[list[str]] = FLUX_2_REPO_IDS
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -56,7 +57,7 @@ class Flux2PipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=FLUX_2_REPO_IDS,
+            repo_ids=self._repo_ids,
             parameter_name="model",
             list_all_models=list_all_models,
         )

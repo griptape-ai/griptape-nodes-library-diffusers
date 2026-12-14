@@ -23,14 +23,14 @@ from modular_diffusion_nodes_library.utils.conditioning_utils import (
 # Control-parameter names (single source of truth)
 # ----------------------------------------------------------------------
 
-PARAM_MODE = "mode"
-PARAM_NUM_IMAGES = "num_images"
+PARAM_CONDITIONING_TYPE = "conditioning_type"
+PARAM_NUM_IMAGES = "number_of_images"
 PARAM_IMAGE_PRESET = "image_preset"
 PARAM_VIDEO = "video"
-PARAM_VIDEO_FRAME_INDEX = "frame_index"
+PARAM_VIDEO_FRAME_INDEX = "video_frame_index"
 PARAM_VIDEO_STRENGTH = "video_strength"
 
-CONTROL_PARAM_NAMES = frozenset({PARAM_MODE, PARAM_NUM_IMAGES, PARAM_IMAGE_PRESET})
+CONTROL_PARAM_NAMES = frozenset({PARAM_CONDITIONING_TYPE, PARAM_NUM_IMAGES, PARAM_IMAGE_PRESET})
 
 
 # ----------------------------------------------------------------------
@@ -73,10 +73,10 @@ class ControlParam:
         else:
             default_value = fallback_mode.value
         return cls(
-            name=PARAM_MODE,
+            name=PARAM_CONDITIONING_TYPE,
             kind=ControlKind.OPTION,
             default=default_value,
-            display_name="Conditioning Mode",
+            display_name="Conditioning Type",
             tooltip="Select conditioning input type: image or video.",
             choices=tuple(mode.value for mode in allowed_modes),
             hide=hide,
@@ -450,7 +450,7 @@ class MediaGenConditioningConfig:
     At least one of `image`/`video` must be set.
 
     Invariant: every ``Layout`` returned by ``derive_layout`` has the mode toggle
-    (``PARAM_MODE``) as ``control_params[0]``.  Violating it causes three silent bugs:
+    (``PARAM_CONDITIONING_TYPE``) as ``control_params[0]``.  Violating it causes three silent bugs:
 
     1. ``LayoutComposer.arrange()`` sees mode absent from ``new_controls`` and removes
        the mode Parameter from the node entirely.
@@ -487,7 +487,7 @@ class MediaGenConditioningConfig:
             allowed_modes = (ConditioningMode.IMAGE, ConditioningMode.VIDEO)
 
         toggle = ControlParam.mode_toggle(self.default_mode, allowed_modes=allowed_modes)
-        mode = self._resolve_mode(control_values.get(PARAM_MODE))
+        mode = self._resolve_mode(control_values.get(PARAM_CONDITIONING_TYPE))
         if mode not in allowed_modes:
             mode = allowed_modes[0]
 
@@ -507,8 +507,8 @@ class MediaGenConditioningConfig:
             )
 
         # Enforce the class-level invariant — see MediaGenConditioningConfig docstring.
-        assert layout.control_params and layout.control_params[0].name == PARAM_MODE, (
-            f"derive_layout produced a layout whose first control is not '{PARAM_MODE}'. "
+        assert layout.control_params and layout.control_params[0].name == PARAM_CONDITIONING_TYPE, (
+            f"derive_layout produced a layout whose first control is not '{PARAM_CONDITIONING_TYPE}'. "
             "Every composer-facing layout must begin with the mode toggle."
         )
         return layout

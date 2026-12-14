@@ -139,8 +139,8 @@ COMPONENT_FOLDER_NODE_TYPES = frozenset({"LoadComponent", "LoadSchedulerComponen
 # Kept explicit rather than deduced from the workflow's fileSystemPicker, there is no reliable way to infer
 # it from the workflow alone.
 PATH_PARAMETERS_BY_NODE_TYPE: dict[str, dict[str, str]] = {
-    "LoadComponent": {"file_path": "file", "folder_path": "folder", "config_source": "both"},
-    "LoadSchedulerComponent": {"config_path": "file"},
+    "LoadComponent": {"file_path": "file", "component_folder": "folder", "config": "both"},
+    "LoadSchedulerComponent": {"config": "file"},
     "DiffusionPipelineGenerateLatentNode": {"text_embeddings_path": "file"},
 }
 

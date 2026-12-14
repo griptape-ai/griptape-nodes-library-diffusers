@@ -1,0 +1,65 @@
+name: Docs Site
+
+on:
+  pull_request:
+    paths: ["docs/**"]
+  push:
+    branches: ["main"]
+    paths: ["docs/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          path: diffusers
+
+      - name: Checkout griptape-nodes-engine
+        uses: actions/checkout@v4
+        with:
+          repository: griptape-ai/griptape-nodes-engine
+          ref: main
+          path: engine
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install engine docs dependencies
+        working-directory: engine
+        run: uv sync --group docs
+
+      - name: Build docs site
+        working-directory: engine
+        env:
+          LIBRARY_DOCS_DIFFUSERS_PATH: ${{ github.workspace }}/diffusers/docs
+        # Without the engine's library docs hook the build ignores LIBRARY_DOCS_DIFFUSERS_PATH and passes.
+        run: |
+          uv run mkdocs build --strict
+          test -f site/libraries/diffusers/index.html
+          ! grep -q "Redirecting" site/libraries/diffusers/index.html
+
+  trigger-rtd-build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      # Each build re-clones this repo's main. `stable` tracks a release tag, not a branch, so the
+      # generic webhook can't rebuild it; the v3 API addresses versions by slug.
+      - name: Trigger Read the Docs builds
+        env:
+          READTHEDOCS_API_TOKEN: ${{ secrets.READTHEDOCS_API_TOKEN }}
+        run: |
+          for version in stable latest; do
+            curl --fail --silent --show-error -X POST \
+              -H "Authorization: Token ${READTHEDOCS_API_TOKEN}" \
+              "https://app.readthedocs.org/api/v3/projects/griptape-nodes/versions/${version}/builds/"
+          done

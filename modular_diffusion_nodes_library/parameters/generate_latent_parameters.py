@@ -98,11 +98,12 @@ class DiffusionPipelineGenerateLatentParameters:
     def add_property_parameters(self) -> None:
         add_noise_param = Parameter(
             name="add_noise",
-            default_value=False,
+            default_value=True,
             type="bool",
             tooltip=(
-                "Blend the input latent with noise before denoising. Enable for text-to-image from an empty latent, "
-                "image-to-image, video-to-video, refinement, and masked denoising workflows."
+                "Blend the input latent with noise before denoising. On by default. Keep it on for text-to-image "
+                "and text-to-video from an empty latent, image-to-image, video-to-video, refinement, and masked "
+                "denoising. Turn it off when the input is already noise, such as Create Noise Latent."
             ),
             allowed_modes={ParameterMode.PROPERTY},
         )
@@ -114,8 +115,10 @@ class DiffusionPipelineGenerateLatentParameters:
                 "The blend amount is controlled by `start_step` relative to `num_inference_steps`: "
                 "a higher `start_step` adds less noise and keeps the output closer to the input. "
                 "A `start_step` of 0 adds maximum noise — effectively ignoring the input content.\n\n"
-                "Enable it whenever the input is a clean encoded image or an empty latent, including masked "
-                "denoising from Set Latent Mask. With it off, denoising starts from the input exactly as it is."
+                "It is on by default. Keep it on whenever the input is a clean encoded image or an empty latent, "
+                "including masked denoising from Set Latent Mask. For text-to-image and text-to-video, start from "
+                "Create Empty Latent and set the seed on this node. Turn it off when the input is already noise, "
+                "such as Create Noise Latent, because denoising then starts from the input exactly as it is."
             ),
         )
         self._node.add_parameter(add_noise_param)
@@ -230,7 +233,7 @@ class DiffusionPipelineGenerateLatentParameters:
             title="Pipeline-specific inputs",
             message=(
                 "Use this only when a selected pipeline requires extra structured inputs. "
-                "For example, connect a Reference Media output for LTX/WAN video workflows. "
+                "For example, connect a Set Reference Media output for LTX/WAN video workflows. "
                 "Or add any key/value pair and it will be forwarded to the selected pipeline as a kwarg. "
                 "If the same key appears multiple times, values are merged into a list."
             ),

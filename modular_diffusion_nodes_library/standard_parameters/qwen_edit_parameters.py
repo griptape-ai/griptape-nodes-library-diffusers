@@ -20,6 +20,11 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 class QwenEditPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:QwenImageEditPipeline"
+    _repo_ids: ClassVar[list[str]] = [
+        "Qwen/Qwen-Image-Edit",
+        "Qwen/Qwen-Image-Edit-2509",
+        "Qwen/Qwen-Image-Edit-2511",
+    ]
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -43,11 +48,7 @@ class QwenEditPipelineParameters(ModularDiffusionPipelineTypePipelineParameters)
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=[
-                "Qwen/Qwen-Image-Edit",
-                "Qwen/Qwen-Image-Edit-2509",
-                "Qwen/Qwen-Image-Edit-2511",
-            ],
+            repo_ids=self._repo_ids,
             parameter_name="model",
             list_all_models=list_all_models,
         )

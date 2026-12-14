@@ -8,7 +8,7 @@ This workflow makes an image with Flux3 and controls where things appear. You wr
 ## What it connects
 
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model, with a prompt upsampler selected.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the image size and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the image size. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt and the region list from a Text Input node and runs 16 steps.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into an image you can see.
 
@@ -33,11 +33,11 @@ The layout takes effect only when a prompt upsampler is selected on Build Pipeli
 - Regions: `background_1`, `table_1`, `beer_1` and `burger_1`.
 - Size: 1024 x 1024.
 - Steps: 16.
-- Seed: 42 on Generate Latent and 0 on Create Noise Latent.
+- Seed: 0, set on Generate Latent.
 
 ## Tips
 
-- Add Noise is off on Generate Latent, so the seed that matters is the one on Create Noise Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- Add Noise is on in Generate Latent, which adds the noise to the blank latent, so the seed that matters is the one on Generate Latent. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - The distilled type shows no negative prompt and no guidance setting.
 - Give each region its own description. The description of the whole scene belongs in the prompt.
 - To edit an existing image instead, see [Flux3LayoutControlImageBasedEditing](Flux3LayoutControlImageBasedEditing.md).

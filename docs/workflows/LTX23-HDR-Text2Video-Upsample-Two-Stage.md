@@ -31,7 +31,7 @@ SDR-to-HDR:
 1. [Load LoRA](../nodes/LoadLora.md) points at the HDR IC-LoRA file.
 1. [Apply Runtime LoRA](../nodes/LoraActivationPipelineNode.md) switches the LoRA on for the second stage. In the template it is named LoRA Pipeline. It takes its pipeline from the first-stage Decode Media, so both stages use the same loaded model.
 1. [Create Empty Latent](../nodes/EmptyLatentNode.md) makes a blank latent at twice the first-stage size.
-1. [Reference Media](../nodes/MediaGenConditioningNode.md) holds the SDR video from the first stage as a video at frame 0. In the template it is named Media Generation Conditioning. It goes to `reference_conditions` on the second Generate Latent.
+1. [Set Reference Media](../nodes/MediaGenConditioningNode.md) holds the SDR video from the first stage as a video at frame 0. In the template it is named Media Generation Conditioning. It goes to `ic_lora_reference_media` on the second Generate Latent.
 1. The second [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) makes the HDR frames. It has no prompt. The IC-LoRA path reads scene embeddings from a file instead.
 1. [Decode HDR Media](../nodes/DecodeHdrNode.md) turns the result into float frames and a tone-mapped preview. In the template it is named Decode HDR Latents.
 1. [Save EXR Sequence](../nodes/SaveExrNode.md) writes the frames to disk.

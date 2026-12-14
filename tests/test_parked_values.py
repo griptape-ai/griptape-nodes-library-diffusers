@@ -103,14 +103,13 @@ class TestAComponentDescriptionTravels:
 
         node = LoadComponent(name="Load Component", metadata={"library": "Diffusion"})
         artifact = ModelComponentArtifact(
-            load_id="transformer@black-forest-labs/FLUX.1-dev",
             source_type=ComponentSourceType.HF_REPO,
             component="transformer",
             repo_ref=HFRepoRef(repo_id="black-forest-labs/FLUX.1-dev"),
         )
-        node.parameter_output_values["component_output"] = artifact
+        node.parameter_output_values["output_component"] = artifact
 
-        egressed = cache_outputs_for_egress(node.parameter_output_values, node=node)["component_output"]
+        egressed = cache_outputs_for_egress(node.parameter_output_values, node=node)["output_component"]
 
         assert not is_reference(egressed), (
             "The component description was held in the producing process, so the Build Pipeline node "
@@ -136,7 +135,6 @@ class TestAComponentDescriptionTravels:
         )
 
         artifact = ModelComponentArtifact(
-            load_id="transformer@black-forest-labs/FLUX.1-dev",
             source_type=ComponentSourceType.HF_REPO,
             component="transformer",
             repo_ref=HFRepoRef(repo_id="black-forest-labs/FLUX.1-dev"),

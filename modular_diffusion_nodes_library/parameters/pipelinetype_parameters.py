@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from griptape_nodes.exe_types.core_types import Parameter, ParameterMode
 from griptape_nodes.traits.options import Options
@@ -115,13 +115,21 @@ class LatentPipelineTypeParameters(ABC):
     def pipeline_types(self) -> list[str]:
         return list(self.pipeline_type_dict.keys())
 
-    def set_pipeline_type_pipeline_params(self, pipeline_type: str) -> None:
-        try:
-            self._pipeline_type_pipeline_params = self.pipeline_type_dict[pipeline_type](self._node)
-        except KeyError as e:
-            msg = f"Unsupported pipeline type: {pipeline_type}"
+    def raise_if_unsupported_pipeline_type(self, pipeline_type: str) -> None:
+        if pipeline_type not in self.pipeline_type_dict:
+            provider = self._node.get_parameter_value("provider")
+            valid_pipeline_types = ", ".join(self.pipeline_types)
+            msg = (
+                f"Attempted to set pipeline_type on '{self._node.name}'. Failed with pipeline_type='{pipeline_type}' "
+                f"because provider='{provider}' does not support it. Valid pipeline types: {valid_pipeline_types}."
+            )
             logger.error(msg)
-            raise ValueError(msg) from e
+            raise ValueError(msg)
+
+    def set_pipeline_type_pipeline_params(self, pipeline_type: str) -> None:
+        self.raise_if_unsupported_pipeline_type(pipeline_type)
+
+        self._pipeline_type_pipeline_params = self.pipeline_type_dict[pipeline_type](self._node)
 
     def bind_pipeline_type_choices(self) -> None:
         """Offer this provider's pipeline types on the node's pipeline_type parameter, changing only the node.
@@ -284,8 +292,8 @@ class LatentHunyuanVideo15PipelineTypeParameters(LatentPipelineTypeParameters):
         return (
             "- `HunyuanVideo15Pipeline` — Text-to-video generation (Tencent HunyuanVideo 1.5).\n"
             "- `HunyuanVideo15ImageToVideoPipeline` — Image-to-video. Requires a dedicated I2V checkpoint. \n\n"
-            "For first-frame conditioning, connect a Reference Media node to the "
-            "`conditioning_images` input of Generate Latent."
+            "For first-frame conditioning, connect a Set Reference Media node to the "
+            "`reference_images` input of Generate Latent."
         )
 
     @classmethod
@@ -425,8 +433,8 @@ class LatentWanPipelineTypeParameters(LatentPipelineTypeParameters):
             "- `WanAnimate2Pipeline` — WAN Animate 2: animates a character image with the motion of "
             "an ordinary driving video. Long videos run in overlapping segments. The distilled checkpoint "
             "defaults to 10 steps with no classifier-free guidance.\n\n"
-            "For first/last-frame conditioning, connect a Reference Media node to the "
-            "`conditioning_images` input of Generate Latent."
+            "For first/last-frame conditioning, connect a Set Reference Media node to the "
+            "`reference_images` input of Generate Latent."
         )
 
     @classmethod
@@ -476,4 +484,17 @@ def find_provider_for_pipeline_type(pipeline_type: str) -> str | None:
     for provider, params_cls in MODULAR_PIPELINE_TYPE_PROVIDER_MAP.items():
         if pipeline_type in params_cls.get_pipeline_type_dict():
             return provider
+    return None
+
+
+class PipelineTypeLocation(NamedTuple):
+    provider: str
+    pipeline_type: str
+
+
+def find_pipeline_type_for_model(model: str) -> PipelineTypeLocation | None:
+    for provider, params_cls in MODULAR_PIPELINE_TYPE_PROVIDER_MAP.items():
+        for pipeline_type, pipeline_params_cls in params_cls.get_pipeline_type_dict().items():
+            if pipeline_params_cls.offers_model(model):
+                return PipelineTypeLocation(provider, pipeline_type)
     return None

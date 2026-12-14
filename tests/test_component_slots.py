@@ -62,6 +62,15 @@ def test_every_pipeline_type_declares_its_slots() -> None:
     assert not undeclared, f"These pipeline types never declare `_component_slots`: {undeclared}."
 
 
+def test_every_pipeline_type_declares_model_repos() -> None:
+    missing = [
+        pipeline_type_cls.__name__
+        for _, pipeline_type_cls in CASES
+        if not getattr(pipeline_type_cls, "_repo_ids", None)
+    ]
+    assert not missing, f"These pipeline types do not declare non-empty `_repo_ids`: {missing}."
+
+
 def test_declared_slots_are_all_allowed_and_ordered() -> None:
     """`ALLOWED_COMPONENT_SLOTS` fixes both the permitted set and the builder's display order."""
     order = {slot: i for i, slot in enumerate(ALLOWED_COMPONENT_SLOTS)}

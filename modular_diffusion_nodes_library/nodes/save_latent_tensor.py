@@ -23,8 +23,7 @@ class SaveLatentTensorNode(DataNode):
 
         self.add_parameter(
             Parameter(
-                name="latent_tensor",
-                display_name="input_latent",
+                name="input_latent",
                 type="LatentArtifact",
                 input_types=["LatentArtifact"],
                 tooltip="Latent artifact to serialize to disk as a torch .pt file.",
@@ -33,8 +32,7 @@ class SaveLatentTensorNode(DataNode):
         )
         self.add_parameter(
             Parameter(
-                name="file_path",
-                display_name="output_file",
+                name="output_file",
                 type="str",
                 default_value="debug/latent.pt",
                 tooltip="Destination .pt file path. Relative paths are resolved against the workspace directory.",
@@ -54,9 +52,11 @@ class SaveLatentTensorNode(DataNode):
     def validate_before_node_run(self) -> list[Exception] | None:
         exceptions: list[Exception] = []
 
-        file_path = self.get_parameter_value("file_path")
-        if not isinstance(file_path, str) or not file_path.strip():
-            exceptions.append(ValueError(f"Parameter \"file_path\" on node '{self.name}' must be a non-empty string."))
+        output_file = self.get_parameter_value("output_file")
+        if not isinstance(output_file, str) or not output_file.strip():
+            exceptions.append(
+                ValueError(f"Parameter \"output_file\" on node '{self.name}' must be a non-empty string.")
+            )
 
         return exceptions if exceptions else None
 
@@ -66,14 +66,14 @@ class SaveLatentTensorNode(DataNode):
         The latent is held by the process that produced it, so even asking whether it is connected has
         to happen where it lives.
         """
-        latent_tensor = self.get_parameter_value("latent_tensor")
-        if latent_tensor is None:
-            return [ValueError(f"Parameter \"latent_tensor\" was left blank for node '{self.name}'.")]
-        if not isinstance(latent_tensor, LatentArtifact):
+        input_latent = self.get_parameter_value("input_latent")
+        if input_latent is None:
+            return [ValueError(f"Parameter \"input_latent\" was left blank for node '{self.name}'.")]
+        if not isinstance(input_latent, LatentArtifact):
             return [
                 TypeError(
-                    f"Parameter \"latent_tensor\" on node '{self.name}' must be a LatentArtifact, "
-                    f"got '{type(latent_tensor).__name__}'."
+                    f"Parameter \"input_latent\" on node '{self.name}' must be a LatentArtifact, "
+                    f"got '{type(input_latent).__name__}'."
                 )
             ]
         return None
@@ -81,11 +81,11 @@ class SaveLatentTensorNode(DataNode):
     def process(self) -> None:
         import torch  # type: ignore[reportMissingImports]
 
-        latent_artifact = self.get_parameter_value("latent_tensor")
-        file_path = self.get_parameter_value("file_path")
+        latent_artifact = self.get_parameter_value("input_latent")
+        output_file = self.get_parameter_value("output_file")
 
         workspace_path = get_workspace_path()
-        resolved_path = resolve_workspace_path(Path(file_path), workspace_path)
+        resolved_path = resolve_workspace_path(Path(output_file), workspace_path)
         resolved_path.parent.mkdir(parents=True, exist_ok=True)
 
         tensor = latent_artifact.to_torch().detach().cpu()

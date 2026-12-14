@@ -38,7 +38,7 @@ class BaseLatentToMediaParameters:
     _DYNAMIC_PARAMETERS = {
         "output_image",
         "output_video",
-        "raw_media",
+        "output_raw_media",
         "fps",
         "enable_raw_output",
     }

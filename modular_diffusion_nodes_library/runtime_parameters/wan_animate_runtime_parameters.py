@@ -55,7 +55,7 @@ class WanAnimatePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
         )
         self._node.add_parameter(
             Parameter(
-                name="mode",
+                name="animation_mode",
                 default_value="animate",
                 type="str",
                 tooltip="Generation mode. 'animate' drives a character with pose and face videos. 'replace' additionally composites the animated character into a background scene using background_video and mask_video.",
@@ -174,7 +174,7 @@ class WanAnimatePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
                 "- The background video length should match or exceed the pose video length\n"
                 "- The background and the pose video should have compatible framing (e.g. both at the same scale)\n"
                 "- The background does not need to have a person in it — it can be an empty scene\n\n"
-                "⚠️ Only visible when **mode** is set to **'replace'**."
+                "⚠️ Only visible when **animation_mode** is set to **'replace'**."
             ),
         )
         self._node.add_parameter(background_param)
@@ -195,12 +195,12 @@ class WanAnimatePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
                 "A grayscale video used as a per-frame mask in **replace** mode.\n\n"
                 "**Black (0)** = preserve the background video content at that frame.\n"
                 "**White (255)** = generate from the prompt at that frame.\n\n"
-                "⚠️ Only visible when **mode** is set to **'replace'**."
+                "⚠️ Only visible when **animation_mode** is set to **'replace'**."
             ),
         )
         self._node.add_parameter(mask_video_param)
 
-        if self._node.get_parameter_value("mode") == "replace":
+        if self._node.get_parameter_value("animation_mode") == "replace":
             self._node.show_parameter_by_name("background_video")
             self._node.show_parameter_by_name("mask_video")
 
@@ -211,14 +211,14 @@ class WanAnimatePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
         self._node.remove_parameter_element_by_name("pose_video")
         self._node.remove_parameter_element_by_name("image")
         self._node.remove_parameter_element_by_name("prev_segment_conditioning_frames")
-        self._node.remove_parameter_element_by_name("mode")
+        self._node.remove_parameter_element_by_name("animation_mode")
         self._node.remove_parameter_element_by_name("guidance_scale")
         self._node.remove_parameter_element_by_name("negative_prompt")
         self._node.remove_parameter_element_by_name("prompt")
 
     def after_value_set(self, parameter: Parameter, value: Any) -> None:
         super().after_value_set(parameter, value)
-        if parameter.name == "mode":
+        if parameter.name == "animation_mode":
             is_replace = value == "replace"
             if is_replace:
                 self._node.show_parameter_by_name("background_video")
@@ -232,7 +232,7 @@ class WanAnimatePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
             "prompt": self._node.get_parameter_value("prompt"),
             "negative_prompt": self._node.get_parameter_value("negative_prompt"),
             "guidance_scale": self._node.get_parameter_value("guidance_scale"),
-            "mode": self._node.get_parameter_value("mode"),
+            "mode": self._node.get_parameter_value("animation_mode"),
             "prev_segment_conditioning_frames": self._node.get_parameter_value("prev_segment_conditioning_frames"),
             "image": resolve_conditioning_image(self._node.get_parameter_value("image")),
             "pose_video": resolve_conditioning_video(self._node.get_parameter_value("pose_video")),
@@ -273,7 +273,7 @@ class WanAnimatePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
                 )
             )
 
-        mode = self._node.get_parameter_value("mode")
+        mode = self._node.get_parameter_value("animation_mode")
         background_video = self._node.get_parameter_value("background_video")
         mask_video = self._node.get_parameter_value("mask_video")
 
@@ -281,8 +281,8 @@ class WanAnimatePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
             errors.append(
                 ValueError(
                     f"Attempted to validate '{self._node.name}'. "
-                    "Failed because 'background_video' is required when mode is 'replace'. "
-                    "Connect a background video or switch mode to 'animate'."
+                    "Failed because 'background_video' is required when animation_mode is 'replace'. "
+                    "Connect a background video or switch animation_mode to 'animate'."
                 )
             )
 
@@ -290,8 +290,8 @@ class WanAnimatePipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
             errors.append(
                 ValueError(
                     f"Attempted to validate '{self._node.name}'. "
-                    "Failed because 'mask_video' is required when mode is 'replace'. "
-                    "Connect a mask video or switch mode to 'animate'."
+                    "Failed because 'mask_video' is required when animation_mode is 'replace'. "
+                    "Connect a mask video or switch animation_mode to 'animate'."
                 )
             )
 

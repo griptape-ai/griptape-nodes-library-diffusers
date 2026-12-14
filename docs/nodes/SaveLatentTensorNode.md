@@ -18,15 +18,15 @@ Generate Latent ──┬→ [Save Latent]
 
 ## Parameters
 
-### latent_tensor
+### input_latent
 
-Shown as **input_latent**. The latent to save. Without one the run stops with a message.
+The latent to save. Without one the run stops with a message.
 
 The file holds only the raw tensor. Other information the latent carries, such as its source shape, is not saved. Record it separately if you need it. The tensor is moved to CPU first, so the file loads on any device.
 
-### file_path
+### output_file
 
-Shown as **output_file**. Where to write the `.pt` file. The default is `debug/latent.pt`. A relative path starts from the workspace folder, and missing folders are created. It must not be empty.
+Where to write the `.pt` file. The default is `debug/latent.pt`. A relative path starts from the workspace folder, and missing folders are created. It must not be empty.
 
 ### saved_path
 

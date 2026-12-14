@@ -19,6 +19,9 @@ class _FakePipeline:
 
 
 class _FakePipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
+    _pipeline_cls_path = "diffusers:FluxPipeline"
+    _repo_ids = ["org/model"]
+
     @classmethod
     def pipeline_cls(cls) -> type:  # type: ignore[override]
         return _FakePipeline

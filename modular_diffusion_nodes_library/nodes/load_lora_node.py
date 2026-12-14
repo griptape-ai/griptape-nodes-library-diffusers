@@ -55,7 +55,7 @@ class LoadLora(SuccessFailureExecutionMixin, SuccessFailureNode):
             emit_change=emit_change,
             skip_before_value_set=skip_before_value_set,
         )
-        if param_name != "loras":
+        if param_name != "output_lora":
             self._update_loras_output()
 
     def _update_loras_output(self) -> None:

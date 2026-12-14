@@ -12,8 +12,8 @@ The template shows two examples at once. Inpainting replaces a masked area, here
 1. Four Load Image nodes supply the first frame, the last frame, and the mask for each.
 1. Four Extend Canvas nodes sit after the Load Image nodes, one per image. They are set to a 1:1 square with a white background. Padding added around the source frames becomes new area for the model to fill. The same step on the masks makes the padding white, so it counts as generate.
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model. The `pipeline_type` is `WanVACEPipeline`.
-1. Two [Reference Media](../nodes/MediaGenConditioningNode.md) nodes hold the frames. Both use the First + Last preset with two images. One holds the source frames and the other holds the mask frames.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the video size, the length and the seed. A number node named Width feeds both its width and its height. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in.
+1. Two [Set Reference Media](../nodes/MediaGenConditioningNode.md) nodes hold the frames. Both use the First + Last preset with two images. One holds the source frames and the other holds the mask frames.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the video size and the length. A number node named Width feeds both its width and its height. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt from a Text Input node. The source frames go to `source_media` and the mask frames go to `mask`. See [WAN VACE](../guides/generate-latent-by-model.md#wan-vace) for the settings specific to this model.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into a video. Set the playback speed in its `fps` parameter.
 
@@ -29,7 +29,7 @@ The template shows two examples at once. Inpainting replaces a masked area, here
 
 - Model: Wan 2.1 VACE 1.3B (`Wan-AI/Wan2.1-VACE-1.3B-diffusers`).
 - Size: 1280 x 1280. The Width node sets both sides.
-- Length: 81 frames, set as `num_frames` on Create Noise Latent. About 3.2 seconds at 25 frames per second.
+- Length: 81 frames, set as `num_frames` on Create Empty Latent. About 3.2 seconds at 25 frames per second.
 - Frame rate: 25 frames per second, set as `fps` on Decode Media.
 - Steps: 20.
 - Guidance: 4 in the template. The WAN VACE default is 5.0.
@@ -38,10 +38,10 @@ The template shows two examples at once. Inpainting replaces a masked area, here
 
 ## Tips
 
-- To change the video size, change the Width node. It drives both the width and the height of Create Noise Latent.
+- To change the video size, change the Width node. It drives both the width and the height of Create Empty Latent.
 - For outpainting, extend the source frames and set the mask padding to white. The template does this with the 1:1 square setting.
 - For inpainting, paint the mask over the object to replace. You can paint it in the workflow with a Paint Mask node, or make it with an Image Segmentation node.
-- `reference_images` on Generate Latent takes extra images that guide the look or content of what the model makes, such as a photo of a character to place in the masked area. This template leaves it empty.
-- The Reference Media nodes in this template use First + Last with two images. For WAN VACE they also accept a video, or up to 8 images in Custom mode.
-- Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- `reference_media` on Generate Latent takes extra images that guide the look or content of what the model makes, such as a photo of a character to place in the masked area. This template leaves it empty.
+- The Set Reference Media nodes in this template use First + Last with two images. For WAN VACE they also accept a video, or up to 8 images in Custom mode.
+- Add Noise is on in Generate Latent, because the starting latent is blank and Generate Latent supplies the noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

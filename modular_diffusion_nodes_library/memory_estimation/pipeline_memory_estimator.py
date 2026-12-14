@@ -19,7 +19,9 @@ from huggingface_hub import try_to_load_from_cache
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentArtifact,
     ComponentSourceType,
+    HFRepoRef,
     ModelComponentArtifact,
+    base_repo_ref,
 )
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import ControlNetDiffusionPipelineArtifact
 from modular_diffusion_nodes_library.component_loading.component_slots import slot_component_kind
@@ -694,11 +696,10 @@ def _stored_bytes_for_override(
 def _stored_bytes_for_base_component(
     slot: str,
     pipeline_cls: type,
-    base_repo_id: str,
-    base_revision: str | None,
+    base_repo: HFRepoRef,
     torch_dtype: torch.dtype,
 ) -> tuple[int, int, torch.nn.Module]:
-    config_dict = resolve_base_component_config(base_repo_id, slot, base_revision)
+    config_dict = resolve_base_component_config(base_repo.repo_id, slot, base_repo.revision)
     component_cls = get_component_class(pipeline_cls, slot)
     meta_component = build_component_on_meta_device(component_cls, config_dict, torch_dtype)
     return get_model_memory(meta_component), _element_size(meta_component), meta_component
@@ -806,19 +807,17 @@ def estimate_pipeline_memory_from_build_data(
 
     component_overrides: dict[str, ComponentArtifact] = build_data.get("_component_overrides", {})
     is_all_overrides = bool(build_data.get("_all_overrides"))
-    base_repo_id = str(build_data.get("base_repo_id") or build_data.get("repo_id") or "")
-    base_revision = build_data.get("base_revision") or build_data.get("revision")
-
-    if not is_all_overrides and not base_repo_id:
-        msg = (
-            f"Attempted to estimate memory for pipeline '{pipeline_name}'. "
-            f"Failed because build_data has no 'base_repo_id' and is not built purely from overrides."
-        )
-        raise ValueError(msg)
-
-    model_index = None
-    if not is_all_overrides:
-        model_index = _load_base_model_index(base_repo_id, base_revision)
+    base_repo = base_repo_ref(build_data)
+    if is_all_overrides:
+        model_index = None
+    else:
+        if base_repo is None:
+            msg = (
+                f"Attempted to estimate memory for pipeline '{pipeline_name}'. "
+                f"Failed because build_data has no 'base_repo_id' and is not built purely from overrides."
+            )
+            raise ValueError(msg)
+        model_index = _load_base_model_index(base_repo.repo_id, base_repo.revision)
     slots = _weight_bearing_slots(
         pipeline_cls,
         component_overrides,
@@ -842,8 +841,14 @@ def estimate_pipeline_memory_from_build_data(
                     override, slot, pipeline_cls
                 )
             else:
+                if base_repo is None:
+                    msg = (
+                        f"Attempted to estimate memory for pipeline '{pipeline_name}'. "
+                        f"Failed because component '{slot}' has no override and build_data has no base repo."
+                    )
+                    raise ValueError(msg)
                 weight_bytes, stored_bytes_per_element, meta_component = _stored_bytes_for_base_component(
-                    slot, pipeline_cls, base_repo_id, base_revision, _BASE_PIPELINE_TORCH_DTYPE
+                    slot, pipeline_cls, base_repo, _BASE_PIPELINE_TORCH_DTYPE
                 )
         except ComponentConfigNotCachedError as e:
             components.append(ComponentMemoryEstimate.create(slot, role, 0, 0, is_estimated=True, warning=str(e)))

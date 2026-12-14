@@ -20,6 +20,11 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 
 class FluxPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     _pipeline_cls_path = "diffusers:FluxPipeline"
+    _repo_ids: ClassVar[list[str]] = [
+        "black-forest-labs/FLUX.1-schnell",
+        "black-forest-labs/FLUX.1-dev",
+        "black-forest-labs/FLUX.1-Krea-dev",
+    ]
     _component_slots: ClassVar[list[str]] = [
         "transformer",
         "vae",
@@ -40,11 +45,7 @@ class FluxPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
             node,
-            repo_ids=[
-                "black-forest-labs/FLUX.1-schnell",
-                "black-forest-labs/FLUX.1-dev",
-                "black-forest-labs/FLUX.1-Krea-dev",
-            ],
+            repo_ids=self._repo_ids,
             parameter_name="model",
             list_all_models=list_all_models,
         )

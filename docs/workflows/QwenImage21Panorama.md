@@ -12,7 +12,7 @@ A panorama made this way has a visible line where the left and right edges meet,
 The graph has two groups, **360 Image Generation** and **360 Image Seam Fixing**.
 
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads Qwen Image 2.1.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the size and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the size. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of an image that the model works in.
 1. [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) reads the prompt from a Text Input node and the photo from a Load Image node, which goes to `reference_images`. It runs the full 40 steps.
 1. [Decode Media](../nodes/VaeDecodeNode.md) turns the result into the first panorama.
 
@@ -35,18 +35,18 @@ The seam fix starts from that panorama.
 ## Defaults
 
 - Model: `Qwen/Qwen-Image-2.1`, with `QwenImage21Pipeline`.
-- Size: 3072 x 1536, set on Create Noise Latent. The node default is 1024 x 1024.
-- Seed: 42 on Create Noise Latent and on both Generate Latent nodes. Randomize Seed is off.
-- First Generate Latent: 40 steps, Add Noise off, `true_cfg_scale` 1.0, no negative prompt. These match the node defaults.
+- Size: 3072 x 1536, set on Create Empty Latent. The node default is 1024 x 1024.
+- Seed: 42 on both Generate Latent nodes. Randomize Seed is off.
+- First Generate Latent: 40 steps, Add Noise on, `start_step` 0, `true_cfg_scale` 1.0, no negative prompt. These match the node defaults.
 - Second Generate Latent: 40 steps, Add Noise on, `start_step` 10, empty prompt, no reference image. Starting at step 10 of 40 repaints with 75 percent of the work, so the strip is rebuilt but still blends with what is around it.
 - Mask: Mask Width 250 pixels. Set Latent Mask uses the red channel, with Blur Mask 10 to soften the edges, no grow or shrink, and Invert Mask off.
 - Memory: Build Pipeline is set to **Automatic**. The node default is **Manual**.
 
 ## Tips
 
-- 3072 x 1536 is not one of the seven sizes Qwen Image 2.1 was trained on, so Create Noise Latent shows a size warning. The template uses it for the 2:1 shape that a panorama needs. See [Create Noise Latent](../nodes/NoiseLatentNode.md#what-changes-by-pipeline) for the list.
+- 3072 x 1536 is not one of the seven sizes Qwen Image 2.1 was trained on, so Create Empty Latent shows a size warning. The template uses it for the 2:1 shape that a panorama needs. See [Create Empty Latent](../nodes/EmptyLatentNode.md#what-changes-by-pipeline) for the list.
 - `true_cfg_scale` is 1.0, which leaves guidance off. Raise it above 1.0 and add a negative prompt if you want guidance. See [Qwen Image 2.1](../guides/generate-latent-by-model.md#qwen-image-21).
-- Add Noise is off on the first Generate Latent, so its seed has no effect. Change the seed on Create Noise Latent to get a different panorama. The second Generate Latent has Add Noise on, so its own seed does matter there. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- Both Generate Latent nodes have Add Noise on. The first adds the noise to the blank latent, so change its seed to get a different panorama. The second adds noise to the first result, so its own seed matters there too. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - Raise `start_step` on the second Generate Latent to keep more of the original strip. Lower it to repaint more. See [start_step](../nodes/DiffusionPipelineGenerateLatentNode.md#start_step).
 - If you change the image size, update the Crop Image nodes inside the FlipTiles group, because they cut at the halfway point of 3072 x 1536. Widen Mask Width if you can still see the seam.
 - The final image is the swapped version. The workflow does not swap the halves back, so the view is turned by half a turn compared with the first panorama.

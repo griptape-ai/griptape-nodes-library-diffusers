@@ -18,7 +18,7 @@ def test_loading_saved_video_input_without_pipeline_keeps_one_ordered_input() ->
     )
 
     names = [element.name for element in node.root_ui_element.children]
-    assert "image" not in names
-    assert names.index("input_video") == names.index("latent_tensor") - 1
+    assert "input_image" not in names
+    assert names.index("input_video") == names.index("output_latent") - 1
     assert names[-1] == "Status"
     assert node._current_input_type == "video"

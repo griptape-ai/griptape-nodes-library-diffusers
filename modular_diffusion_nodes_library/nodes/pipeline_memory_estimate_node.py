@@ -138,8 +138,7 @@ class PipelineMemoryEstimateNode(SuccessFailureNode):
         )
         self.add_parameter(
             Parameter(
-                name="latent",
-                display_name="input_latent",
+                name="input_latent",
                 input_types=["LatentArtifact"],
                 tooltip="Latent whose shape determines the token count / resolution used in the estimate.",
                 allowed_modes={ParameterMode.INPUT, ParameterMode.OUTPUT},
@@ -201,12 +200,12 @@ class PipelineMemoryEstimateNode(SuccessFailureNode):
             self._set_status_results(was_successful=False, result_details="Missing required 'pipeline' input.")
             return
 
-        latent_artifact = self.get_parameter_value("latent")
+        latent_artifact = self.get_parameter_value("input_latent")
         if not isinstance(latent_artifact, LatentArtifact):
             self.publish_update_to_parameter(
-                "memory_breakdown", _empty_memory_report("error", message="Missing required 'latent' input.")
+                "memory_breakdown", _empty_memory_report("error", message="Missing required 'input_latent' input.")
             )
-            self._set_status_results(was_successful=False, result_details="Missing required 'latent' input.")
+            self._set_status_results(was_successful=False, result_details="Missing required 'input_latent' input.")
             return
 
         from modular_diffusion_nodes_library.memory_estimation.pipeline_memory_estimator import (

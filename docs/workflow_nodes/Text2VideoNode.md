@@ -7,7 +7,7 @@ when_to_use: Use it when you want a video from a prompt without building the gra
 
 This node makes a short video from a text description, called a prompt. It is a ready-made node that wraps a whole workflow, so you get one node instead of the full graph. The library marks it as a Labs node.
 
-Inside, the node runs [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md), [Create Noise Latent](../nodes/NoiseLatentNode.md), [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) and [Decode Media](../nodes/VaeDecodeNode.md). It starts from noise as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in, and decodes the result into a video. Open the workflow behind the node to change the model or the steps.
+Inside, the node runs [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md), [Create Empty Latent](../nodes/EmptyLatentNode.md), [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) and [Decode Media](../nodes/VaeDecodeNode.md). It starts from a blank [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in, and decodes the result into a video. Open the workflow behind the node to change the model or the steps.
 
 ## What it needs
 

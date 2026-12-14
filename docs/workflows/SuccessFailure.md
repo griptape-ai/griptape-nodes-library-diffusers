@@ -14,8 +14,8 @@ Both copies load Z-Image Turbo. They differ in their memory settings. Pipe A use
 The workflow uses a Start Flow node at the top and an End Flow node at the bottom. The nodes in between are joined by their flow connections as well as by their data connections.
 
 1. Start Flow starts [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) for Pipe A.
-1. If Pipe A builds, [Create Noise Latent](../nodes/NoiseLatentNode.md) runs next, then two Text Input nodes, then an IfElse node. The IfElse node reads Build Pipeline's `was_successful` output. If it is true, [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) for Pipe A runs, with the red biplane prompt. If Generate Latent fails, a Cancel Workflow node stops the run.
-1. If Pipe A fails to build, its `failure` output starts a second Build Pipeline for Pipe B. It has its own Create Noise Latent and joins the same IfElse node. The IfElse node then takes its Else path to the Generate Latent for Pipe B, with the green Spitfire prompt. If that one fails, Cancel Workflow stops the run.
+1. If Pipe A builds, [Create Empty Latent](../nodes/EmptyLatentNode.md) runs next, then two Text Input nodes, then an IfElse node. The IfElse node reads Build Pipeline's `was_successful` output. If it is true, [Generate Latent](../nodes/DiffusionPipelineGenerateLatentNode.md) for Pipe A runs, with the red biplane prompt. If Generate Latent fails, a Cancel Workflow node stops the run.
+1. If Pipe A fails to build, its `failure` output starts a second Build Pipeline for Pipe B. It has its own Create Empty Latent and joins the same IfElse node. The IfElse node then takes its Else path to the Generate Latent for Pipe B, with the green Spitfire prompt. If that one fails, Cancel Workflow stops the run.
 1. Each Generate Latent goes to its own [Decode Media](../nodes/VaeDecodeNode.md). Both Decode Media nodes go to End Flow. A failure from Decode Media, or from the Pipe B build, goes to the failed input of End Flow.
 
 The two prompts are "A red biplane on a run way in the middle of a desert road" and "A green spitfire plane flying in the air over the sea". Which one is used depends on which pipe built. Cancel Workflow ends with the message "Diffusion Process Failed. Please open the UI to investigate the cause."
@@ -31,7 +31,7 @@ The two prompts are "A red biplane on a run way in the middle of a desert road" 
 - Model on both pipes: Z-Image Turbo (`Tongyi-MAI/Z-Image-Turbo`).
 - Pipe A: Manual memory strategy, Sequential CPU offload.
 - Pipe B: Automatic memory strategy, no CPU offload.
-- Size: 1024 x 1024, set on Create Noise Latent.
+- Size: 1024 x 1024, set on Create Empty Latent.
 - Steps: 20.
 - Seed: 42.
 

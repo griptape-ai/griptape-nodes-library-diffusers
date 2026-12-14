@@ -10,7 +10,7 @@ The template comes with a sample reference image and a sample driving video. The
 ## What it connects
 
 1. [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) loads the model. The `pipeline_type` is `WanAnimate2Pipeline`.
-1. [Create Noise Latent](../nodes/NoiseLatentNode.md) sets the video size, the length and the seed. It makes random noise as a [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in.
+1. [Create Empty Latent](../nodes/EmptyLatentNode.md) sets the video size and the length. It makes a blank [latent](../guides/what-is-a-latent.md), the compressed form of a video that the model works in.
 1. A Load Image node supplies the character image.
 1. A Load Video node supplies the driving video.
 1. A Text Input node holds the prompt.
@@ -28,8 +28,8 @@ The template comes with a sample reference image and a sample driving video. The
 ## Defaults
 
 - Model: Wan 2.2 Animate 2 14B Distilled (`Wan-AI/Wan2.2-Animate-2-14B-Distilled-Diffusers`).
-- Size: 432 x 768, set on Create Noise Latent.
-- Length: 81 frames, set as `num_frames` on Create Noise Latent. About 3.4 seconds at 24 frames per second.
+- Size: 432 x 768, set on Create Empty Latent.
+- Length: 81 frames, set as `num_frames` on Create Empty Latent. About 3.4 seconds at 24 frames per second.
 - Frame rate: 24 frames per second, set as `fps` on Decode Media.
 - Steps: 10.
 - Guidance: 1.0.
@@ -38,9 +38,9 @@ The template comes with a sample reference image and a sample driving video. The
 
 ## Tips
 
-- The image and every frame of the driving video are stretched to the size on Create Noise Latent. Pick a size with the same shape as your image.
+- The image and every frame of the driving video are stretched to the size on Create Empty Latent. Pick a size with the same shape as your image.
 - The driving video needs at least `num_frames` frames at 24 frames per second. Extra frames at the end are ignored. If your video was recorded at another rate, set `driving_video_fps` on Generate Latent to that rate.
 - Videos longer than `segment_frame_length` are made in overlapping segments. Both `segment_frame_length` and `prev_segment_conditioning_frames` must be a multiple of 4 plus 1: 1, 5, 9, 13 and so on.
 - The first run is slower than later runs, because the model sets itself up once.
-- Add Noise is off on Generate Latent, because the starting latent is already noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
+- Add Noise is on in Generate Latent, because the starting latent is blank and Generate Latent supplies the noise. See [When noise is added](../guides/what-is-a-latent.md#when-noise-is-added).
 - For how pipelines load and reuse a model, see [How pipelines work](../guides/how-pipelines-work.md).

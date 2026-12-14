@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -628,6 +628,7 @@ source = { editable = "." }
 dependencies = [
     { name = "griptape", extra = ["loaders-image"] },
     { name = "huggingface-hub" },
+    { name = "pyyaml" },
 ]
 
 [package.optional-dependencies]
@@ -688,6 +689,7 @@ requires-dist = [
     { name = "peft", marker = "extra == 'exec'", specifier = ">=0.17.0" },
     { name = "pillow", marker = "extra == 'exec'", specifier = ">=11.2.1" },
     { name = "protobuf", marker = "extra == 'exec'", specifier = ">=6.31.0" },
+    { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "safetensors", marker = "extra == 'exec'", specifier = ">=0.8.0rc0" },
     { name = "scipy", marker = "extra == 'exec'", specifier = ">=1.10.0" },
     { name = "sentencepiece", marker = "extra == 'exec'", specifier = ">=0.2.0" },

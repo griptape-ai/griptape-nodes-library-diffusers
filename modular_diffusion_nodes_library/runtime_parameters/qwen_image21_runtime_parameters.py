@@ -32,10 +32,10 @@ class QwenImage21PipelineRuntimeParameters(DiffusionPipelineRuntimeParameters):
             node,
             param_name="reference_images",
             accepted_modes=(ConditioningMode.IMAGE,),
-            tooltip="Reference images for Qwen Image 2.1. Connect a Reference Media node.",
+            tooltip="Reference images for Qwen Image 2.1. Connect a Set Reference Media node.",
             badge_title="Reference images",
             badge_message=(
-                "Connect a **Reference Media** node to provide up to **10 reference images** for editing or "
+                "Connect a **Set Reference Media** node to provide up to **10 reference images** for editing or "
                 "image-conditioned generation. Only image-mode payloads are accepted. You can also connect an "
                 "image directly."
             ),
