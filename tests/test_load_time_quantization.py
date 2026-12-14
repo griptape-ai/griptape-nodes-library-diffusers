@@ -18,6 +18,7 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
 )
 from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
     LOAD_TIME_QUANTIZATION_MODES,
+    load_time_device_map,
     load_time_quantization_config,
 )
 from modular_diffusion_nodes_library.nodes.latent_diffusion_pipeline_builder_node import (
@@ -113,6 +114,7 @@ def test_an_empty_slot_list_must_not_become_quantize_everything() -> None:
 
 @pytest.mark.parametrize("mode", MODES)
 def test_each_mode_builds_a_config_for_both_libraries(mode: str) -> None:
+    pytest.importorskip("torchao", reason="Builds real quantization configs; run `make test/exec`.")
     pytest.importorskip("diffusers", reason="Builds real quantization configs; run `make test/exec`.")
     from diffusers.models.modeling_utils import ModelMixin
     from transformers import PreTrainedModel
@@ -120,15 +122,11 @@ def test_each_mode_builds_a_config_for_both_libraries(mode: str) -> None:
     transformers_config = load_time_quantization_config(mode, PreTrainedModel)
     diffusers_config = load_time_quantization_config(mode, ModelMixin)
 
+    expected = {"fp8": "Float8WeightOnlyConfig", "int8": "Int8WeightOnlyConfig", "int4": "Int4WeightOnlyConfig"}[mode]
     assert type(transformers_config).__module__.startswith("transformers")
     assert type(diffusers_config).__module__.startswith("diffusers")
-    if mode == "int4":
-        assert transformers_config.load_in_4bit
-        assert diffusers_config.load_in_4bit
-    else:
-        expected = {"fp8": "float8", "int8": "int8"}[mode]
-        assert transformers_config.weights == expected
-        assert diffusers_config.weights_dtype == expected
+    assert type(transformers_config.quant_type).__name__ == expected
+    assert type(diffusers_config.quant_type).__name__ == expected
 
 
 def test_an_unsupported_mode_is_refused() -> None:
@@ -183,7 +181,7 @@ def test_a_repo_override_in_a_quantizable_slot_is_quantized_as_it_loads(fake_com
 
     _hf_override("transformer").materialize(pipeline_cls=_FakePipeline, slot="transformer", context=context)
 
-    assert fake_component.calls[0]["quantization_config"].load_in_4bit
+    assert type(fake_component.calls[0]["quantization_config"].quant_type).__name__ == "Int4WeightOnlyConfig"
 
 
 def test_an_override_outside_the_quantizable_slots_is_loaded_as_it_is(fake_component: type[_FakeComponent]) -> None:
@@ -211,7 +209,7 @@ def test_a_local_folder_override_is_quantized_as_it_loads(fake_component: type[_
 
     override.materialize(pipeline_cls=_FakePipeline, slot="transformer", context=context)
 
-    assert fake_component.calls[0]["quantization_config"].weights_dtype == "int8"
+    assert type(fake_component.calls[0]["quantization_config"].quant_type).__name__ == "Int8WeightOnlyConfig"
 
 
 def test_a_quantized_override_is_never_quantized_again() -> None:
@@ -223,14 +221,47 @@ def test_a_quantized_override_is_never_quantized_again() -> None:
     assert gguf._load_time_quantization_kwargs(context, "transformer", object) == {}  # noqa: SLF001
 
 
-def test_int4_falls_back_to_quanto_without_bitsandbytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    pytest.importorskip("diffusers", reason="Builds real quantization configs; run `make test/exec`.")
+def test_quantize_loaded_component_quantizes_linears_and_attaches_a_saveable_quantizer() -> None:
+    pytest.importorskip("torchao", reason="Quantizes with torchao; run `make test/exec`.")
+    import torch
+    from diffusers.configuration_utils import ConfigMixin, register_to_config
     from diffusers.models.modeling_utils import ModelMixin
-    from transformers import PreTrainedModel
 
-    monkeypatch.setattr(
-        "modular_diffusion_nodes_library.component_loading.load_time_quantization.find_spec", lambda _: None
-    )
+    from modular_diffusion_nodes_library.component_loading.load_time_quantization import quantize_loaded_component
 
-    assert load_time_quantization_config("int4", PreTrainedModel).weights == "int4"
-    assert load_time_quantization_config("int4", ModelMixin).weights_dtype == "int4"
+    class Tiny(ModelMixin, ConfigMixin):
+        @register_to_config
+        def __init__(self) -> None:
+            super().__init__()
+            self.proj_in = torch.nn.Linear(128, 128, dtype=torch.bfloat16)
+            self.proj_out = torch.nn.Linear(128, 128, dtype=torch.bfloat16)
+            self.conv = torch.nn.Conv2d(4, 4, 1, dtype=torch.bfloat16)
+
+    model = Tiny()
+    quantize_loaded_component(model, "int8")
+
+    assert type(model.proj_in.weight).__name__ == "Int8Tensor"
+    assert type(model.proj_out.weight).__name__ == "Parameter"
+    assert type(model.conv.weight).__name__ == "Parameter"
+    assert "torchao" in type(model.hf_quantizer).__name__.lower()
+    assert model.hf_quantizer.is_serializable
+
+
+@pytest.mark.parametrize("mode", ["fp8", "int8"])
+def test_modes_other_than_int4_load_without_a_device_map(mode: str) -> None:
+    assert load_time_device_map(mode) is None
+
+
+def test_int4_loads_onto_the_gpu_where_its_kernel_exists(monkeypatch: pytest.MonkeyPatch) -> None:
+    torch = pytest.importorskip("torch", reason="Reads CUDA availability; run `make test/exec`.")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+
+    assert load_time_device_map("int4") == "cuda"
+
+
+def test_int4_without_a_gpu_is_refused_with_a_way_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    torch = pytest.importorskip("torch", reason="Reads CUDA availability; run `make test/exec`.")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+
+    with pytest.raises(RuntimeError, match=r"int4 quantization runs on a CUDA GPU.*Try int8 or fp8"):
+        load_time_device_map("int4")

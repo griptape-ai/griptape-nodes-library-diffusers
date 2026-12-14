@@ -57,7 +57,7 @@ The checkpoint, chosen from the models downloaded for this pipeline type. A stan
 
 ### quantization_mode
 
-`None` (default), `fp8`, `int8` or `int4`. Shrinks the model weights. Each step saves more memory and costs more quality and speed. Models that already ship quantized weights skip it.
+`None` (default), `fp8`, `int8` or `int4`. Shrinks the model weights. Each step saves more memory and costs more quality and speed. Models that already ship quantized weights skip it. Quantization uses torchao and applies to linear layers only, so convolution-heavy parts such as the VAEs keep their full-size weights. LTX-2 applies it while the transformer, text encoder and connectors load, and quantizes its other parts once the pipeline has loaded. `int4` needs a CUDA graphics card; `int8` and `fp8` do not. A Full Pipeline save keeps the quantized weights.
 
 ### loras
 

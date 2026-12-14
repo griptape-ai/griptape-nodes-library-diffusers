@@ -40,7 +40,9 @@ exec = [
     "scipy>=1.10.0",
     "transformers==5.17.0",
     "tokenizers>=0.23.1,<0.24.0",
-    "optimum-quanto>=0.2.7",
+    # 0.16 is the first release that writes torchao weights as safetensors. Its C++ kernels are skipped on
+    # torch 2.7, which leaves int8, fp8 and int4 weight-only quantization (the modes this library uses).
+    "torchao>=0.16.0,<0.17",
     "protobuf>=6.31.0",
     "bitsandbytes>=0.50.0; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "ftfy>=6.3.1",

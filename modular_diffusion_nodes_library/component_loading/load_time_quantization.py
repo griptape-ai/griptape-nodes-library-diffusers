@@ -1,28 +1,29 @@
-"""Quantization applied while a component loads, chosen by the Build Pipeline's `quantization_mode`.
+"""Quantization with torchao, chosen by the Build Pipeline's `quantization_mode`.
 
-Each component is quantized in turn as it is built, so the pipeline's full-size weights are never all held at
-once. A transformers model (a text encoder) and a diffusers model take the same backend's config from different
-libraries, so the config is picked by the library the component's class belongs to.
+Every mode is torchao weight-only quantization, so a quantized component is an ordinary diffusers or transformers
+component that carries a torchao `quantization_config`. Its `save_pretrained` writes safetensors and its
+`from_pretrained` reads them back, so a Full Pipeline save needs no code of its own for quantized weights.
 
-- `int4` uses bitsandbytes nf4, which quantizes as the weights stream in: the peak is the quantized size.
-  Where bitsandbytes is not installed (Intel Macs), `int4` uses quanto instead.
-- `int8` and `fp8` use quanto, which builds the component at full size before it shrinks, so the peak is that
-  one component's full size.
+- `load_time_quantization_config` is the config handed to `from_pretrained`, which quantizes each parameter as it
+  streams in: the peak is the quantized size.
+- `quantize_loaded_component` quantizes a component that is already loaded, for the slots a pipeline type does not
+  quantize at load. It attaches the quantizer a load would have, which is what lets that component save.
 
-bitsandbytes 8-bit is not offered for `int8`: its weights do not move back to the CPU, so model offload fails.
-A Full Pipeline save writes quanto components the way the post-hoc path does; see `quanto_saved_as_post_hoc`.
+Only `nn.Linear` weights are quantized, so convolution-heavy components (the VAEs, the vocoder) keep their weights.
 """
 
 from __future__ import annotations
 
-from importlib.util import find_spec
 from typing import Any
 
-#: Each mode was checked to load, run, and move to the CPU and back, which is what model offload does.
+#: Each mode was checked to load, run, save, and load again.
 LOAD_TIME_QUANTIZATION_MODES = frozenset({"fp8", "int8", "int4"})
 
-#: quanto's name for each mode's weight type.
-_QUANTO_WEIGHTS = {"fp8": "float8", "int8": "int8", "int4": "int4"}
+#: Modules left unquantized, matched on the last part of their name.
+_EXCLUDED_MODULES = ["proj_out"]
+
+#: int4 weights are quantized in groups, so a layer whose input width is not a multiple of this stays as it is.
+_INT4_GROUP_SIZE = 128
 
 
 def _is_transformers_class(component_cls: type) -> bool:
@@ -30,28 +31,126 @@ def _is_transformers_class(component_cls: type) -> bool:
     return any(base.__module__.split(".")[0] == "transformers" for base in component_cls.__mro__)
 
 
-def load_time_quantization_config(quantization_mode: str, component_cls: type) -> Any:
-    """The `quantization_config` that applies `quantization_mode` to a `component_cls` as it loads."""
+def torchao_quant_type(quantization_mode: str) -> Any:
+    """The torchao config that applies `quantization_mode` to a module's weights."""
     if quantization_mode not in LOAD_TIME_QUANTIZATION_MODES:
         msg = (
-            f"Attempted to build a load-time quantization config. Failed with quantization_mode='{quantization_mode}' "
-            f"component_cls='{component_cls.__name__}' because it is not one of {sorted(LOAD_TIME_QUANTIZATION_MODES)}."
+            f"Attempted to build a torchao quantization type. Failed with quantization_mode='{quantization_mode}' "
+            f"because it is not one of {sorted(LOAD_TIME_QUANTIZATION_MODES)}."
         )
         raise ValueError(msg)
 
-    if quantization_mode == "int4" and find_spec("bitsandbytes") is not None:
-        if _is_transformers_class(component_cls):
-            from transformers import BitsAndBytesConfig  # type: ignore[reportMissingImports]
-        else:
-            from diffusers import BitsAndBytesConfig  # type: ignore[reportMissingImports]
-        return BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype="bfloat16")
+    from torchao.quantization import (  # type: ignore[reportMissingImports]
+        Float8WeightOnlyConfig,
+        Int4WeightOnlyConfig,
+        Int8WeightOnlyConfig,
+    )
+    from torchao.quantization.quantize_.workflows import Int4PackingFormat  # type: ignore[reportMissingImports]
 
-    weights = _QUANTO_WEIGHTS[quantization_mode]
+    if quantization_mode == "int8":
+        # `version=2` is the tensor type torchao can write as safetensors; version 1 cannot.
+        quant_type = Int8WeightOnlyConfig(version=2)
+    elif quantization_mode == "fp8":
+        quant_type = Float8WeightOnlyConfig()
+    else:
+        quant_type = Int4WeightOnlyConfig(
+            group_size=_INT4_GROUP_SIZE, int4_packing_format=Int4PackingFormat.TILE_PACKED_TO_4D
+        )
+    return quant_type
+
+
+def load_time_device_map(quantization_mode: str) -> str | None:
+    """The `device_map` a load must pass for `quantization_mode`, or None when it quantizes on the CPU.
+
+    int4 packs its weights with a kernel that only exists on CUDA, so its weights must reach the GPU before they
+    are quantized. A device string such as "cuda" is not a pipeline device map: `.to()` and CPU offload still work.
+    """
+    if quantization_mode != "int4":
+        return None
+
+    import torch  # type: ignore[reportMissingImports]
+
+    if not torch.cuda.is_available():
+        msg = (
+            f"Attempted to apply quantization_mode='{quantization_mode}'. Failed because int4 quantization runs on "
+            "a CUDA GPU and none is available. Try int8 or fp8, which also run without one."
+        )
+        raise RuntimeError(msg)
+    return "cuda"
+
+
+def load_time_quantization_config(quantization_mode: str, component_cls: type) -> Any:
+    """The `quantization_config` that applies `quantization_mode` to a `component_cls` as it loads.
+
+    A transformers model and a diffusers model take the same torchao config from different libraries.
+    """
+    quant_type = torchao_quant_type(quantization_mode)
+
     if _is_transformers_class(component_cls):
-        from transformers import QuantoConfig  # type: ignore[reportMissingImports]
+        from transformers import TorchAoConfig  # type: ignore[reportMissingImports]
 
-        return QuantoConfig(weights=weights)
+        return TorchAoConfig(quant_type=quant_type, modules_to_not_convert=_EXCLUDED_MODULES)
 
-    from diffusers import QuantoConfig as DiffusersQuantoConfig  # type: ignore[reportMissingImports]
+    from diffusers import TorchAoConfig as DiffusersTorchAoConfig  # type: ignore[reportMissingImports]
 
-    return DiffusersQuantoConfig(weights_dtype=weights)
+    return DiffusersTorchAoConfig(quant_type, modules_to_not_convert=_EXCLUDED_MODULES)
+
+
+def load_time_quantization_kwargs(quantization_mode: str, component_cls: type) -> dict[str, Any]:
+    """`from_pretrained` / `from_single_file` kwargs that quantize one `component_cls` as it loads."""
+    kwargs: dict[str, Any] = {"quantization_config": load_time_quantization_config(quantization_mode, component_cls)}
+    device_map = load_time_device_map(quantization_mode)
+    if device_map is not None:
+        kwargs["device_map"] = device_map
+    return kwargs
+
+
+def _is_already_quantized(component: Any) -> bool:
+    if getattr(component, "hf_quantizer", None) is not None:
+        return True
+    return any(type(parameter).__module__.startswith("torchao") for parameter in component.parameters())
+
+
+def quantize_loaded_component(component: Any, quantization_mode: str) -> None:
+    """Quantize `component`'s weights in place, and attach the quantizer a load-time quantization would have.
+
+    The attached quantizer and the `quantization_config` in the component's config are what make `save_pretrained`
+    write the quantized weights and `from_pretrained` read them back. A component that is already quantized is left
+    as it is. Layers torchao cannot quantize (an int4 layer whose width does not fit the group size) are skipped by
+    torchao itself, which is also what a load-time quantization does.
+    """
+    import torch  # type: ignore[reportMissingImports]
+    from torchao.quantization import quantize_  # type: ignore[reportMissingImports]
+
+    if _is_already_quantized(component):
+        return
+
+    quant_type = torchao_quant_type(quantization_mode)
+    device_map = load_time_device_map(quantization_mode)
+    for module_name, module in list(component.named_modules()):
+        if not isinstance(module, torch.nn.Linear) or module_name.split(".")[-1] in _EXCLUDED_MODULES:
+            continue
+        # One layer at a time, so the GPU holds a single layer's full-size weights rather than the whole component's.
+        original_device = module.weight.device
+        quantize_(module, quant_type, filter_fn=lambda _module, _name: True, device=device_map)
+        if device_map is not None:
+            module.to(original_device)
+
+    # A component with no linear layers (a VAE, a vocoder) is unchanged, and has nothing for a quantizer to read back.
+    if not any(type(parameter).__module__.startswith("torchao") for parameter in component.parameters()):
+        return
+
+    config = load_time_quantization_config(quantization_mode, type(component))
+    if _is_transformers_class(type(component)):
+        from transformers.quantizers.auto import AutoHfQuantizer  # type: ignore[reportMissingImports]
+
+        component.config.quantization_config = config
+        component.hf_quantizer = AutoHfQuantizer.from_config(config, pre_quantized=True)
+    else:
+        from diffusers.quantizers import DiffusersAutoQuantizer  # type: ignore[reportMissingImports]
+
+        quantizer = DiffusersAutoQuantizer.from_config(config, pre_quantized=True)
+        # A load sets this while it prepares the model, and `is_serializable` reads it.
+        quantizer.offload = False
+        component.register_to_config(quantization_config=config.to_dict())
+        component.hf_quantizer = quantizer

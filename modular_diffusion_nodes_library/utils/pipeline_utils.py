@@ -7,6 +7,7 @@ from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import quantize_loaded_component
 from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import (
     iter_pipe_components,
     quantization_method,
@@ -335,13 +336,9 @@ def _quantize_diffusion_pipeline(
     device: torch.device,
     skip_components: Collection[str] = (),
 ) -> None:
-    """Uses optimum.quanto to quantize the pipeline components, except those in `skip_components`."""
-    from optimum.quanto import freeze, qfloat8, qint4, qint8, quantize  # type: ignore[reportMissingImports]
-
+    """Uses torchao to quantize the pipeline components, except those in `skip_components`."""
     logger.info("Applying quantization: %s", quantization_mode)
     _log_memory_info(pipe, device)
-    quant_map = {"fp8": qfloat8, "int8": qint8, "int4": qint4}
-    quant_type = quant_map[quantization_mode]
 
     component_names = get_pipeline_component_names(pipe)
     logger.debug("Quantizing components: %s", component_names)
@@ -354,9 +351,7 @@ def _quantize_diffusion_pipeline(
         component = getattr(pipe, name, None)
         if component is not None:
             logger.debug("Quantizing %s with %s", name, quantization_mode)
-            quantize(component, weights=quant_type, exclude=["proj_out"])
-            logger.debug("Freezing %s", name)
-            freeze(component)
+            quantize_loaded_component(component, quantization_mode)
             logger.debug("Quantizing completed for %s.", name)
     logger.info("Quantization complete.")
 

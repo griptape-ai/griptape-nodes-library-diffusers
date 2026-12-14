@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -67,6 +66,11 @@ def is_torchao_quantizer_component(component: PipeComponent) -> bool:
     return "torchao" in _quantizer_type_name(component)
 
 
+def torchao_quantized_slots(pipe: DiffusionPipeline) -> list[str]:
+    """Slot names whose weights torchao quantized, either as they loaded or after."""
+    return sorted(name for name, component in iter_pipe_components(pipe) if is_torchao_quantizer_component(component))
+
+
 def iter_pipe_components(pipe: DiffusionPipeline) -> list[tuple[str, PipeComponent]]:
     components = getattr(pipe, "components", None)
     if isinstance(components, dict) and components:
@@ -105,14 +109,6 @@ def assert_baked_save_feasible(
                 )
                 raise ValueError(msg)
             continue
-        if is_torchao_quantizer_component(component):
-            quantizer_name = type(component.hf_quantizer).__name__
-            msg = (
-                f"Attempted to save Full Pipeline. Failed with slot '{name}' because it is quantised with "
-                f"{quantizer_name} (torchao), which Full Pipeline save does not support. "
-                "Try setting Save Mode to Config Only, or load that component unquantised or as a GGUF file."
-            )
-            raise ValueError(msg)
         if component_refuses_official_save(component):
             quantizer_name = type(component.hf_quantizer).__name__
             msg = (
@@ -128,38 +124,6 @@ def quantization_method(component: PipeComponent) -> Any:
     quantizer = getattr(component, "hf_quantizer", None)
     method = getattr(getattr(quantizer, "quantization_config", None), "quant_method", None)
     return getattr(method, "value", method)
-
-
-def _strip_quantization_config(slot_dir: Path, slot: str) -> None:
-    """Remove `quantization_config` from a saved component's config file."""
-    config_path = slot_dir / component_config_filename(slot)
-    config = json.loads(config_path.read_text(encoding="utf-8"))
-    config.pop("quantization_config", None)
-    config_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-
-
-@contextmanager
-def quanto_saved_as_post_hoc(pipe: DiffusionPipeline, folder: Path) -> Iterator[None]:
-    """Save components quantized with quanto at load time the way post-hoc quantized ones are saved.
-
-    With the quantizer set aside they write packed quanto weights, which `write_packed_quant_maps` and
-    `apply_packed_quant_from_folder` restore. `quantization_config` is removed from their saved config on exit,
-    so loading the folder doesn't quantize them again. The quantizers are then put back.
-    """
-    detached: list[tuple[str, PipeComponent, Any]] = []
-    try:
-        for name, component in iter_pipe_components(pipe):
-            if quantization_method(component) != "quanto":
-                continue
-            quantizer = component.hf_quantizer
-            component.hf_quantizer = None
-            detached.append((name, component, quantizer))
-        yield
-        for name, _, _ in detached:
-            _strip_quantization_config(folder / name, name)
-    finally:
-        for _, component, quantizer in detached:
-            component.hf_quantizer = quantizer
 
 
 def _noop_save_pretrained(*args: Any, **kwargs: Any) -> None:

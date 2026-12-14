@@ -6,7 +6,7 @@ Category: `Diffusion/Pipeline`
 
 ## TL;DR
 - **Config Only** writes a small YAML recipe that records how to rebuild the pipeline (model, fused and runtime LoRAs, quantisation). Load rebuilds, re-fuses, re-quantises, and re-attaches runtime LoRAs.
-- **Full Pipeline** writes the built weights to a folder, including fused LoRAs and post-hoc quantised weights. Runtime LoRAs are copied into `loras/` and re-attached on load.
+- **Full Pipeline** writes the built weights to a folder, including fused LoRAs and quantised weights (torchao). Runtime LoRAs are copied into `loras/` and re-attached on load.
 - **Full Pipeline does not support pre-quantised Hub repos** (for example bitsandbytes 4-bit or NVFP4 Flux.2 weights). Use Config Only for those.
 - **Full Pipeline does not support modular pipelines yet** (Flux3, WAN Animate 2 and MiniMax-H3). Use Config Only for those.
 - Connect `pipeline` from Pipeline Builder. The destination picker is a `.yaml` file for Config Only and a folder for Full Pipeline.

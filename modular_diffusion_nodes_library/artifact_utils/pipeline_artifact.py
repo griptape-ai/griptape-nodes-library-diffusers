@@ -473,7 +473,7 @@ class DiffusionPipelineArtifact:
                 "_baked_path": str(baked_path),
                 "_baked_dtype": data.get("torch_dtype", DEFAULT_BAKED_DTYPE),
                 "_baked_quantization_mode": data.get("baked_quantization_mode"),
-                "_packed_quant_slots": list(data.get("packed_quant_slots") or []),
+                "_quantized_slots": list(data.get("quantized_slots") or []),
                 **baked_runtime_metadata_for_load(data),
                 **baked_file_override_build_data(data, baked_path),
             },
@@ -641,21 +641,9 @@ class DiffusionPipelineArtifact:
             FuseLorasStep(self._loras),
         ]
 
-    def _load_time_quantized_slots(self) -> list[str]:
-        """Pipeline attributes already quantized as they loaded, which the post-load pass must not quantize again."""
-        if not self.quantized_at_load:
-            return []
-        if not self._builder_module or not self._builder_class_name:
-            msg = (
-                f"Attempted to list load-time quantized slots for {self.pipeline_name}. "
-                "Failed because the artifact has no builder module or class name."
-            )
-            raise ValueError(msg)
-        builder_class = getattr(import_module(self._builder_module), self._builder_class_name)
-        return sorted(builder_class.get_load_time_quantizable_slots())
-
     def _optimize_step(self, *, is_reuse: bool) -> ApplyOptimizationStep:
-        skip_quantization_components = [*self.gguf_override_slots(), *self._load_time_quantized_slots()]
+        # A component already quantized at load is recognised by the post-load pass itself.
+        skip_quantization_components = self.gguf_override_slots()
         return ApplyOptimizationStep(
             optimization_kwargs=dict(self._optimization_kwargs),
             is_prequantized=self._is_prequantized,

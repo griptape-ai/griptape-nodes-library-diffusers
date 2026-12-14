@@ -84,7 +84,7 @@ class QuantizationStatus:
 
 
 def collect_quantization_status(artifact: DiffusionPipelineArtifact) -> QuantizationStatus:
-    """Read GGUF overrides, baked packed slots, pre-quantized Hub repos, or recipe quanto mode."""
+    """Read GGUF overrides, baked quantized slots, pre-quantized Hub repos, or the recipe's quantization mode."""
     build_data = artifact.build_data
     slots: dict[str, str] = {}
 
@@ -95,11 +95,11 @@ def collect_quantization_status(artifact: DiffusionPipelineArtifact) -> Quantiza
             if label is not None:
                 slots[str(slot)] = label
 
-    packed = build_data.get("_packed_quant_slots") or []
+    quantized = build_data.get("_quantized_slots") or []
     baked_mode = build_data.get("_baked_quantization_mode")
-    if isinstance(packed, list) and packed:
-        mode = baked_mode if isinstance(baked_mode, str) and baked_mode else "quanto"
-        for slot in packed:
+    if isinstance(quantized, list) and quantized:
+        mode = baked_mode if isinstance(baked_mode, str) and baked_mode else "torchao"
+        for slot in quantized:
             if isinstance(slot, str) and slot not in slots:
                 slots[slot] = mode
 

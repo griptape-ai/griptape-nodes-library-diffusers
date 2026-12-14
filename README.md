@@ -123,7 +123,7 @@ For lower-VRAM setups, the Build Pipeline node provides a **Memory Optimization 
 
 - **Automatic** — Griptape picks reasonable defaults for the chosen model.
 - **Manual** — you control each knob individually:
-    - **Quantization mode**: `fp8`, `int8`, or `int4` (via `optimum-quanto` / `bitsandbytes`) — shrinks transformer weights at the cost of some quality.
+    - **Quantization mode**: `fp8`, `int8`, or `int4` (via `torchao`) — shrinks transformer weights at the cost of some quality.
     - **CPU offload strategy**: `Model` (whole submodules) or `Sequential` (per-layer) — moves weights to CPU when idle to free VRAM, at the cost of inference speed.
     - **Attention slicing** — runs attention in smaller chunks; cheap memory win, small speed hit.
     - **VAE slicing** — decodes the latent in batches of 1; helps with large batch sizes.
