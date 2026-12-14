@@ -76,7 +76,6 @@ def move_components_to_mapped_devices(pipe: Any, component_names: list[str]) -> 
         device = device_map.get(name)
         if device is None or not isinstance(component, torch.nn.Module):
             continue
-        logger.info("Moving %s to mapped device %s", name, device)
         component.to(device)
 
 
@@ -418,12 +417,10 @@ def optimize_diffusion_pipeline(  # noqa: PLR0913
     device = get_best_device()
 
     if requires_device_map and device.type != "cpu" and device_map_left_components_on_cpu(pipe):
-        logger.info("Device map left components on the CPU; using standard device placement instead")
         pipe.reset_device_map()  # type: ignore[reportAttributeAccessIssue]
         requires_device_map = False
         # The map only uses the CPU when the GPU can't hold every component, so `.to(device)` would OOM.
         if cpu_offload_strategy == "None":
-            logger.info("Enabling model cpu offload instead of moving the whole pipeline to %s", device)
             cpu_offload_strategy = "Model"
 
     if memory_optimization_strategy == "Automatic":
