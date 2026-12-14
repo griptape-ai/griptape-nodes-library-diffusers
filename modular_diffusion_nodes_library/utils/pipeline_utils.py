@@ -7,7 +7,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import iter_pipe_components
+from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import (
+    iter_pipe_components,
+    quantization_method,
+)
 from modular_diffusion_nodes_library.utils.torch_utils import (
     get_best_device,
     get_free_cuda_memory,
@@ -101,6 +104,11 @@ def device_map_left_components_on_cpu(pipe: Any) -> bool:
         return True
 
     return any(str(device) in ("cpu", "disk") for device in device_map.values())
+
+
+def has_bitsandbytes_component(pipe: Any) -> bool:
+    """Return True if any component of `pipe` holds bitsandbytes-quantized weights."""
+    return any(quantization_method(component) == "bitsandbytes" for _, component in iter_pipe_components(pipe))
 
 
 def apply_vae_memory_options(vae: Any | None, *, slicing: bool, tiling: bool) -> None:
@@ -496,6 +504,11 @@ def _manual_optimize_diffusion_pipeline(  # noqa: C901 PLR0912 PLR0913
     if requires_device_map:
         logger.info("Pipeline loaded with device_map, skipping device placement optimizations")
         return
+
+    if cpu_offload_strategy == "Sequential" and has_bitsandbytes_component(pipe):
+        # bitsandbytes weights can't be moved by accelerate's sequential hooks, fallback to model offloading
+        logger.warning("Pipeline has bitsandbytes weights, which can't use sequential cpu offload; using model offload")
+        cpu_offload_strategy = "Model"
 
     if cpu_offload_strategy == "Sequential":
         if hasattr(pipe, "enable_sequential_cpu_offload"):

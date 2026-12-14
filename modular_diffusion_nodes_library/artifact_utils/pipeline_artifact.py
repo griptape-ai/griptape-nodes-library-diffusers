@@ -380,7 +380,12 @@ class DiffusionPipelineArtifact:
             "requires_device_map": self.requires_device_map,
         }
 
-    def _gguf_override_slots(self) -> list[str]:
+    @property
+    def quantized_at_load(self) -> bool:
+        """True if the pipeline's components were quantized as they loaded."""
+        return self._build_data.get("_load_time_quantization_mode") is not None
+
+    def gguf_override_slots(self) -> list[str]:
         overrides = self.build_data.get("_component_overrides") or {}
         if not isinstance(overrides, dict):
             return []
@@ -409,7 +414,7 @@ class DiffusionPipelineArtifact:
                 "Try setting Save Mode to Config Only."
             )
             raise ValueError(msg)
-        gguf_slots = self._gguf_override_slots()
+        gguf_slots = self.gguf_override_slots()
         if self.is_prequantized and not gguf_slots:
             msg = (
                 "Full Pipeline save doesn't support pre-quantised models yet (for example bnb-4bit or NVFP4 repos). "
@@ -637,8 +642,12 @@ class DiffusionPipelineArtifact:
         ]
 
     def _optimize_step(self, *, is_reuse: bool) -> ApplyOptimizationStep:
+        optimization_kwargs = dict(self._optimization_kwargs)
+        if self.quantized_at_load:
+            # The pipeline was quantized as it loaded; the optimize step must not quantize it again.
+            optimization_kwargs["quantization_mode"] = "None"
         return ApplyOptimizationStep(
-            optimization_kwargs=self._optimization_kwargs,
+            optimization_kwargs=optimization_kwargs,
             is_prequantized=self._is_prequantized,
             supports_layerwise_casting=self._supports_layerwise_casting,
             requires_device_map=self._requires_device_map,

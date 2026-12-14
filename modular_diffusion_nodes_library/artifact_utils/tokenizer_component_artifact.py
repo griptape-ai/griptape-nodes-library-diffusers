@@ -7,6 +7,7 @@ from typing import Any, override
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentSourceType,
+    MaterializeContext,
     ModelComponentArtifact,
 )
 from modular_diffusion_nodes_library.component_loading.config_resolver import (
@@ -31,7 +32,13 @@ class TokenizerComponentArtifact(ModelComponentArtifact):
             raise ValueError(msg)
 
     @override
-    def _materialize_hf_repo(self, *, pipeline_cls: type, effective_slot: str) -> Any:
+    def _materialize_hf_repo(
+        self,
+        *,
+        pipeline_cls: type,
+        effective_slot: str,
+        context: MaterializeContext,  # noqa: ARG002 - a tokenizer has no weights to quantize
+    ) -> Any:
         if not self.repo_ref:
             msg = (
                 f"Attempted to materialize {self.component}. "
@@ -88,7 +95,13 @@ class TokenizerComponentArtifact(ModelComponentArtifact):
         return component_cls.from_pretrained(**kwargs)
 
     @override
-    def _materialize_local_dir(self, *, pipeline_cls: type, effective_slot: str) -> Any:
+    def _materialize_local_dir(
+        self,
+        *,
+        pipeline_cls: type,
+        effective_slot: str,
+        context: MaterializeContext,  # noqa: ARG002 - a tokenizer has no weights to quantize
+    ) -> Any:
         if not self.file_path:
             msg = (
                 f"Attempted to materialize {self.component}. Failed because path is required for LOCAL_DIR source type."

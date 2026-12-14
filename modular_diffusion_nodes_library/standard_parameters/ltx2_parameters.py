@@ -27,6 +27,7 @@ class LTX2PipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         "tokenizer",
         "scheduler",
     ]
+    _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset({"transformer", "text_encoder", "connectors"})
     _repo_ids: ClassVar[list[str]] = [
         "dg845/LTX-2.3-Diffusers",
         "dg845/LTX-2.3-Distilled-Diffusers",
@@ -84,6 +85,7 @@ class LTX2PipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
             torch_dtype=torch.bfloat16,
             local_files_only=True,
             **overrides,
+            **cls._load_time_quantization_kwargs(build_data, overrides, pipeline_cls=LTX2Pipeline),
         )
         if torch.backends.mps.is_available():
             # The RoPE modules compute frequencies in float64 by default, which MPS does not support.
