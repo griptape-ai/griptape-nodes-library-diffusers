@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,8 +25,12 @@ logger = logging.getLogger("modular_diffusers_nodes_library")
 QUANT_MAP_FILENAME = "quantization_map.json"
 
 
+#: int8 and fp8 weights save as `weight._data`; int4 packs its data a level deeper, as `weight._data._data`.
+_PACKED_WEIGHT_SUFFIXES = ("weight._data._data", "weight._data")
+
+
 def _state_has_packed_weights(keys: Iterable[str]) -> bool:
-    return any(key.endswith("weight._data") for key in keys)
+    return any(key.endswith(_PACKED_WEIGHT_SUFFIXES) for key in keys)
 
 
 def component_quantization_map(component: Any) -> dict[str, dict[str, str]]:
@@ -103,7 +108,10 @@ def _align_state_dict_to_qmap(
     """
     if not qmap or not state:
         return state
-    target_keys = {f"{name}.weight._data" for name in qmap}
+    packed_suffix = "weight._data"
+    if any(key.endswith("weight._data._data") for key in state):
+        packed_suffix = "weight._data._data"
+    target_keys = {f"{name}.{packed_suffix}" for name in qmap}
     return align_state_dict_to_module_keys(state, target_keys)
 
 
@@ -178,10 +186,38 @@ def requantize_component(
         state = load_slot_state_dict(folder)
     state = _align_state_dict_to_qmap(state, qmap)
     # Not a second quantisation pass: requantize restores QModules from saved weight._data + map.
-    requantize(component, state, qmap, device=torch.device("cpu"))
+    with _unpack_without_compiled_kernel():
+        requantize(component, state, qmap, device=torch.device("cpu"))
     _assert_qmodules_frozen(component, qmap, folder)
     if unpacked_dtype is not None:
         _cast_unpacked_floats(component, unpacked_dtype)
+
+
+@contextmanager
+def _unpack_without_compiled_kernel() -> Iterator[None]:
+    """Unpack quanto int4 weights with plain torch while a slot is restored.
+
+    Restoring a saved int4 weight makes quanto unpack it, and its unpack kernel is a C++ extension compiled
+    on first use, which needs ninja and a compiler. A freshly quantized weight is never unpacked, so only a
+    load hits this. The unpack is the inverse of quanto's `pack_weights`.
+    """
+    import torch
+    from optimum.quanto.tensor.packed import PackedTensor
+
+    def unpack(self: PackedTensor) -> torch.Tensor:
+        bits = self.bits
+        mask = (1 << bits) - 1
+        values_per_item = 8 // bits
+        data = self._data  # noqa: SLF001
+        unpacked = torch.cat([(data >> (bits * i)) & mask for i in range(values_per_item)], dim=0)
+        return unpacked[: self.shape[0]]
+
+    original = PackedTensor.unpack
+    PackedTensor.unpack = unpack
+    try:
+        yield
+    finally:
+        PackedTensor.unpack = original
 
 
 def _checkpoint_has_packed_weights(slot_dir: Path) -> bool:
