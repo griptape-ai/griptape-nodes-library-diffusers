@@ -788,14 +788,11 @@ def _controlnet_slot_estimates(
 
 def _slot_quantization_mode(
     artifact: DiffusionPipelineArtifact,
-    builder_class: type[ModularDiffusionPipelineTypePipelineParameters],
     slot: str,
     quantization_mode: str,
 ) -> str:
     """The quantization mode applied to ``slot``, or "None" if the build leaves it at its stored size."""
     if slot in artifact.gguf_override_slots():
-        return "None"
-    if artifact.quantized_at_load and slot not in builder_class.get_load_time_quantizable_slots():
         return "None"
     return quantization_mode
 
@@ -868,7 +865,7 @@ def estimate_pipeline_memory_from_build_data(
             components.append(ComponentMemoryEstimate.create(slot, role, 0, 0, is_estimated=True, warning=str(e)))
             continue
 
-        slot_quantization_mode = _slot_quantization_mode(artifact, builder_class, slot, quantization_mode)
+        slot_quantization_mode = _slot_quantization_mode(artifact, slot, quantization_mode)
         effective_bytes_per_element = resolve_effective_bytes_per_element(
             stored_bytes_per_element,
             slot=slot,

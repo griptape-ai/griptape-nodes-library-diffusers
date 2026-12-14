@@ -1110,7 +1110,6 @@ def _build_artifact(
             build_data=build_data,
             loras=loras,
             optimization_kwargs=optimization_kwargs,
-            is_prequantized=any(artifact.is_quantized for artifact in component_overrides.values()),
             supports_layerwise_casting=parameters_class.supports_layerwise_casting(),
             requires_device_map=parameters_class.requires_device_map(),
         )
