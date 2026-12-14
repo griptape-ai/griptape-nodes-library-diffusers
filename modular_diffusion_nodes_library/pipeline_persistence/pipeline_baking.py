@@ -29,11 +29,7 @@ from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides i
     find_gguf_slots,
     gguf_overrides_from_artifact,
     noop_official_saves,
-    quanto_saved_as_post_hoc,
-)
-from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (
-    QUANT_MAP_FILENAME,
-    write_packed_quant_maps,
+    torchao_quantized_slots,
 )
 from modular_diffusion_nodes_library.pipeline_persistence.recipe_codec import (
     PIPELINE_RECIPE_SCHEMA_VERSION,
@@ -157,26 +153,23 @@ def _write_baked_pipeline_contents(
     runtime_lora_copies: list[RuntimeLoraCopy],
 ) -> None:
     skip_slots = find_gguf_slots(pipe, artifact)
-    with quanto_saved_as_post_hoc(pipe, folder):
-        assert_baked_save_feasible(pipe, artifact, skip_slots)
-        with prepare_pipeline_for_baked_save(pipe):
-            if skip_slots:
-                logger.warning(
-                    "Skipping official save_pretrained for %s (GGUF); copying .gguf files.",
-                    sorted(skip_slots),
-                )
-            with noop_official_saves(pipe, skip_slots):
-                pipe.save_pretrained(str(folder))
-            file_overrides = _copy_gguf_overrides(artifact, folder)
-            packed_slots = write_packed_quant_maps(pipe, folder)
+    assert_baked_save_feasible(pipe, artifact, skip_slots)
+    with prepare_pipeline_for_baked_save(pipe):
+        if skip_slots:
+            logger.warning(
+                "Skipping official save_pretrained for %s (GGUF); copying .gguf files.",
+                sorted(skip_slots),
+            )
+        with noop_official_saves(pipe, skip_slots):
+            pipe.save_pretrained(str(folder))
+        file_overrides = _copy_gguf_overrides(artifact, folder)
+    quantized_slots = torchao_quantized_slots(pipe)
 
     runtime_loras = _copy_runtime_loras(runtime_lora_copies, folder)
-    if packed_slots:
-        logger.info("Wrote packed quanto maps for slots: %s", packed_slots)
-    # baked-config top-level "torch_dtype": pipe.dtype at bake → _baked_dtype → from_pretrained / quanto reload.
+    # baked-config top-level "torch_dtype": pipe.dtype at bake → _baked_dtype → from_pretrained.
     dtype_name = str(getattr(pipe, "dtype", None) or f"torch.{DEFAULT_BAKED_DTYPE}").replace("torch.", "")
     extra: dict[str, Any] = {
-        "packed_quant_slots": packed_slots,
+        "quantized_slots": quantized_slots,
         "runtime_loras": runtime_loras,
     }
     if file_overrides:
@@ -381,10 +374,9 @@ def make_baked_artifact(folder: Path) -> DiffusionPipelineArtifact:
 
 
 def _baked_content_signature(folder: Path) -> str:
-    """Fingerprint index + sidecar files so map-only edits invalidate the cache."""
+    """Fingerprint index + sidecar files so sidecar-only edits invalidate the cache."""
     paths = [folder / _MODEL_INDEX]
     paths.append(folder / BAKED_CONFIG_FILENAME)
-    paths.extend(sorted(folder.rglob(QUANT_MAP_FILENAME)))
     paths.extend(sorted(folder.rglob("*.gguf")))
     parts: list[str] = []
     for path in paths:

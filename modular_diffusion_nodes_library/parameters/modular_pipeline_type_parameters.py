@@ -6,7 +6,6 @@ import logging
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -21,16 +20,12 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
 from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
 from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
     LOAD_TIME_QUANTIZATION_MODES,
+    load_time_device_map,
     load_time_quantization_config,
 )
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
     get_loadable_component_class,
     model_types_for_pipeline,
-)
-from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (
-    apply_packed_quant_from_folder,
-    load_packed_quant_components,
-    place_on_assigned_devices,
 )
 from modular_diffusion_nodes_library.utils.pipeline_utils import move_components_to_mapped_devices
 
@@ -266,7 +261,11 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
             slot: load_time_quantization_config(quantization_mode, get_loadable_component_class(pipeline_cls, slot))
             for slot in slots
         }
-        return {"quantization_config": PipelineQuantizationConfig(quant_mapping=quant_mapping)}
+        kwargs: dict[str, Any] = {"quantization_config": PipelineQuantizationConfig(quant_mapping=quant_mapping)}
+        device_map = load_time_device_map(quantization_mode)
+        if device_map is not None:
+            kwargs["device_map"] = device_map
+        return kwargs
 
     @classmethod
     def supports_build_from_overrides_only(cls) -> bool:
@@ -366,9 +365,17 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
             raise ValueError(msg)
 
         baked_path = build_data["_baked_path"]
+        quanto_slots = sorted(path.parent.name for path in Path(baked_path).glob("*/quantization_map.json"))
+        if quanto_slots:
+            msg = (
+                f"Attempted to load a Full Pipeline folder for {pipeline_cls.__name__}. Failed with folder "
+                f"'{baked_path}' because slots {quanto_slots} were saved with optimum-quanto, which this library "
+                "no longer reads. Rebuild the pipeline from its source, with a Quantization Mode, and save it again."
+            )
+            raise ValueError(msg)
+
         dtype = getattr(torch, build_data.get("_baked_dtype") or "bfloat16", torch.bfloat16)
         overrides = cls._materialize_overrides(build_data, pipeline_cls=pipeline_cls)
-        prebuilt: dict[str, Any] = {}
         load_kwargs = {
             "torch_dtype": dtype,
             "local_files_only": True,
@@ -376,19 +383,7 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         }
         if build_data["_baked_requires_device_map"] is True:
             load_kwargs["device_map"] = "balanced"
-            # Packed slots cannot go through the device-mapped load: their quantized layers have
-            # no plain `weight` to dispatch. Restore them on CPU and pass them in ready-made.
-            prebuilt = load_packed_quant_components(
-                Path(baked_path),
-                partial(get_loadable_component_class, pipeline_cls),
-                dtype=dtype,
-                exclude=overrides,
-            )
-            load_kwargs.update(prebuilt)
-        pipe = pipeline_cls.from_pretrained(baked_path, **load_kwargs)
-        place_on_assigned_devices(pipe, prebuilt)
-        apply_packed_quant_from_folder(pipe, Path(baked_path), unpacked_dtype=dtype, skip=prebuilt)
-        return pipe
+        return pipeline_cls.from_pretrained(baked_path, **load_kwargs)
 
     @classmethod
     @abstractmethod

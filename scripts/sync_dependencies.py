@@ -47,6 +47,7 @@ HEAVY_PREFIXES = (
     "spandrel",
     "supervision",
     "torch",
+    "torchao",
     "torchaudio",
     "torchvision",
     "transformers",

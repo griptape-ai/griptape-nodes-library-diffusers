@@ -22,9 +22,9 @@ _BAKED_RUNTIME_METADATA_KEYS = frozenset(
 
 
 def optimization_kwargs_for_baked(data: dict[str, Any]) -> dict[str, Any]:
-    """Never re-apply UI quant on load when the folder already holds packed tensors."""
+    """Never re-apply UI quant on load when the folder already holds quantized tensors."""
     kwargs = dict(data.get("optimization") or {})
-    if data.get("baked_quantization_mode") or data.get("packed_quant_slots"):
+    if data.get("baked_quantization_mode") or data.get("quantized_slots"):
         kwargs["quantization_mode"] = "None"
     return kwargs
 

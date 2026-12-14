@@ -1,7 +1,7 @@
 """Fixed, known bytes-per-element widths for dynamic quantization / layerwise casting.
 
 Unlike the activation-memory formulas, these are not empirical: `_quantize_diffusion_
-pipeline` (pipeline_utils.py:140-155) uses `optimum.quanto`'s qfloat8/qint8/qint4 modes,
+pipeline` (pipeline_utils.py) uses torchao's float8/int8/int4 weight-only modes,
 and transformer layerwise casting (pipeline_utils.py:338-341) always casts to
 torch.float8_e4m3fn -- all fixed, named dtypes, so the resulting bytes-per-element is
 deterministic rather than calibrated.
@@ -64,7 +64,7 @@ def estimate_component_weight_bytes(
     quantization_mode: str,
     total_weight_bytes: int,
 ) -> int:
-    """Adjust stored component bytes for Quanto-quantized weights only."""
+    """Adjust stored component bytes for torchao-quantized weights only."""
     target_bytes_per_element = QUANTIZATION_MODE_BYTES_PER_ELEMENT.get(quantization_mode)
     if target_bytes_per_element is None:
         return total_weight_bytes
@@ -75,7 +75,7 @@ def estimate_component_weight_bytes(
     for module_name, child_module in module.named_modules():
         if fnmatch(module_name, "proj_out"):
             continue
-        if not isinstance(child_module, (torch.nn.Linear, torch.nn.Conv2d)):
+        if not isinstance(child_module, torch.nn.Linear):
             continue
 
         weight = child_module.weight

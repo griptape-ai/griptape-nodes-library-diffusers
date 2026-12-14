@@ -9,15 +9,13 @@ import pytest
 
 torch = pytest.importorskip("torch", reason="Requires execution dependencies; run `make test/exec`.")
 diffusers = pytest.importorskip("diffusers", reason="Requires execution dependencies; run `make test/exec`.")
-quanto = pytest.importorskip("optimum.quanto", reason="Requires execution dependencies; run `make test/exec`.")
 
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (  # noqa: E402
     DiffusionPipelineArtifact,
 )
 from modular_diffusion_nodes_library.artifact_utils.pipeline_build_steps import LoadPipelineStep  # noqa: E402
-from modular_diffusion_nodes_library.pipeline_persistence.packed_quant_io import (  # noqa: E402
-    write_packed_quant_maps,
-    write_quantization_map,
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import (  # noqa: E402
+    quantize_loaded_component,
 )
 from tests.pipeline_type_cases import STANDARD_PIPELINE_TYPE  # noqa: E402
 
@@ -25,9 +23,6 @@ ConfigMixin = diffusers.ConfigMixin
 DiffusionPipeline = diffusers.DiffusionPipeline
 ModelMixin = diffusers.ModelMixin
 register_to_config = diffusers.configuration_utils.register_to_config
-freeze = quanto.freeze
-qint8 = quanto.qint8
-quantize = quanto.quantize
 nn = torch.nn
 
 
@@ -154,10 +149,11 @@ def test_standard_baked_loader_loads_tiny_local_pipeline_offline(
 
 def _linear_output(model: _TinyModel) -> Any:
     """What the model computes for a fixed input, on CPU, so two copies can be compared."""
-    sample = torch.linspace(-1.0, 1.0, 8).reshape(4, 2)
-    device = next(model.parameters()).device
+    width = model.linear.in_features
+    sample = torch.linspace(-1.0, 1.0, 4 * width).reshape(4, width)
+    parameter = next(model.parameters())
     with torch.no_grad():
-        return model.linear(sample.to(device)).float().cpu()
+        return model.linear(sample.to(device=parameter.device, dtype=parameter.dtype)).float().cpu()
 
 
 def _assert_on_assigned_device(built: _TinyPipeline) -> None:
@@ -168,25 +164,24 @@ def _assert_on_assigned_device(built: _TinyPipeline) -> None:
     assert next(built.model.parameters()).device.type == torch.device(assigned["model"]).type
 
 
+@pytest.mark.parametrize("quantization_mode", ["int8", "fp8"])
 @pytest.mark.parametrize("requires_device_map", [True, False])
-def test_standard_baked_loader_restores_tiny_packed_quanto_pipeline_offline(
+def test_standard_baked_loader_restores_tiny_torchao_pipeline_offline(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     requires_device_map: bool,
+    quantization_mode: str,
 ) -> None:
-    folder = tmp_path / "tiny-packed-pipeline"
-    model = _TinyModel()
-    quantize(model, weights=qint8)
-    freeze(model)
+    folder = tmp_path / "tiny-torchao-pipeline"
+    model = _TinyModel(width=128).to(torch.bfloat16)
+    quantize_loaded_component(model, quantization_mode)
     expected = _linear_output(model)
-    source = _TinyPipeline(model)
-    source.save_pretrained(folder, safe_serialization=True)
-    assert write_packed_quant_maps(source, folder) == ["model"]
+    _TinyPipeline(model).save_pretrained(folder, safe_serialization=True)
     _TinyPipeline.last_load_kwargs = None
     _disable_network(monkeypatch)
 
     built = STANDARD_PIPELINE_TYPE._build_pipeline_from_baked(
-        _baked_build_data(folder, requires_device_map=requires_device_map),
+        {**_baked_build_data(folder, requires_device_map=requires_device_map), "_baked_dtype": "bfloat16"},
         pipeline_cls=_TinyPipeline,
     )
 
@@ -194,44 +189,24 @@ def test_standard_baked_loader_restores_tiny_packed_quanto_pipeline_offline(
     assert _TinyPipeline.last_load_kwargs is not None
     if requires_device_map:
         assert _TinyPipeline.last_load_kwargs["device_map"] == "balanced"
-        # Restored before the device-mapped load and handed over ready-made.
-        assert _TinyPipeline.last_load_kwargs["model"] is built.model
-        _assert_on_assigned_device(built)
     else:
         assert "device_map" not in _TinyPipeline.last_load_kwargs
-        assert "model" not in _TinyPipeline.last_load_kwargs
-    assert any(key.endswith("weight._data") for key in built.model.state_dict())
-    # Key presence alone would also pass with randomly initialized weights.
+    _assert_on_assigned_device(built)
+    # Weights that were never quantized would also compute something, so check the type as well as the output.
+    assert type(built.model.linear.weight).__name__ in {"Int8Tensor", "Float8Tensor"}
     assert torch.allclose(_linear_output(built.model), expected, atol=1e-6)
 
 
-def test_standard_baked_loader_leaves_slot_with_map_but_plain_weights_alone(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    folder = tmp_path / "tiny-plain-pipeline-with-map"
-    model = _TinyModel()
-    expected = _linear_output(model)
-    _TinyPipeline(model).save_pretrained(folder, safe_serialization=True)
-    write_quantization_map(folder / "model", {"linear": {"weights": "qint8", "activations": "none"}})
-    _TinyPipeline.last_load_kwargs = None
-    _disable_network(monkeypatch)
+def test_standard_baked_loader_refuses_a_folder_saved_with_quanto(tmp_path: Path) -> None:
+    folder = tmp_path / "tiny-quanto-pipeline"
+    _TinyPipeline(_TinyModel()).save_pretrained(folder, safe_serialization=True)
+    (folder / "model" / "quantization_map.json").write_text("{}", encoding="utf-8")
 
-    with caplog.at_level("WARNING", logger="modular_diffusers_nodes_library"):
-        built = STANDARD_PIPELINE_TYPE._build_pipeline_from_baked(
-            _baked_build_data(folder, requires_device_map=True),
+    with pytest.raises(ValueError, match=r"slots \['model'\] were saved with optimum-quanto"):
+        STANDARD_PIPELINE_TYPE._build_pipeline_from_baked(
+            _baked_build_data(folder, requires_device_map=False),
             pipeline_cls=_TinyPipeline,
         )
-
-    assert isinstance(built, _TinyPipeline)
-    assert _TinyPipeline.last_load_kwargs is not None
-    assert _TinyPipeline.last_load_kwargs["device_map"] == "balanced"
-    # Not a packed slot, so it goes through the ordinary device-mapped load.
-    assert "model" not in _TinyPipeline.last_load_kwargs
-    assert not any(key.endswith("weight._data") for key in built.model.state_dict())
-    assert "Skipping requantize for model" in caplog.text
-    assert torch.allclose(_linear_output(built.model), expected, atol=1e-6)
 
 
 def test_baked_loader_refuses_modular_pipeline(tmp_path: Path) -> None:

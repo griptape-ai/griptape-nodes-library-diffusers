@@ -41,6 +41,7 @@ from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides i
 )
 from modular_diffusion_nodes_library.pipeline_persistence.pipeline_baking import (  # noqa: E402
     make_baked_artifact,
+    read_baked_config,
     save_baked_pipeline,
 )
 from modular_diffusion_nodes_library.pipeline_persistence.pipeline_recipe import (  # noqa: E402
@@ -123,7 +124,9 @@ class _TorchAoQuantizerSlot:
 
     def save_pretrained(self, folder: str | Path, **kwargs: Any) -> None:
         self.save_calls += 1
-        raise ValueError("Unsupported tensor type: AffineQuantizedTensor")
+        dest = Path(folder)
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "saved.txt").write_text("ok\n", encoding="utf-8")
 
     def state_dict(self) -> dict[str, TorchTensor]:
         return {}
@@ -597,10 +600,9 @@ def test_find_gguf_slots_is_gguf_only() -> None:
     assert find_gguf_slots(_IndexLastPipe({"unet": _MarkerSlot()}), artifact_override) == {"unet"}
 
 
-def test_bake_raises_on_torchao_before_official_save(tmp_path: Path) -> None:
+def test_bake_saves_torchao_slots_officially_and_records_them(tmp_path: Path) -> None:
     torchao_slot = _TorchAoQuantizerSlot()
-    marker = _MarkerSlot()
-    pipe = _IndexLastPipe({"text_encoder": torchao_slot, "vae": marker})
+    pipe = _IndexLastPipe({"text_encoder": torchao_slot, "vae": _MarkerSlot()})
     artifact = DiffusionPipelineArtifact(
         pipeline_name="StableDiffusionPipeline",
         builder_module=STANDARD_PIPELINE_TYPE.__module__,
@@ -609,11 +611,12 @@ def test_bake_raises_on_torchao_before_official_save(tmp_path: Path) -> None:
     dest = tmp_path / "baked"
     assert is_torchao_quantizer_component(torchao_slot)
     assert not component_refuses_official_save(torchao_slot)
-    assert find_gguf_slots(pipe, artifact) == set()
-    with pytest.raises(ValueError, match=r"slot 'text_encoder' .*\(torchao\).*Save Mode to Config Only"):
-        save_baked_pipeline(pipe, artifact, dest)
-    assert torchao_slot.save_calls == 0
-    assert not dest.exists()
+
+    save_baked_pipeline(pipe, artifact, dest)
+
+    assert torchao_slot.save_calls == 1
+    assert (dest / "text_encoder" / "saved.txt").is_file()
+    assert read_baked_config(dest)["quantized_slots"] == ["text_encoder"]
 
 
 def test_bake_raises_on_gguf_quantizer_without_file(tmp_path: Path) -> None:

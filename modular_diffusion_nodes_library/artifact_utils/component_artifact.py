@@ -31,7 +31,7 @@ from modular_diffusion_nodes_library.component_loading.config_resolver import (
     resolve_hf_repo_config_subfolder,
     try_load_json_dict,
 )
-from modular_diffusion_nodes_library.component_loading.load_time_quantization import load_time_quantization_config
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import load_time_quantization_kwargs
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
     get_component_class,
     get_loadable_component_class,
@@ -351,7 +351,7 @@ class ModelComponentArtifact(ComponentArtifact):
         """
         if context.quantization_mode is None or slot not in context.quantizable_slots or self.is_quantized:
             return {}
-        return {"quantization_config": load_time_quantization_config(context.quantization_mode, component_cls)}
+        return load_time_quantization_kwargs(context.quantization_mode, component_cls)
 
     def _describe_source(self) -> str:
         """Return a human-readable description of this component's source."""
@@ -564,7 +564,8 @@ class ModelComponentArtifact(ComponentArtifact):
             kwargs.update(quantization_kwargs)
         elif quantization_kwargs:
             logger.warning(
-                "%s: %s has no from_single_file, so it is loaded without quantization.",
+                "%s: %s has no from_single_file, so it is loaded without quantization at load; "
+                "the post-load pass quantizes it instead.",
                 self.component,
                 component_cls.__name__,
             )
