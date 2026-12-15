@@ -15,6 +15,7 @@ SCHEDULER_CONFIG_FILENAME = "scheduler_config.json"
 
 ALLOWED_COMPONENT_SLOTS: list[str] = [
     "transformer",
+    "transformer_ref",
     "unet",
     "vae",
     "text_encoder",
@@ -33,6 +34,7 @@ ALLOWED_COMPONENT_SLOTS: list[str] = [
 # ALLOWED_COMPONENT_SLOTS; update both together when adding a new slot.
 SLOT_DISPLAY_NAMES: dict[str, str] = {
     "transformer": "Transformer",
+    "transformer_ref": "Reference Transformer",
     "unet": "UNet",
     "vae": "VAE",
     "text_encoder": "Text Encoder",

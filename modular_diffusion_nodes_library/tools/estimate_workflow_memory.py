@@ -90,7 +90,7 @@ def _pipeline_repository(artifact: DiffusionPipelineArtifact) -> HFRepoRef:
     return base_repo
 
 
-_SHAPE_COMPONENT_SLOTS = {"vae", "transformer", "transformer_2", "unet", "scheduler"}
+_SHAPE_COMPONENT_SLOTS = {"vae", "transformer", "transformer_ref", "transformer_2", "unet", "scheduler"}
 
 
 def _shape_component_slots(pipe: Any, pipeline_cls: type) -> list[str]:
