@@ -36,7 +36,11 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
 
     CONDITIONING_CONFIG: ClassVar[MediaGenConditioningConfig | None] = MediaGenConditioningConfig(
         image=FlexibleImageConfig(min_count=1, max_count=9, expose_strength=False, expose_frame_index=False),
-        video=VideoConditioningConfig(expose_strength=False, expose_frame_index=False, drops_soundtrack=True),
+        video=VideoConditioningConfig(
+            expose_strength=False,
+            expose_frame_index=False,
+            expose_retain_audio_track=True,
+        ),
         audio=AudioConditioningConfig(min_count=1, max_count=3),
         default_mode=ConditioningMode.IMAGE,
     )
@@ -58,8 +62,9 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
                 "video-mode nodes (one clip per node), and an audio-mode node with up to 3 clips. Use at most "
                 "12 references in total, and at least one image or video: audio cannot be used on its own.\n\n"
                 "Each video and each audio clip must be at least 2 seconds. All videos together, and all audio "
-                "clips together, are limited to 15 seconds; longer sets are trimmed from the end. A video's own "
-                "soundtrack is discarded; to use it, connect the video to an audio-mode node as well.\n\n"
+                "clips together, are limited to 15 seconds; longer sets are trimmed from the end. **Retain Audio Track** "
+                "keeps a video's soundtrack paired with its video reference. Standalone audio clips remain separate "
+                "references.\n\n"
                 "In your prompt, refer to images as `<Picture i>`, videos as `<Video k>` and audio clips as "
                 "`<Audio j>`."
             ),

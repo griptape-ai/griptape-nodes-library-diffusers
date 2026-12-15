@@ -16,6 +16,7 @@ from modular_diffusion_nodes_library.parameters.conditioning_parameters import _
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_layout import (
     PARAM_CONDITIONING_TYPE,
     PARAM_NUM_AUDIO_CLIPS,
+    PARAM_RETAIN_AUDIO_TRACK,
     AudioConditioningConfig,
     ConditioningInput,
     FlexibleImageConfig,
@@ -100,20 +101,20 @@ def test_ref2va_offers_audio_mode_with_one_to_three_clips() -> None:
     assert [ci.media_param for ci in layout.cond_inputs] == ["audio_0", "audio_1", "audio_2"]
 
 
-def test_ref2va_video_input_warns_that_its_soundtrack_is_dropped() -> None:
+def test_ref2va_video_input_exposes_audio_track_toggle() -> None:
     layout = _ref2va_config().derive_layout({PARAM_CONDITIONING_TYPE: ConditioningMode.VIDEO.value})
 
     (video_input,) = layout.cond_inputs
-    assert video_input.warning_title == "Soundtrack dropped"
-    assert video_input.warning_message is not None
-    assert "audio mode" in video_input.warning_message
+    assert video_input.expose_retain_audio_track
+    assert PARAM_RETAIN_AUDIO_TRACK in layout.all_param_names
 
 
-def test_video_input_has_no_soundtrack_warning_when_the_pipeline_keeps_it() -> None:
+def test_other_pipeline_video_input_has_no_audio_track_toggle() -> None:
     layout = _default_config().derive_layout({PARAM_CONDITIONING_TYPE: ConditioningMode.VIDEO.value})
 
     (video_input,) = layout.cond_inputs
-    assert video_input.warning_message is None
+    assert not video_input.expose_retain_audio_track
+    assert PARAM_RETAIN_AUDIO_TRACK not in layout.all_param_names
 
 
 def test_an_audio_config_needs_at_least_one_clip() -> None:
@@ -129,6 +130,26 @@ class _StubNode:
 
     def get_parameter_value(self, name: str) -> Any:
         return self._values.get(name)
+
+
+def _resolve_video(retain_audio_track: bool | None):
+    values: dict[str, Any] = {"video": VideoUrlArtifact(value="https://example.test/clip.mp4")}
+    if retain_audio_track is not None:
+        values[PARAM_RETAIN_AUDIO_TRACK] = retain_audio_track
+    conditioning_input = (
+        _ref2va_config().derive_layout({PARAM_CONDITIONING_TYPE: ConditioningMode.VIDEO.value}).cond_inputs[0]
+    )
+    parameter = MediaGenConditioningParameter(cast(Any, _StubNode(values)), _ref2va_config())
+    return parameter._value_for_input(conditioning_input)  # noqa: SLF001 - the unit under test
+
+
+def test_ref2va_video_payload_carries_the_audio_track_choice() -> None:
+    assert _resolve_video(True).retain_audio_track
+    assert not _resolve_video(False).retain_audio_track
+
+
+def test_ref2va_video_payload_defaults_to_stripping_for_old_workflows() -> None:
+    assert not _resolve_video(None).retain_audio_track
 
 
 def _resolve(artifact: Any):

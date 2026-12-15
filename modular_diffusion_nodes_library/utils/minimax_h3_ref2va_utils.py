@@ -135,8 +135,6 @@ def load_reference_video(video_artifact: VideoUrlArtifact) -> LoadedReferenceVid
             duration = _video_stream_duration_seconds(container.streams.video[0], video_artifact)
 
         reference = MiniMaxH3VideoReference.from_file(temporary_path)
-        reference.audio = None
-        reference.sample_rate = None
     finally:
         temporary_path.unlink(missing_ok=True)
 
