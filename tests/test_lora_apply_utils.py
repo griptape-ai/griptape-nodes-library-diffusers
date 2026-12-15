@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from modular_diffusion_nodes_library.utils.lora_apply_utils import release_lora_adapters
+from modular_diffusion_nodes_library.utils.pipeline_utils import suspend_cpu_offload
 
 
 class _FakeLoraPipeline:
@@ -82,3 +85,39 @@ def test_release_lora_adapters_restores_original_peft_state_dict_keys(tmp_path: 
     reloaded = diffusers.UNet2DConditionModel.from_pretrained(tmp_path)
 
     assert not any(parameter.device.type == "meta" for parameter in reloaded.parameters())
+
+
+class AlignDevicesHook:
+    """Named like accelerate's sequential-offload hook, which is how detect_offload_method finds it."""
+
+
+class _FakeOffloadedPipeline:
+    def __init__(self) -> None:
+        self.components = SimpleNamespace(items=lambda: [("transformer", SimpleNamespace(_hf_hook=AlignDevicesHook()))])
+        self._offload_device = "cuda:0"
+        self.events: list[str] = []
+
+    def remove_all_hooks(self) -> None:
+        self.events.append("remove_all_hooks")
+
+    def enable_sequential_cpu_offload(self, **kwargs: Any) -> None:
+        self.events.append(f"enable_sequential_cpu_offload {kwargs}")
+
+
+def test_suspend_cpu_offload_removes_hooks_then_restores_same_offload() -> None:
+    pipe = _FakeOffloadedPipeline()
+
+    with suspend_cpu_offload(pipe):  # type: ignore[arg-type]
+        pipe.events.append("body")
+
+    assert pipe.events == ["remove_all_hooks", "body", "enable_sequential_cpu_offload {'device': 'cuda:0'}"]
+
+
+def test_suspend_cpu_offload_restores_offload_when_body_raises() -> None:
+    pipe = _FakeOffloadedPipeline()
+
+    with pytest.raises(RuntimeError, match="load failed"), suspend_cpu_offload(pipe):  # type: ignore[arg-type]
+        msg = "load failed"
+        raise RuntimeError(msg)
+
+    assert pipe.events == ["remove_all_hooks", "enable_sequential_cpu_offload {'device': 'cuda:0'}"]
