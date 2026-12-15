@@ -13,7 +13,6 @@ from modular_diffusion_nodes_library.parameters.media_gen_conditioning.condition
     CONTROL_PARAM_NAMES,
     EMPTY_LAYOUT,
     PARAM_CONDITIONING_TYPE,
-    PARAM_RETAIN_AUDIO_TRACK,
     ConditioningInput,
     Layout,
     MediaGenConditioningConfig,
@@ -214,7 +213,7 @@ class MediaGenConditioningParameter:
 
         retain_audio_track = False
         if ci.expose_retain_audio_track:
-            retain_audio_track = bool(self._node.get_parameter_value(PARAM_RETAIN_AUDIO_TRACK))
+            retain_audio_track = bool(self._node.get_parameter_value(ci.retain_audio_track_param))
 
         return ConditioningInputValue(
             artifact=artifact,
