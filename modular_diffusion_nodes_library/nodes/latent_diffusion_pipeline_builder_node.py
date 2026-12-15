@@ -170,14 +170,17 @@ class LatentDiffusionPipelineBuilderNode(
             if component_overrides:
                 build_data["_component_overrides"] = component_overrides
 
-            # Automatic memory optimization ignores quantization_mode, so only Manual asks for it at load.
-            optimization_kwargs = self.optimization_kwargs
-            quantization_mode = optimization_kwargs.get("quantization_mode", "None")
-            if optimization_kwargs["memory_optimization_strategy"] == "Manual" and (
-                pipeline_params.handles_quantization_at_load(quantization_mode)
-            ):
-                quantize_at_load = True
-                build_data["_load_time_quantization_mode"] = quantization_mode
+        # Automatic memory optimization ignores quantization_mode, so only Manual asks for it at load.
+        optimization_kwargs = self.optimization_kwargs
+        quantization_mode = optimization_kwargs.get("quantization_mode", "None")
+        if (
+            not build_from_overrides_only
+            and not pipeline_params.is_prequantized_build_data(build_data)
+            and optimization_kwargs["memory_optimization_strategy"] == "Manual"
+            and pipeline_params.handles_quantization_at_load(quantization_mode)
+        ):
+            quantize_at_load = True
+            build_data["_load_time_quantization_mode"] = quantization_mode
 
         if build_from_overrides_only:
             is_prequantized = False
@@ -199,7 +202,10 @@ class LatentDiffusionPipelineBuilderNode(
             optimization_kwargs=self.optimization_kwargs,
             is_prequantized=is_prequantized,
             supports_layerwise_casting=supports_layerwise_casting,
-            requires_device_map=pipeline_params.requires_device_map(),
+            requires_device_map=pipeline_params.uses_device_map(
+                quantization_mode=build_data.get("_load_time_quantization_mode"),
+                overridden_slots=component_overrides.keys(),
+            ),
         )
 
     def build_pipeline_artifact(self) -> DiffusionPipelineArtifact | None:

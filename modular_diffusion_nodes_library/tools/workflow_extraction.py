@@ -1125,7 +1125,19 @@ def _build_artifact(
         torch_dtype="bfloat16",
     )
     prequantized = parameters_class.is_prequantized_repo(repo_id)
-    requires_device_map = parameters_class.requires_device_map()
+
+    # Mirrors the Build Pipeline node: only Manual asks for quantization while the pipeline loads.
+    quantization_mode = optimization_kwargs["quantization_mode"]
+    quantize_at_load = (
+        not prequantized
+        and optimization_kwargs["memory_optimization_strategy"] == "Manual"
+        and parameters_class.handles_quantization_at_load(quantization_mode)
+    )
+    if quantize_at_load:
+        build_data = {**build_data, "_load_time_quantization_mode": quantization_mode}
+    requires_device_map = parameters_class.uses_device_map(
+        quantization_mode=build_data.get("_load_time_quantization_mode"), overridden_slots=component_overrides.keys()
+    )
 
     return DiffusionPipelineArtifact(
         pipeline_name=pipeline_name,
@@ -1136,7 +1148,7 @@ def _build_artifact(
         loras=loras,
         optimization_kwargs=optimization_kwargs,
         is_prequantized=prequantized,
-        supports_layerwise_casting=parameters_class.supports_layerwise_casting(),
+        supports_layerwise_casting=parameters_class.supports_layerwise_casting() and not quantize_at_load,
         requires_device_map=requires_device_map,
     )
 

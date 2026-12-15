@@ -25,6 +25,9 @@ _EXCLUDED_MODULES = ["proj_out"]
 #: int4 weights are quantized in groups, so a layer whose input width is not a multiple of this stays as it is.
 _INT4_GROUP_SIZE = 128
 
+#: The tinygemm int4 kernel needs tensor cores, which arrive with compute capability 8.0 (Ampere).
+_INT4_MIN_COMPUTE_CAPABILITY = (8, 0)
+
 
 def _is_transformers_class(component_cls: type) -> bool:
     # Walk the bases: a trust_remote_code class lives in `transformers_modules.*` but still subclasses one.
@@ -76,6 +79,16 @@ def load_time_device_map(quantization_mode: str) -> str | None:
             "a CUDA GPU and none is available. Try int8 or fp8, which also run without one."
         )
         raise RuntimeError(msg)
+
+    capability = torch.cuda.get_device_capability()
+    if capability < _INT4_MIN_COMPUTE_CAPABILITY:
+        msg = (
+            f"Attempted to apply quantization_mode='{quantization_mode}'. Failed because the GPU "
+            f"'{torch.cuda.get_device_name()}' has compute capability {capability[0]}.{capability[1]} and torchao's "
+            "int4 kernel needs 8.0 or newer (Ampere or later). Try int8 instead, or load a pre-quantized .gguf file "
+            "for a component with a Load Component node."
+        )
+        raise RuntimeError(msg)
     return "cuda"
 
 
@@ -106,8 +119,6 @@ def load_time_quantization_kwargs(quantization_mode: str, component_cls: type) -
 
 
 def _is_already_quantized(component: Any) -> bool:
-    if getattr(component, "hf_quantizer", None) is not None:
-        return True
     return any(type(parameter).__module__.startswith("torchao") for parameter in component.parameters())
 
 

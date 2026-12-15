@@ -40,7 +40,7 @@ from modular_diffusion_nodes_library.misc.partial_denoise import (
 from modular_diffusion_nodes_library.misc.schedule_utils import preserved_scheduler_state
 from modular_diffusion_nodes_library.utils.dimension_alignment import DimensionAlignmentResult
 from modular_diffusion_nodes_library.utils.pipeline_utils import create_pipe_variant
-from modular_diffusion_nodes_library.utils.torch_utils import inference_mode
+from modular_diffusion_nodes_library.utils.torch_utils import no_grad
 
 if TYPE_CHECKING:
     import torch  # type: ignore[reportMissingImports]
@@ -249,7 +249,7 @@ class LatentPipelineDriver(ABC):
         """
         ...
 
-    @inference_mode
+    @no_grad
     def _call_block(self, block: ModularPipelineBlocks, **kwargs: Any) -> dict[str, Any]:
         from diffusers.modular_pipelines.modular_pipeline import (  # type: ignore[reportMissingImports]
             PipelineState,
