@@ -90,13 +90,33 @@ class MiniMaxH3Ref2VALatentPipelineDriver(MiniMaxH3LatentPipelineDriver):
 
         loaded_videos = [load_reference_video(cast(VideoUrlArtifact, entry.artifact)) for entry in video_entries]
         trim_plan = plan_reference_video_trim([loaded.duration_seconds for loaded in loaded_videos])
-        for loaded_video, kept_seconds in zip(loaded_videos, trim_plan.kept_seconds, strict=True):
+        for loaded_video, entry, kept_seconds in zip(loaded_videos, video_entries, trim_plan.kept_seconds, strict=True):
             if kept_seconds is None:
                 continue
-            fps = loaded_video.reference.fps
+            reference = loaded_video.reference
+            fps = reference.fps
             frame_count = round(kept_seconds * fps)
+            audio = None
+            sample_rate = None
+            if entry.retain_audio_track and reference.audio is not None:
+                source_rate = reference.sample_rate or audio_sample_rate
+                channels = reference.audio.shape[0]
+                if channels not in (1, 2):
+                    raise ValueError(
+                        f"Attempted to retain MiniMax-H3 reference soundtrack from "
+                        f"'{entry.artifact.value}'. Failed with {channels} channels because the soundtrack must be "
+                        "mono or stereo."
+                    )
+                kept_samples = round(kept_seconds * source_rate)
+                audio = to_stereo_at_rate(reference.audio[:, :kept_samples], source_rate, audio_sample_rate)
+                sample_rate = audio_sample_rate
             references.append(
-                MiniMaxH3VideoReference(frames=loaded_video.reference.frames[:frame_count], fps=fps, audio=None)
+                MiniMaxH3VideoReference(
+                    frames=reference.frames[:frame_count],
+                    fps=fps,
+                    audio=audio,
+                    sample_rate=sample_rate,
+                )
             )
 
         audio_entries = [

@@ -41,7 +41,7 @@ To rework an existing video, turn `add_noise` on and feed an encoded video laten
 
 `MiniMaxH3Ref2VAModularPipeline` replaces `reference_images` with `reference_media`, which takes up to 5 Set Reference Media nodes or raw image, video and audio artifacts. Use one image node with up to 9 images, one video node for each video, up to 3, and an audio node with up to 3 audio clips, or connect those artifacts directly. Direct audio connections need no frame-index or strength settings. A run takes at most 12 references in total. At least one image or video is required: audio cannot be used on its own.
 
-Each video and each audio clip must be at least 2 seconds long. In the prompt, call images `<Picture 1>`, `<Picture 2>` and so on, videos `<Video 1>` and so on, and audio clips `<Audio 1>` and so on, each numbered from 1. Audio in the reference videos is dropped. To use a video's soundtrack, connect that video to an audio-mode node as well. The result always gets a new soundtrack.
+Each video and each audio clip must be at least 2 seconds long. In the prompt, call images `<Picture 1>`, `<Picture 2>` and so on, videos `<Video 1>` and so on, and audio clips `<Audio 1>` and so on, each numbered from 1. **Retain Audio Track** is off by default on Set Reference Media. Turn it on to keep a video's soundtrack paired with its video reference. The result always gets a new soundtrack.
 
 If the videos add up to more than 15 seconds, they are trimmed from the end. The last video is shortened if it can stay at least 2 seconds long, and otherwise it is dropped. The audio clips get their own 15 seconds and are trimmed the same way. What was cut is shown as a warning on the node (**Reference Video Duration** or **Reference Audio Duration**) and written to the log.
 
