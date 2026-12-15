@@ -43,9 +43,9 @@ Load Image (last)  ───┴→ [Set Reference Media] ───┘
 | Qwen Image 2.1 | Images only, 0 to 10 images, with no strength or frame position. |
 | HunyuanVideo 1.5 Image-to-Video | First frame only, with no strength. |
 
-For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `reference_media`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. Video audio is dropped, and the video input shows a **Soundtrack dropped** warning saying so.
+For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `reference_media`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. **Retain Audio Track** is off by default. Turn it on to keep the video's soundtrack paired with its video reference.
 
-For MiniMax-H3 ref2va audio, use a separate node in audio mode and connect it to `reference_media` as well. To use a video's soundtrack, connect the same video to that audio node: it then counts as one video and one audio clip. Audio needs at least one image or video alongside it, and the run allows at most 12 references in total. Each audio clip must be at least 2 seconds. All audio clips together should stay within 15 seconds, trimmed from the end like videos. Audio and video each have their own 15 seconds.
+For MiniMax-H3 ref2va audio, use a separate node in audio mode and connect it to `reference_media` as well. To use audio on its own, connect an audio file or connect a video in audio mode; only its soundtrack is used. Audio needs at least one image or video alongside it, and the run allows at most 12 references in total. Each audio clip must be at least 2 seconds. All audio clips together should stay within 15 seconds, trimmed from the end like videos. Audio and video each have their own 15 seconds.
 
 Audio works only with MiniMax-H3 ref2va. With no pipeline connected, audio is offered too, but Generate Latent stops the run with a message if its pipeline does not accept audio.
 
@@ -92,6 +92,10 @@ Shown as **Video Frame Index**. In video mode, the frame of the output where the
 ### video_strength
 
 In video mode, how strongly the video guides the result. A value from 0.0 to 1.0, default 1.0.
+
+### retain_audio_track
+
+Shown as **Retain Audio Track** only for MiniMax-H3 ref2va videos. Off by default. Turn it on to keep the soundtrack paired with the video reference.
 
 ### number_of_audio_clips
 

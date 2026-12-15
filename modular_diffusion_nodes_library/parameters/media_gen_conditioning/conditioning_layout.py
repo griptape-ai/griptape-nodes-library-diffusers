@@ -29,6 +29,7 @@ PARAM_IMAGE_PRESET = "image_preset"
 PARAM_VIDEO = "video"
 PARAM_VIDEO_FRAME_INDEX = "video_frame_index"
 PARAM_VIDEO_STRENGTH = "video_strength"
+PARAM_RETAIN_AUDIO_TRACK = "retain_audio_track"
 PARAM_NUM_AUDIO_CLIPS = "number_of_audio_clips"
 
 CONTROL_PARAM_NAMES = frozenset({PARAM_CONDITIONING_TYPE, PARAM_NUM_IMAGES, PARAM_IMAGE_PRESET, PARAM_NUM_AUDIO_CLIPS})
@@ -143,8 +144,7 @@ class ConditioningInput:
     image_tooltip: str
     strength_tooltip: str
     frame_index_tooltip: str
-    warning_title: str | None = None
-    warning_message: str | None = None
+    expose_retain_audio_track: bool = False
 
     @property
     def key(self) -> str:
@@ -231,14 +231,6 @@ class ConditioningInput:
 
     @classmethod
     def video(cls, config: VideoConditioningConfig) -> ConditioningInput:
-        warning_title = None
-        warning_message = None
-        if config.drops_soundtrack:
-            warning_title = "Soundtrack dropped"
-            warning_message = (
-                "This pipeline uses only the video's frames; its soundtrack is dropped. To use the soundtrack "
-                "as an audio reference, connect the same video to another Set Reference Media node in audio mode."
-            )
         return cls(
             index=0,
             kind="video",
@@ -251,8 +243,7 @@ class ConditioningInput:
             image_tooltip="Conditioning video.",
             strength_tooltip="Strength for the conditioning video.",
             frame_index_tooltip="Frame index in the output video where conditioning video is applied.",
-            warning_title=warning_title,
-            warning_message=warning_message,
+            expose_retain_audio_track=config.expose_retain_audio_track,
         )
 
     @classmethod
@@ -284,7 +275,7 @@ class Layout:
 
     @property
     def all_param_names(self) -> tuple[str, ...]:
-        """Render order: controls, then per input (group, media, frame_index, strength)."""
+        """Render order: controls, then per input (group, media, frame index, retain audio, strength)."""
         names: list[str] = [c.name for c in self.control_params]
         for ci in self.cond_inputs:
             if ci.group_param is not None:
@@ -292,6 +283,8 @@ class Layout:
             names.append(ci.media_param)
             if ci.expose_frame_index:
                 names.append(ci.frame_index_param)
+            if ci.expose_retain_audio_track:
+                names.append(PARAM_RETAIN_AUDIO_TRACK)
             if ci.expose_strength:
                 names.append(ci.strength_param)
         return tuple(names)
@@ -480,15 +473,12 @@ ImageConditioningConfig = FlexibleImageConfig | PresetCatalogImageConfig | Hybri
 
 @dataclass(frozen=True)
 class VideoConditioningConfig:
-    """Single video input with optional strength + frame index.
-
-    `drops_soundtrack`: the pipeline uses only the video's frames; the input shows a warning saying so.
-    """
+    """Single video input with optional strength, frame index and soundtrack control."""
 
     default_strength: float = 1.0
     expose_strength: bool = True
     expose_frame_index: bool = True
-    drops_soundtrack: bool = False
+    expose_retain_audio_track: bool = False
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.default_strength <= 1.0:
