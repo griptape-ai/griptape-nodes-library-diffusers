@@ -28,6 +28,7 @@ Try a workflow:
 - [Image2Image](workflows/Image2Image.md) repaints an image you already have to match a prompt.
 - [Inpainting](workflows/Inpainting.md) repaints only the area you mask.
 - [FirstAndLastFrameImage2Video](workflows/FirstAndLastFrameImage2Video.md) fills in the motion from a first frame to a last frame.
+- [Faceswap-LTX2.5Ripple](workflows/Faceswap-LTX2_5Ripple.md) replaces a character's head in video with a reference face, preserving all original motion and body dynamics.
 
 Learn the main nodes:
 
