@@ -13,6 +13,7 @@ from modular_diffusion_nodes_library.parameters.media_gen_conditioning.condition
     CONTROL_PARAM_NAMES,
     EMPTY_LAYOUT,
     PARAM_CONDITIONING_TYPE,
+    PARAM_RETAIN_AUDIO_TRACK,
     ConditioningInput,
     Layout,
     MediaGenConditioningConfig,
@@ -211,4 +212,14 @@ class MediaGenConditioningParameter:
         else:
             strength = ci.default_strength
 
-        return ConditioningInputValue(artifact=artifact, frame_index=frame_index, strength=strength, kind=ci.kind)
+        retain_audio_track = False
+        if ci.expose_retain_audio_track:
+            retain_audio_track = bool(self._node.get_parameter_value(PARAM_RETAIN_AUDIO_TRACK))
+
+        return ConditioningInputValue(
+            artifact=artifact,
+            frame_index=frame_index,
+            strength=strength,
+            kind=ci.kind,
+            retain_audio_track=retain_audio_track,
+        )

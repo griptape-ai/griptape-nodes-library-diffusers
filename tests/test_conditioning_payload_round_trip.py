@@ -67,6 +67,7 @@ def _video_payload() -> MediaGenConditioningPayload:
                 frame_index=0,
                 strength=1.0,
                 kind="video",
+                retain_audio_track=True,
             ),
         ),
     )
@@ -113,6 +114,20 @@ def test_the_artifact_arrives_as_its_own_class_rather_than_a_dict() -> None:
     assert restored is not None
     assert isinstance(restored[0].entries[0].artifact, VideoUrlArtifact)
     assert restored[0].entries[0].artifact.value == original.entries[0].artifact.value
+    assert restored[0].entries[0].retain_audio_track
+
+
+def test_old_video_wire_payload_defaults_to_stripping_soundtrack() -> None:
+    entry = {
+        "artifact": VideoUrlArtifact(value="http://localhost:8124/static/clip.mp4").to_dict(),
+        "frame_index": 0,
+        "strength": 1.0,
+        "kind": "video",
+    }
+
+    restored = ConditioningInputValue._cattrs_structure(entry)
+
+    assert not restored.retain_audio_track
 
 
 def test_an_audio_artifact_arrives_as_its_own_class() -> None:
