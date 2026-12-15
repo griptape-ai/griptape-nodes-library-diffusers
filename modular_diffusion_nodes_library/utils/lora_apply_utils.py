@@ -9,7 +9,7 @@ from typing import Any, ClassVar
 
 from modular_diffusion_nodes_library.utils.lora_spec import LoraSpec
 from modular_diffusion_nodes_library.utils.pipeline_runtime_adapter_step import PipelineRuntimeAdapterStep
-from modular_diffusion_nodes_library.utils.pipeline_utils import cleanup_memory_caches
+from modular_diffusion_nodes_library.utils.pipeline_utils import cleanup_memory_caches, suspend_cpu_offload
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
@@ -41,7 +41,8 @@ def _load_missing_lora_adapters(pipe: Any, lora_by_name: dict[str, dict[str, Any
         msg = f"Loading lora weights: {lora_path}"
         logger.info(msg)
         state_dict = safetensors.torch.load_file(lora_path)  # type: ignore[reportAttributeAccessIssue]
-        pipe.load_lora_weights(state_dict, adapter_name=item["name"])
+        with suspend_cpu_offload(pipe):
+            pipe.load_lora_weights(state_dict, adapter_name=item["name"])
         _stash_lora_metadata(pipe, adapter_name=item["name"], lora_path=lora_path)
 
 

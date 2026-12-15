@@ -173,6 +173,32 @@ def _apply_cpu_offload(pipe: DiffusionPipeline, offload_method: str | None, offl
         pipe.enable_model_cpu_offload(**offload_kwargs)
 
 
+@contextmanager
+def suspend_cpu_offload(pipe: DiffusionPipeline) -> Iterator[None]:
+    """Remove CPU offload hooks for the body, then re-apply the same offload.
+
+    Layers added while sequential offload is active (LoRA) are created on meta with no storage.
+    """
+    offload_method = detect_offload_method(pipe)
+    if offload_method is None:
+        yield
+        return
+
+    offload_device = getattr(pipe, "_offload_device", None)
+    if not hasattr(pipe, "remove_all_hooks"):
+        msg = (
+            "Attempted to suspend CPU offload. "
+            f"Failed because offload is active ({offload_method}) and the pipeline has no remove_all_hooks."
+        )
+        raise ValueError(msg)
+
+    pipe.remove_all_hooks()
+    try:
+        yield
+    finally:
+        _apply_cpu_offload(pipe, offload_method, offload_device)
+
+
 def find_meta_weight_slots(pipe: DiffusionPipeline) -> list[str]:
     """Move each component to CPU and return the slots whose weights are still on meta."""
     meta_slots: list[str] = []
