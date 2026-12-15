@@ -189,7 +189,7 @@ def test_ref2va_runtime_parameters_configures_reference_surface() -> None:
     assert not image_config.expose_strength
     assert not image_config.expose_frame_index
     assert conditioning_config.video is not None
-    assert conditioning_config.video.drops_soundtrack
+    assert conditioning_config.video.expose_retain_audio_track
     assert conditioning_config.audio is not None
     assert (conditioning_config.audio.min_count, conditioning_config.audio.max_count) == (1, 3)
 

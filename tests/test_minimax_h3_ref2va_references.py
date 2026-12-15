@@ -69,7 +69,7 @@ def _image_payload(path: str) -> MediaGenConditioningPayload:
     )
 
 
-def _video_payload(path: str) -> MediaGenConditioningPayload:
+def _video_payload(path: str, *, retain_audio_track: bool = False) -> MediaGenConditioningPayload:
     return MediaGenConditioningPayload(
         mode=ConditioningMode.VIDEO,
         entries=(
@@ -78,6 +78,7 @@ def _video_payload(path: str) -> MediaGenConditioningPayload:
                 frame_index=0,
                 strength=1.0,
                 kind="video",
+                retain_audio_track=retain_audio_track,
             ),
         ),
     )
@@ -187,6 +188,77 @@ def _install_audio_loader(monkeypatch: pytest.MonkeyPatch, clips: dict[str, tupl
 
     monkeypatch.setattr(driver_module, "load_reference_audio", load_audio)
     monkeypatch.setattr(driver_module, "resolve_conditioning_image", lambda artifact: Image.new("RGB", (2, 2)))
+
+
+def test_reference_builder_keeps_and_normalizes_a_video_soundtrack(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modular_diffusion_nodes_library.latent_pipeline_drivers import minimax_h3_ref2va as driver_module
+
+    def load_video(artifact: Any) -> LoadedReferenceVideo:
+        reference = MiniMaxH3VideoReference(
+            frames=[Image.new("RGB", (2, 2)) for _ in range(30)],
+            fps=10.0,
+            audio=torch.ones(1, 44100 * 3),
+            sample_rate=44100,
+        )
+        return LoadedReferenceVideo(reference=reference, duration_seconds=3.0)
+
+    monkeypatch.setattr(driver_module, "load_reference_video", load_video)
+
+    references = MiniMaxH3Ref2VALatentPipelineDriver._build_references(
+        [_video_payload("video-with-audio.mp4", retain_audio_track=True)], 32000
+    )
+
+    (reference,) = references
+    assert reference.audio is not None
+    assert reference.audio.shape[0] == 2
+    assert abs(reference.audio.shape[1] - 96000) < 100
+    assert reference.sample_rate == 32000
+
+
+def test_reference_builder_trims_kept_soundtrack_to_video_duration(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modular_diffusion_nodes_library.latent_pipeline_drivers import minimax_h3_ref2va as driver_module
+
+    def load_video(artifact: Any) -> LoadedReferenceVideo:
+        reference = MiniMaxH3VideoReference(
+            frames=[Image.new("RGB", (2, 2)) for _ in range(200)],
+            fps=10.0,
+            audio=torch.ones(2, 44100 * 20),
+            sample_rate=44100,
+        )
+        return LoadedReferenceVideo(reference=reference, duration_seconds=20.0)
+
+    monkeypatch.setattr(driver_module, "load_reference_video", load_video)
+
+    references = MiniMaxH3Ref2VALatentPipelineDriver._build_references(
+        [_video_payload("long-video.mp4", retain_audio_track=True)], 44100
+    )
+
+    (reference,) = references
+    assert len(reference.frames) == 150
+    assert reference.audio is not None
+    assert reference.audio.shape == (2, 44100 * 15)
+    assert reference.sample_rate == 44100
+
+
+def test_reference_builder_still_strips_soundtrack_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from modular_diffusion_nodes_library.latent_pipeline_drivers import minimax_h3_ref2va as driver_module
+
+    def load_video(artifact: Any) -> LoadedReferenceVideo:
+        reference = MiniMaxH3VideoReference(
+            frames=[Image.new("RGB", (2, 2)) for _ in range(30)],
+            fps=10.0,
+            audio=torch.ones(2, 44100 * 3),
+            sample_rate=44100,
+        )
+        return LoadedReferenceVideo(reference=reference, duration_seconds=3.0)
+
+    monkeypatch.setattr(driver_module, "load_reference_video", load_video)
+
+    references = MiniMaxH3Ref2VALatentPipelineDriver._build_references([_video_payload("video.mp4")], 32000)
+
+    (reference,) = references
+    assert reference.audio is None
+    assert reference.sample_rate is None
 
 
 def test_reference_builder_appends_audio_after_images_and_videos(monkeypatch: pytest.MonkeyPatch) -> None:
