@@ -4,6 +4,5 @@
   `reference_media` on `Generate Latent`, which now takes up to 5 nodes, and refer to the clips as
   `<Audio 1>` and so on in the prompt. ref2va allows at most 12 references in total, needs an image
   or video alongside audio, and needs each clip to be at least 2 seconds. Audio clips over 15 seconds
-  in total are trimmed from the end, with a **Reference Audio Duration** warning. In video mode, the
-  ref2va video input now warns that its soundtrack is dropped. Other pipelines stop the run with a
-  message when they receive audio.
+  in total are trimmed from the end, with a **Reference Audio Duration** warning. MiniMax-H3 ref2va video mode now has a
+  **Retain Audio Track** toggle, off by default. Other pipelines stop the run with a message when they receive audio.

@@ -18,6 +18,7 @@ from griptape_nodes.traits.options import Options
 
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_layout import (
     EMPTY_LAYOUT,
+    PARAM_RETAIN_AUDIO_TRACK,
     ConditioningInput,
     ControlKind,
     ControlParam,
@@ -68,6 +69,12 @@ class LayoutComposer:
         # partial reconciliation leaves dangling params. Nuke and rebuild unconditionally.
         for conditioning_input in old.cond_inputs:
             self._remove_input(conditioning_input)
+
+        if (
+            PARAM_RETAIN_AUDIO_TRACK not in target.all_param_names
+            and self._node.get_parameter_by_name(PARAM_RETAIN_AUDIO_TRACK) is not None
+        ):
+            remove_dynamic_param(self._node, PARAM_RETAIN_AUDIO_TRACK)
 
         for name in old_controls:
             if name not in new_controls:

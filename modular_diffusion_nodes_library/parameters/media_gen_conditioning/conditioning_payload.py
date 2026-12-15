@@ -36,6 +36,7 @@ class ConditioningInputValue:
     frame_index: int | str  # int, or a `FramePosition` value (str)
     strength: float
     kind: Literal["image", "video", "audio"]
+    retain_audio_track: bool = False
 
     def _cattrs_unstructure(self) -> dict[str, Any]:
         return {
@@ -43,6 +44,7 @@ class ConditioningInputValue:
             "frame_index": self.frame_index,
             "strength": self.strength,
             "kind": self.kind,
+            "retain_audio_track": self.retain_audio_track,
         }
 
     @classmethod
@@ -60,6 +62,7 @@ class ConditioningInputValue:
             frame_index=data["frame_index"],
             strength=data["strength"],
             kind=kind,
+            retain_audio_track=data.get("retain_audio_track", False),
         )
 
 
