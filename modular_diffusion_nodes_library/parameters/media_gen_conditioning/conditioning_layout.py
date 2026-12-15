@@ -29,7 +29,7 @@ PARAM_IMAGE_PRESET = "image_preset"
 PARAM_VIDEO = "video"
 PARAM_VIDEO_FRAME_INDEX = "video_frame_index"
 PARAM_VIDEO_STRENGTH = "video_strength"
-PARAM_RETAIN_AUDIO_TRACK = "retain_audio_track"
+PARAM_VIDEO_RETAIN_AUDIO_TRACK = "video_retain_audio_track"
 PARAM_NUM_AUDIO_CLIPS = "number_of_audio_clips"
 
 CONTROL_PARAM_NAMES = frozenset({PARAM_CONDITIONING_TYPE, PARAM_NUM_IMAGES, PARAM_IMAGE_PRESET, PARAM_NUM_AUDIO_CLIPS})
@@ -145,6 +145,7 @@ class ConditioningInput:
     strength_tooltip: str
     frame_index_tooltip: str
     expose_retain_audio_track: bool = False
+    retain_audio_track_tooltip: str = ""
 
     @property
     def key(self) -> str:
@@ -181,6 +182,11 @@ class ConditioningInput:
         if self.kind == "audio":
             return f"audio_{self.index}_frame_index"
         return f"image_{self.index}_frame_index"
+
+    @property
+    def retain_audio_track_param(self) -> str:
+        """Soundtrack toggle Parameter name; only video inputs expose it."""
+        return PARAM_VIDEO_RETAIN_AUDIO_TRACK
 
     @property
     def group_param(self) -> str | None:
@@ -244,6 +250,9 @@ class ConditioningInput:
             strength_tooltip="Strength for the conditioning video.",
             frame_index_tooltip="Frame index in the output video where conditioning video is applied.",
             expose_retain_audio_track=config.expose_retain_audio_track,
+            retain_audio_track_tooltip=(
+                "Keep the soundtrack paired with this video reference. Turn off to use only the video frames."
+            ),
         )
 
     @classmethod
@@ -284,7 +293,7 @@ class Layout:
             if ci.expose_frame_index:
                 names.append(ci.frame_index_param)
             if ci.expose_retain_audio_track:
-                names.append(PARAM_RETAIN_AUDIO_TRACK)
+                names.append(ci.retain_audio_track_param)
             if ci.expose_strength:
                 names.append(ci.strength_param)
         return tuple(names)

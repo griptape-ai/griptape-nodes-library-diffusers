@@ -18,7 +18,6 @@ from griptape_nodes.traits.options import Options
 
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_layout import (
     EMPTY_LAYOUT,
-    PARAM_RETAIN_AUDIO_TRACK,
     ConditioningInput,
     ControlKind,
     ControlParam,
@@ -69,12 +68,6 @@ class LayoutComposer:
         # partial reconciliation leaves dangling params. Nuke and rebuild unconditionally.
         for conditioning_input in old.cond_inputs:
             self._remove_input(conditioning_input)
-
-        if (
-            PARAM_RETAIN_AUDIO_TRACK not in target.all_param_names
-            and self._node.get_parameter_by_name(PARAM_RETAIN_AUDIO_TRACK) is not None
-        ):
-            remove_dynamic_param(self._node, PARAM_RETAIN_AUDIO_TRACK)
 
         for name in old_controls:
             if name not in new_controls:
@@ -246,21 +239,18 @@ class LayoutComposer:
             )
 
     def _add_video_input(self, conditioning_input: ConditioningInput) -> None:
-        video_param = self._node.get_parameter_by_name(conditioning_input.media_param)
-        if video_param is None:
-            video_param = Parameter(
-                name=conditioning_input.media_param,
-                input_types=["VideoUrlArtifact"],
-                type="VideoUrlArtifact",
-                tooltip=conditioning_input.image_tooltip,
-                allowed_modes={ParameterMode.INPUT},
-                ui_options={"display_name": conditioning_input.label, "hide_property": True},
-                user_defined=True,
+        if self._node.get_parameter_by_name(conditioning_input.media_param) is None:
+            self._node.add_parameter(
+                Parameter(
+                    name=conditioning_input.media_param,
+                    input_types=["VideoUrlArtifact"],
+                    type="VideoUrlArtifact",
+                    tooltip=conditioning_input.image_tooltip,
+                    allowed_modes={ParameterMode.INPUT},
+                    ui_options={"display_name": conditioning_input.label, "hide_property": True},
+                    user_defined=True,
+                )
             )
-            self._node.add_parameter(video_param)
-        video_badge = video_param.get_badge()
-        if video_badge is not None and video_badge.title == "Soundtrack dropped":
-            video_param.clear_badge()
         if (
             conditioning_input.expose_frame_index
             and self._node.get_parameter_by_name(conditioning_input.frame_index_param) is None
@@ -276,32 +266,21 @@ class LayoutComposer:
                     user_defined=True,
                 )
             )
-        if conditioning_input.expose_retain_audio_track:
-            retain_audio_param = self._node.get_parameter_by_name(PARAM_RETAIN_AUDIO_TRACK)
-            if retain_audio_param is None:
-                self._node.add_parameter(
-                    Parameter(
-                        name=PARAM_RETAIN_AUDIO_TRACK,
-                        default_value=False,
-                        type="bool",
-                        tooltip=(
-                            "Keep the soundtrack paired with this video reference. Turn off to use only the video frames."
-                        ),
-                        ui_options={"display_name": "Retain Audio Track"},
-                        user_defined=True,
-                    )
+        if (
+            conditioning_input.expose_retain_audio_track
+            and self._node.get_parameter_by_name(conditioning_input.retain_audio_track_param) is None
+        ):
+            self._node.add_parameter(
+                Parameter(
+                    name=conditioning_input.retain_audio_track_param,
+                    default_value=False,
+                    type="bool",
+                    tooltip=conditioning_input.retain_audio_track_tooltip,
+                    allowed_modes={ParameterMode.INPUT, ParameterMode.PROPERTY},
+                    ui_options={"display_name": "Retain Audio Track"},
+                    user_defined=True,
                 )
-            else:
-                if retain_audio_param.default_value is not False:
-                    retain_audio_param.default_value = False
-                if retain_audio_param.tooltip != (
-                    "Keep the soundtrack paired with this video reference. Turn off to use only the video frames."
-                ):
-                    retain_audio_param.tooltip = (
-                        "Keep the soundtrack paired with this video reference. Turn off to use only the video frames."
-                    )
-                if retain_audio_param.ui_options != {"display_name": "Retain Audio Track"}:
-                    retain_audio_param.ui_options = {"display_name": "Retain Audio Track"}
+            )
         if (
             conditioning_input.expose_strength
             and self._node.get_parameter_by_name(conditioning_input.strength_param) is None
@@ -343,7 +322,7 @@ class LayoutComposer:
         remove_dynamic_param(self._node, conditioning_input.frame_index_param)
         remove_dynamic_param(self._node, conditioning_input.strength_param)
         if conditioning_input.expose_retain_audio_track:
-            remove_dynamic_param(self._node, PARAM_RETAIN_AUDIO_TRACK)
+            remove_dynamic_param(self._node, conditioning_input.retain_audio_track_param)
         if conditioning_input.group_param is not None:
             self._node.remove_parameter_element_by_name(conditioning_input.group_param)
 

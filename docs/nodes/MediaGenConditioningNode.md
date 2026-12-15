@@ -45,7 +45,7 @@ Load Image (last)  ───┴→ [Set Reference Media] ───┘
 
 For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `reference_media`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. **Retain Audio Track** is off by default. Turn it on to keep the video's soundtrack paired with its video reference.
 
-For MiniMax-H3 ref2va audio, use a separate node in audio mode and connect it to `reference_media` as well. To use audio on its own, connect an audio file or connect a video in audio mode; only its soundtrack is used. Audio needs at least one image or video alongside it, and the run allows at most 12 references in total. Each audio clip must be at least 2 seconds. All audio clips together should stay within 15 seconds, trimmed from the end like videos. Audio and video each have their own 15 seconds.
+For MiniMax-H3 ref2va audio, use a separate node in audio mode and connect it to `reference_media` as well. To use only a soundtrack, connect an audio file, or a video in audio mode; only its soundtrack is used. Audio needs at least one image or video alongside it, and the run allows at most 12 references in total. Each audio clip must be at least 2 seconds. All audio clips together should stay within 15 seconds, trimmed from the end like videos. Audio and video each have their own 15 seconds.
 
 Audio works only with MiniMax-H3 ref2va. With no pipeline connected, audio is offered too, but Generate Latent stops the run with a message if its pipeline does not accept audio.
 
@@ -93,7 +93,7 @@ Shown as **Video Frame Index**. In video mode, the frame of the output where the
 
 In video mode, how strongly the video guides the result. A value from 0.0 to 1.0, default 1.0.
 
-### retain_audio_track
+### video_retain_audio_track
 
 Shown as **Retain Audio Track** only for MiniMax-H3 ref2va videos. Off by default. Turn it on to keep the soundtrack paired with the video reference.
 

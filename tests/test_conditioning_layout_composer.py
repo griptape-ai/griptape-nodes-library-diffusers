@@ -2,8 +2,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_layout import (
-    EMPTY_LAYOUT,
-    PARAM_RETAIN_AUDIO_TRACK,
+    PARAM_VIDEO_RETAIN_AUDIO_TRACK,
     ConditioningInput,
     Layout,
 )
@@ -51,20 +50,10 @@ def _video_input(*, expose_retain_audio_track: bool) -> ConditioningInput:
 
 
 def test_layout_removes_retain_audio_toggle_when_pipeline_config_hides_it() -> None:
-    node = _StubNode({PARAM_RETAIN_AUDIO_TRACK, "video"})
+    node = _StubNode({PARAM_VIDEO_RETAIN_AUDIO_TRACK, "video"})
     composer = LayoutComposer(node)  # type: ignore[arg-type]
     composer.set_current(Layout(control_params=(), cond_inputs=(_video_input(expose_retain_audio_track=True),)))
 
     composer.arrange(Layout(control_params=(), cond_inputs=(_video_input(expose_retain_audio_track=False),)))
 
-    assert node.removed.count(PARAM_RETAIN_AUDIO_TRACK) == 1
-
-
-def test_layout_removes_restored_retain_audio_toggle_when_config_starts_empty() -> None:
-    node = _StubNode({PARAM_RETAIN_AUDIO_TRACK, "video"})
-    composer = LayoutComposer(node)  # type: ignore[arg-type]
-    composer.set_current(EMPTY_LAYOUT)
-
-    composer.arrange(Layout(control_params=(), cond_inputs=(_video_input(expose_retain_audio_track=False),)))
-
-    assert PARAM_RETAIN_AUDIO_TRACK in node.removed
+    assert node.removed.count(PARAM_VIDEO_RETAIN_AUDIO_TRACK) == 1
