@@ -5,7 +5,7 @@ import inspect
 import logging
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -72,8 +72,7 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     # Pipeline attributes that can be quantized as they load, so each component is quantized while it
     # is read instead of the whole pipeline being held at full size first. Empty means `quantization_mode`
     # is applied only after the pipeline is loaded. Every other component is quantized after the pipeline
-    # is loaded. Names are pipeline attributes, which may include components that have no override port
-    # (LTX2's `connectors`).
+    # is loaded. Names are pipeline attributes, which may include components that have no override port.
     _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset()
     # Denoiser config key to compare text-conditioning width against (None = skip).
     text_conditioning_target_dim_key: str | None = None
@@ -230,7 +229,7 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
 
     @classmethod
     def get_load_time_quantizable_slots(cls) -> frozenset[str]:
-        """Component slots that ``quantization_mode`` quantizes as they load; every other slot is quantized after load."""
+        """Component slots that ``quantization_mode`` quantizes as they load."""
         return cls._load_time_quantizable_slots
 
     @classmethod
@@ -263,6 +262,10 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         }
         kwargs: dict[str, Any] = {"quantization_config": PipelineQuantizationConfig(quant_mapping=quant_mapping)}
         device_map = load_time_device_map(quantization_mode)
+        if device_map is not None and cls.requires_device_map():
+            # "cuda" would put every component, the unquantized VAE included, on one GPU. "balanced" still
+            # places each quantized weight on a GPU before it is packed, and spreads the pipeline as it did before.
+            device_map = "balanced"
         if device_map is not None:
             kwargs["device_map"] = device_map
         return kwargs
@@ -317,6 +320,12 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         return {"base_repo_id": repo_id, "base_revision": revision}
 
     @classmethod
+    def is_prequantized_build_data(cls, build_data: dict[str, Any]) -> bool:
+        """Return whether build data points at a repository with already-quantized weights."""
+        repo_id = build_data.get("base_repo_id") or build_data.get("repo_id")
+        return isinstance(repo_id, str) and cls.is_prequantized_repo(repo_id)
+
+    @classmethod
     def is_prequantized_repo(cls, repo_id: str) -> bool:
         return False
 
@@ -342,7 +351,9 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         if build_data.get("_all_overrides"):
             return cls._build_pipeline_from_overrides_only(build_data, overrides)
         pipe = cls._build_pipeline_from_repo(build_data, overrides)
-        if cls.requires_device_map():
+        if cls.uses_device_map(
+            quantization_mode=build_data.get("_load_time_quantization_mode"), overridden_slots=overrides.keys()
+        ):
             move_components_to_mapped_devices(pipe, list(overrides))
         return pipe
 
@@ -420,3 +431,17 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         - optimize_diffusion_pipeline() should skip .to(device) and CPU offload calls
         """
         return False
+
+    @classmethod
+    def uses_device_map(cls, *, quantization_mode: str | None, overridden_slots: Collection[str] = ()) -> bool:
+        """Return True if a build loads with device_map, given the mode it quantizes with as it loads (or None).
+
+        Quantizing as the weights stream in keeps the peak at the quantized size, which is all a device map
+        was there for, so a pipeline loads without one when it quantizes a slot at load. int4 is the exception:
+        it packs on the GPU, so the pipeline keeps its device map to spread across devices. A slot supplied as an
+        override is not quantized by the pipeline, so when every quantizable slot is one, `from_pretrained`
+        gets no quantization kwargs and the device map stays. This mirrors `_load_time_quantization_kwargs`.
+        """
+        if quantization_mode not in (None, "int4") and cls._load_time_quantizable_slots - set(overridden_slots):
+            return False
+        return cls.requires_device_map()

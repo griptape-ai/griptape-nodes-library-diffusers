@@ -29,6 +29,15 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
 
+@pytest.fixture
+def ampere_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make torch report an Ampere CUDA GPU, so int4 tests do not depend on the machine's hardware."""
+    torch = pytest.importorskip("torch", reason="Fakes CUDA availability; run `make test/exec`.")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda *_args, **_kwargs: (8, 0))
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda *_args, **_kwargs: "Fake Ampere GPU")
+
+
 @pytest.fixture(autouse=True)
 def isolate_user_config() -> Generator[Path, None, None]:
     """Point the engine's user config at a temp file for the duration of each test."""

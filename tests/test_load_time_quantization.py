@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from griptape_nodes.exe_types.param_components.huggingface.huggingface_model_parameter import HuggingFaceModelParameter
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
     ComponentSourceType,
@@ -30,6 +31,9 @@ from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters
 from modular_diffusion_nodes_library.standard_parameters.ltx2_parameters import LTX2PipelineParameters
 
 MODES = sorted(LOAD_TIME_QUANTIZATION_MODES)
+PREQUANTIZED_FLUX2_REPO = "diffusers/FLUX.2-dev-bnb-4bit"
+
+pytestmark = pytest.mark.usefixtures("ampere_gpu")
 
 
 def test_every_quantization_mode_is_handled_at_load() -> None:
@@ -37,6 +41,33 @@ def test_every_quantization_mode_is_handled_at_load() -> None:
     for mode in MODES:
         assert LTX2PipelineParameters.handles_quantization_at_load(mode)
     assert not LTX2PipelineParameters.handles_quantization_at_load("None")
+
+
+@pytest.fixture
+def uncached_models_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resolve any selected model to a fixed revision, so a test needs no model in the local cache."""
+
+    def get_repo_revision(self: HuggingFaceModelParameter) -> tuple[str, str]:
+        repo_id, _ = self._key_to_repo_revision(self._node.get_parameter_value(self._parameter_name))  # noqa: SLF001
+        return repo_id, "test-revision"
+
+    monkeypatch.setattr(
+        HuggingFaceModelParameter, "list_repo_revisions", lambda self: [(PREQUANTIZED_FLUX2_REPO, "test-revision")]
+    )
+    monkeypatch.setattr(HuggingFaceModelParameter, "get_repo_revision", get_repo_revision)
+
+
+@pytest.mark.usefixtures("uncached_models_resolve")
+def test_prequantized_pipeline_never_uses_load_time_quantization() -> None:
+    node = LatentDiffusionPipelineBuilderNode(name="builder")
+    node.set_parameter_value("provider", "Flux2")
+    node.set_parameter_value("memory_optimization_strategy", "Manual")
+    node.set_parameter_value("quantization_mode", "int8")
+
+    artifact = node.build_pipeline_artifact()
+    assert artifact is not None
+    assert "_load_time_quantization_mode" not in artifact.build_data
+    assert artifact.is_prequantized
 
 
 def test_a_pipeline_type_without_declared_slots_is_never_quantized_at_load() -> None:
@@ -61,9 +92,22 @@ def test_manual_quantization_is_done_at_load_and_the_rest_after_build(mode: str)
     assert not artifact.is_prequantized
     step = artifact._optimize_step(is_reuse=False)  # noqa: SLF001
     assert step._optimization_kwargs["quantization_mode"] == mode  # noqa: SLF001
-    # vae, audio_vae and vocoder are not skipped, so the post-load pass quantizes them.
-    assert step._skip_quantization_components == ["connectors", "text_encoder", "transformer"]  # noqa: SLF001
+    # Components already quantized at load are recognised by the post-load pass, not listed for it to skip.
+    assert step._skip_quantization_components == []  # noqa: SLF001
     assert not artifact.supports_layerwise_casting
+
+
+@pytest.mark.usefixtures("uncached_models_resolve")
+def test_quantization_at_load_is_not_enabled_for_prequantized_flux2_repo() -> None:
+    node = LatentDiffusionPipelineBuilderNode(name="builder")
+    node.set_parameter_value("provider", "Flux2")
+    node.set_parameter_value("memory_optimization_strategy", "Manual")
+    node.set_parameter_value("quantization_mode", "int8")
+    node.params.pipeline_type_parameters.pipeline_type_pipeline_params.is_prequantized = lambda: True
+
+    artifact = node.build_pipeline_artifact()
+    assert artifact is not None
+    assert "_load_time_quantization_mode" not in artifact.build_data
 
 
 @pytest.mark.parametrize(("mode", "strategy"), [("None", "Manual"), *[(mode, "Automatic") for mode in MODES]])
@@ -92,7 +136,7 @@ def test_no_quantization_requested_adds_no_kwargs() -> None:
 def test_each_slot_gets_the_config_of_its_own_library(mode: str) -> None:
     quant_mapping = _kwargs({"_load_time_quantization_mode": mode}, {})["quantization_config"].quant_mapping
 
-    assert sorted(quant_mapping) == ["connectors", "text_encoder", "transformer"]
+    assert sorted(quant_mapping) == ["connectors", "duration_head", "prompt_enhancer", "text_encoder", "transformer"]
     assert type(quant_mapping["text_encoder"]).__module__.startswith("transformers")
     assert type(quant_mapping["transformer"]).__module__.startswith("diffusers")
     assert type(quant_mapping["connectors"]).__module__.startswith("diffusers")
@@ -103,11 +147,13 @@ def test_an_overridden_slot_is_not_quantized_by_the_pipeline() -> None:
         "quantization_config"
     ].quant_mapping
 
-    assert sorted(quant_mapping) == ["connectors", "text_encoder"]
+    assert sorted(quant_mapping) == ["connectors", "duration_head", "prompt_enhancer", "text_encoder"]
 
 
 def test_an_empty_slot_list_must_not_become_quantize_everything() -> None:
-    all_overridden = dict.fromkeys(("transformer", "text_encoder", "connectors"), object())
+    all_overridden = dict.fromkeys(
+        ("transformer", "text_encoder", "connectors", "duration_head", "prompt_enhancer"), object()
+    )
 
     assert _kwargs({"_load_time_quantization_mode": "int4"}, all_overridden) == {}
 
@@ -141,6 +187,13 @@ def test_declared_slots_are_pipeline_components() -> None:
     components, _ = pipeline_cls._get_signature_keys(pipeline_cls)  # noqa: SLF001  # type: ignore[reportAttributeAccessIssue]
 
     assert LTX2PipelineParameters._load_time_quantizable_slots <= set(components)  # noqa: SLF001
+    assert LTX2PipelineParameters.get_load_time_quantizable_slots() == {
+        "connectors",
+        "duration_head",
+        "prompt_enhancer",
+        "text_encoder",
+        "transformer",
+    }
 
 
 class _FakeComponent:
@@ -265,3 +318,63 @@ def test_int4_without_a_gpu_is_refused_with_a_way_out(monkeypatch: pytest.Monkey
 
     with pytest.raises(RuntimeError, match=r"int4 quantization runs on a CUDA GPU.*Try int8 or fp8"):
         load_time_device_map("int4")
+
+
+def test_quantize_loaded_component_leaves_a_parameterless_component_alone() -> None:
+    pytest.importorskip("torchao", reason="Quantizes with torchao; run `make test/exec`.")
+    import torch
+
+    from modular_diffusion_nodes_library.component_loading.load_time_quantization import quantize_loaded_component
+
+    component = torch.nn.Module()
+    quantize_loaded_component(component, "int8")
+
+    assert not hasattr(component, "hf_quantizer")
+
+
+def test_quantize_loaded_component_skips_one_that_is_already_quantized() -> None:
+    pytest.importorskip("torchao", reason="Quantizes with torchao; run `make test/exec`.")
+    import torch
+    from diffusers.configuration_utils import ConfigMixin, register_to_config
+    from diffusers.models.modeling_utils import ModelMixin
+
+    from modular_diffusion_nodes_library.component_loading.load_time_quantization import quantize_loaded_component
+
+    class Tiny(ModelMixin, ConfigMixin):
+        @register_to_config
+        def __init__(self) -> None:
+            super().__init__()
+            self.proj_in = torch.nn.Linear(128, 128, dtype=torch.bfloat16)
+
+    component = Tiny()
+    quantize_loaded_component(component, "int8")
+    quantized_weight = component.proj_in.weight
+
+    quantize_loaded_component(component, "int8")
+
+    assert component.proj_in.weight is quantized_weight
+
+
+def test_quantize_loaded_component_quantizes_one_a_load_attached_a_quantizer_to_but_left_unquantized() -> None:
+    pytest.importorskip("torchao", reason="Quantizes with torchao; run `make test/exec`.")
+    import torch
+    from diffusers.configuration_utils import ConfigMixin, register_to_config
+    from diffusers.models.modeling_utils import ModelMixin
+
+    from modular_diffusion_nodes_library.component_loading.load_time_quantization import quantize_loaded_component
+
+    class Tiny(ModelMixin, ConfigMixin):
+        @register_to_config
+        def __init__(self) -> None:
+            super().__init__()
+            self.proj_in = torch.nn.Linear(128, 128, dtype=torch.bfloat16)
+
+    # A `balanced` device map leaves a component too big for the GPU on the CPU, and the torchao quantizer skips
+    # the weights of a component it offloads while still attaching itself.
+    component: Any = Tiny()
+    component.hf_quantizer = object()
+    assert type(component.proj_in.weight).__name__ == "Parameter"
+
+    quantize_loaded_component(component, "int8")
+
+    assert type(component.proj_in.weight).__name__ == "Int8Tensor"

@@ -27,7 +27,9 @@ class LTX2PipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         "tokenizer",
         "scheduler",
     ]
-    _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset({"transformer", "text_encoder", "connectors"})
+    _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset(
+        {"transformer", "text_encoder", "connectors", "prompt_enhancer", "duration_head"}
+    )
     _repo_ids: ClassVar[list[str]] = [
         "dg845/LTX-2.3-Diffusers",
         "dg845/LTX-2.3-Distilled-Diffusers",

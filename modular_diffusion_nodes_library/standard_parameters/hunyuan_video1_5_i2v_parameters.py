@@ -37,6 +37,10 @@ class HunyuanVideo15ImageToVideoPipelineParameters(ModularDiffusionPipelineTypeP
         "scheduler",
     ]
 
+    _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset(
+        {"transformer", "text_encoder", "text_encoder_2", "image_encoder"}
+    )
+
     def __init__(self, node: BaseNode, *, list_all_models: bool = False):
         super().__init__(node)
         self._model_repo_parameter = ConnectableHuggingFaceRepoParameter(
@@ -90,11 +94,18 @@ class HunyuanVideo15ImageToVideoPipelineParameters(ModularDiffusionPipelineTypeP
         import torch  # type: ignore[reportMissingImports]
 
         repo_id = build_data["base_repo_id"]
-        return diffusers.HunyuanVideo15ImageToVideoPipeline.from_pretrained(  # type: ignore[reportAttributeAccessIssue]
+        pipeline_cls = diffusers.HunyuanVideo15ImageToVideoPipeline  # type: ignore[reportPrivateImportUsage]
+        quantization_kwargs = cls._load_time_quantization_kwargs(build_data, overrides, pipeline_cls=pipeline_cls)
+        load_kwargs: dict[str, Any] = {}
+        if not quantization_kwargs:
+            # int8/fp8 quantizing at load replaces the device map; int4 keeps it (see `_load_time_quantization_kwargs`).
+            load_kwargs["device_map"] = "balanced"
+        return pipeline_cls.from_pretrained(  # type: ignore[reportAttributeAccessIssue]
             pretrained_model_name_or_path=repo_id,
             revision=build_data["revision"],
             torch_dtype=torch.bfloat16,
             local_files_only=True,
-            device_map="balanced",
+            **load_kwargs,
             **overrides,
+            **quantization_kwargs,
         )

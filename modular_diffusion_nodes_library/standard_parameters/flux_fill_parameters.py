@@ -19,3 +19,7 @@ class FluxFillPipelineParameters(FluxPipelineParameters):
         "tokenizer_2",
         "scheduler",
     ]
+
+    _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset(
+        {"transformer", "text_encoder", "text_encoder_2"}
+    )

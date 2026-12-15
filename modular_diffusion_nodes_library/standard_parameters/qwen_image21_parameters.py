@@ -19,6 +19,7 @@ class QwenImage21PipelineParameters(ModularDiffusionPipelineTypePipelineParamete
     _pipeline_cls_path = "diffusers:QwenImage21Pipeline"
     _repo_ids: ClassVar[list[str]] = ["Qwen/Qwen-Image-2.1", "Qwen/Qwen-Image-2.1-Turbo"]
     _component_slots: ClassVar[list[str]] = ["transformer", "vae", "text_encoder", "scheduler"]
+    _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset({"transformer", "text_encoder"})
     text_conditioning_target_dim_key = "context_in_dim"
     latent_packing_ratio = 1
 
@@ -64,10 +65,12 @@ class QwenImage21PipelineParameters(ModularDiffusionPipelineTypePipelineParamete
     ) -> diffusers.QwenImage21Pipeline:  # type: ignore[reportAttributeAccessIssue]
         import torch  # type: ignore[reportMissingImports]
 
-        return cls.pipeline_cls().from_pretrained(  # type: ignore[reportAttributeAccessIssue]
+        pipeline_cls = cls.pipeline_cls()
+        return pipeline_cls.from_pretrained(  # type: ignore[reportAttributeAccessIssue]
             pretrained_model_name_or_path=build_data["base_repo_id"],
             revision=build_data["base_revision"],
             torch_dtype=torch.bfloat16,
             local_files_only=True,
             **overrides,
+            **cls._load_time_quantization_kwargs(build_data, overrides, pipeline_cls=pipeline_cls),
         )

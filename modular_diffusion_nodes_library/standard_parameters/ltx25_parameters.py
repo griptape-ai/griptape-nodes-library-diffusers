@@ -39,12 +39,21 @@ class _LTX25PipelineParametersBase(LTX2PipelineParameters):
         )
 
         if "transformer" not in overrides:
+            quantization_kwargs = {}
+            quantization_mode = build_data.get("_load_time_quantization_mode")
+            if quantization_mode is not None:
+                from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
+                    load_time_quantization_kwargs,
+                )
+
+                quantization_kwargs = load_time_quantization_kwargs(quantization_mode, LTX2VideoTransformer3DModel)
             overrides["transformer"] = LTX2VideoTransformer3DModel.from_pretrained(
                 pretrained_model_name_or_path=build_data["base_repo_id"],
                 subfolder=build_data["transformer_subfolder"],
                 revision=build_data["base_revision"],
                 torch_dtype=torch.bfloat16,
                 local_files_only=True,
+                **quantization_kwargs,
             )
         return super()._build_pipeline_from_repo(build_data, overrides)
 
