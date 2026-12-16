@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from modular_diffusion_nodes_library.component_loading.load_time_quantization import quantize_loaded_component
 from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import (
+    is_gguf_quantizer_component,
     iter_pipe_components,
     quantization_method,
 )
@@ -449,6 +450,7 @@ def _automatic_optimize_diffusion_pipeline(  # noqa: C901 PLR0911 PLR0912 PLR091
                 logger.info("Sufficient memory after model cpu offload")
                 return
         elif hasattr(pipe, "enable_sequential_cpu_offload"):
+            _raise_if_gguf_with_sequential_offload(pipe)
             logger.info("Enabling sequential cpu offload")
             pipe.enable_sequential_cpu_offload()
             _log_memory_info(pipe, device)
@@ -487,6 +489,24 @@ def _automatic_optimize_diffusion_pipeline(  # noqa: C901 PLR0911 PLR0912 PLR091
         # Intentionally not calling pipe.to(device) here when memory is insufficient
         # to avoid potential OOM errors
     return
+
+
+def _raise_if_gguf_with_sequential_offload(pipe: DiffusionPipeline) -> None:
+    """Sequential offload cannot move GGUF-quantized modules, so refuse before its hooks are installed."""
+    gguf_slots = sorted(
+        name for name, component in iter_pipe_components(pipe) if is_gguf_quantizer_component(component)
+    )
+    if not gguf_slots:
+        return
+
+    slots = ", ".join(gguf_slots)
+    msg = (
+        "Attempted to enable Sequential CPU offload. "
+        f"Failed because GGUF weights are loaded in ({slots}) and sequential offload cannot move "
+        "GGUF-quantized modules. Set CPU Offload to 'Model' or 'None' instead, or load those "
+        "components as unquantized weights."
+    )
+    raise ValueError(msg)
 
 
 def _manual_optimize_diffusion_pipeline(  # noqa: C901 PLR0912 PLR0913
@@ -540,6 +560,7 @@ def _manual_optimize_diffusion_pipeline(  # noqa: C901 PLR0912 PLR0913
 
     if cpu_offload_strategy == "Sequential":
         if hasattr(pipe, "enable_sequential_cpu_offload"):
+            _raise_if_gguf_with_sequential_offload(pipe)
             logger.info("Enabling sequential cpu offload")
             pipe.enable_sequential_cpu_offload()
         else:
