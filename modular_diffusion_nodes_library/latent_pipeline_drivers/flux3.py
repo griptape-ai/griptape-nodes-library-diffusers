@@ -153,7 +153,7 @@ def _make_callback_denoise_step(
             if self.force_fully_denoised:
                 components.scheduler.sigmas[end] = 0.0
             unpack_block = Flux3UnpackLatentsStep()
-            with self.progress_bar(total=end - begin) as progress_bar:
+            with self.progress_bar(total=end - begin) as progress_bar:  # pyright: ignore[reportCallIssue]
                 for step_index in range(begin, end):
                     timestep = block_state.timesteps[step_index]
                     components, block_state = cast(
