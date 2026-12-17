@@ -100,7 +100,7 @@ Optional overrides on the base class:
 #### Modular pipeline loading
 
 For a Diffusers `ModularPipeline`, subclass
-[`DiffusersModularPipelineParameters`](../modular_diffusion_nodes_library/parameters/diffusers_modular_pipeline_parameters.py)
+[`DiffusersModularPipelineParameters`](../../modular_diffusion_nodes_library/parameters/diffusers_modular_pipeline_parameters.py)
 and implement `_build_modular_pipeline(build_data, overrides)`. Unlike in a classic pipeline type,
 the overrides arrive there not yet loaded; `add_overrides` loads them in step 6. Declare
 `_component_slots` for the editor and `supported_workflows` for the runtime block graph. Build data
@@ -109,7 +109,7 @@ must contain `base_repo_id` and the selected `revision` or `base_revision`.
 `ModularPipeline.from_pretrained` loads no weights and takes no overrides, so
 `_build_modular_pipeline` loads the components itself. The steps every modular pipeline needs are
 functions in
-[`modular_pipeline_loading.py`](../modular_diffusion_nodes_library/component_loading/modular_pipeline_loading.py).
+[`modular_pipeline_loading.py`](../../modular_diffusion_nodes_library/component_loading/modular_pipeline_loading.py).
 Call them in this order:
 
 1. `open_modular_pipeline` reads the pipeline's blocks and component specs. To adjust optional
@@ -131,13 +131,14 @@ Call them in this order:
     - `load_component` for the usual case. Extra keyword arguments go to the component's
         `from_pretrained(...)`, e.g. `dtype=torch.float32`.
     - Your own code when `from_pretrained(...)` is not enough, e.g. Flux3's quantised transformer needs
-        `from_single_file(...)`. Register the result with `pipe.update_components(...)`.
+        `from_single_file(...)`. Register the result with `pipe.update_components(...)`. Flux3 loads it
+        before the loop, so a variant file that does not load fails before the repository's components.
 8. `finish_modular_pipeline` checks that every required component loaded and lets the
     `ComponentsManager` place them.
 
-[`minimax_h3_parameters.py`](../modular_diffusion_nodes_library/standard_parameters/minimax_h3_parameters.py)
+[`minimax_h3_parameters.py`](../../modular_diffusion_nodes_library/standard_parameters/minimax_h3_parameters.py)
 is the shortest example and
-[`flux3_parameters.py`](../modular_diffusion_nodes_library/standard_parameters/flux3_parameters.py)
+[`flux3_parameters.py`](../../modular_diffusion_nodes_library/standard_parameters/flux3_parameters.py)
 the fullest.
 
 Where a pending component loads from:

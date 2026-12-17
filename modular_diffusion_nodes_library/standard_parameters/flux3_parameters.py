@@ -171,14 +171,15 @@ class _Flux3ModularPipelineParameters(DiffusersModularPipelineParameters):
             dtypes=dtypes,
             context=cls._materialize_context(build_data),
         )
+        if variant and "transformer" in pending:
+            # Before the repository's components, so a variant file that does not load fails before they are read.
+            transformer = cls._load_variant_transformer(
+                build_data["variant_weights_path"], pending.pop("transformer"), dtypes.get("transformer", dtype)
+            )
+            pipe.update_components(transformer=transformer)
         for name, location in pending.items():
             component_dtype = dtypes.get(name, dtype)
-            if name == "transformer" and variant:
-                transformer = cls._load_variant_transformer(
-                    build_data["variant_weights_path"], location, component_dtype
-                )
-                pipe.update_components(transformer=transformer)
-            elif name in PROMPT_UPSAMPLER_COMPONENTS:
+            if name in PROMPT_UPSAMPLER_COMPONENTS:
                 upsampler_location = ComponentLocation(
                     repo=build_data["prompt_upsampler_repo_id"],
                     subfolder="",

@@ -9,7 +9,7 @@ The transformer is the part of a diffusion model that actually makes the image o
 
 The transformer is the main neural network inside a diffusion model. A neural network is a fixed arrangement of calculations. Its behavior comes from the numbers it learned in training. The transformer takes a noisy latent and your encoded prompt and produces a slightly cleaner latent. It does this once per step, for every step of a run, so it is where most of a run's time goes. The [VAE](what-is-a-vae.md) and the [text encoder](what-is-a-text-encoder.md) only translate at either end.
 
-Stable Diffusion XL, and the Stable Diffusion 1.x and 2.x models before it, use a different design for this network, called a **UNet**. It does the same job. In the nodes, each [pipeline type](how-pipelines-work.md#what-build-pipeline-decides) has either a Transformer port or a UNet port, never both. In this library only the Stable Diffusion XL pipeline type has a UNet port. The other pipeline types that have override ports use a Transformer port.
+Stable Diffusion XL, and the Stable Diffusion 1.x and 2.x models before it, use a different design for this network, called a **UNet**. It does the same job. In the nodes, each [pipeline type](how-pipelines-work.md#what-build-pipeline-decides) has either a Transformer port or a UNet port, never both. In this library only the Stable Diffusion XL pipeline type has a UNet port. The other pipeline types that have override ports use a Transformer port, which MiniMax-H3 reference-to-video calls Reference Transformer.
 
 ```text
 noisy latent + prompt numbers ──transformer (or UNet)──▶ cleaner latent   (repeated each step)

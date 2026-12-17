@@ -12,7 +12,7 @@ You have a particular model file or folder, such as a GGUF [transformer](../guid
 ## What it needs
 
 - Weights already on your machine. Nothing is downloaded. For a Hugging Face repo, download it first in Model Manager. See [Hugging Face and Diffusers](../guides/hugging-face-and-diffusers.md).
-- A component override port on Build Pipeline that fits the chosen component. A loader for a kind of component can also feed the numbered ports of that kind, such as Text Encoder 2 or Transformer 2. A `VAE` loader also feeds the Audio VAE port.
+- A component override port on Build Pipeline that fits the chosen component. A loader for a kind of component can also feed the numbered ports of that kind, such as Text Encoder 2 or Transformer 2. A `VAE` loader also feeds the Audio VAE port, and a `Transformer` loader feeds the Reference Transformer port of MiniMax-H3 reference-to-video.
 
 ## Where it fits
 

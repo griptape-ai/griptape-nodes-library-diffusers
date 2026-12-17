@@ -24,12 +24,16 @@ def diffusers_module() -> Any:
 
 
 def flux3_pipeline(prompt_upsampler_components: Sequence[str]) -> FakeModularPipeline:
-    """Flux3's components, with the prompt upsampler's in their own sub-block as in Diffusers."""
-    core = ["transformer", "vae", "text_encoder", "tokenizer", "image_processor", "scheduler", "guider"]
+    """Flux3's components in Diffusers' order, with the prompt upsampler's in their own sub-block first.
+
+    In that order the transformer comes after the prompt upsampler and the text encoder, so a test can
+    tell whether a variant transformer loads before them.
+    """
+    core = ["text_encoder", "tokenizer", "transformer", "scheduler", "guider", "vae", "image_processor"]
     upsampler = list(prompt_upsampler_components)
     return FakeModularPipeline(
-        [component_spec(name, pretrained_model_name_or_path=FLUX3_BASE_REPO) for name in [*core, *upsampler]],
-        sub_blocks={"core": core, "prompt_upsampler": upsampler},
+        [component_spec(name, pretrained_model_name_or_path=FLUX3_BASE_REPO) for name in [*upsampler, *core]],
+        sub_blocks={"prompt_upsampler": upsampler, "core": core},
         workflows={
             "text2image": ["core", "prompt_upsampler"],
             "image_conditioned": ["core", "prompt_upsampler"],
@@ -92,6 +96,12 @@ def test_loader_loads_or_omits_prompt_upsampler_and_quantized_transformer(
     result = Flux3PipelineParameters._build_modular_pipeline(build_data, overrides)
 
     assert result is pipeline
+    # Overrides are registered first, then a variant transformer, before anything loads from a repository.
+    registered = [event for event in pipeline.events if event.startswith("register:")]
+    first = [f"register:{override_slot}"] if override_slot is not None else []
+    if variant and override_slot != "transformer":
+        first.append("register:transformer")
+    assert registered[: len(first)] == first
     # Components fetched from a repo, as opposed to overrides and the single-file transformer.
     loaded = {name: c for name, c in pipeline.components.items() if isinstance(c, FakeComponent)}
     assert all(component.load_kwargs["local_files_only"] is True for component in loaded.values())

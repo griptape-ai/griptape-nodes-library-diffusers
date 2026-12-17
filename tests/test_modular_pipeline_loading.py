@@ -250,7 +250,7 @@ H3_BUILD_CASES = [
     ],
     *[
         ("MiniMaxH3Ref2VAPipelineParameters", "transformer_ref", "transformer", slot)
-        for slot in [None, *H3_SHARED_SLOTS]
+        for slot in [None, "transformer_ref", *H3_SHARED_SLOTS]
     ],
 ]
 
@@ -315,6 +315,10 @@ def test_h3_repository_build_loads_only_missing_workflow_components(
     )
 
     assert result is pipeline
+    if override_slot is not None:
+        # Overrides are registered before anything loads from the repository.
+        registered = [event for event in pipeline.events if event.startswith("register:")]
+        assert registered[0] == f"register:{override_slot}"
     assert pipeline.processor is processor
     assert getattr(pipeline, other_denoiser) is None
     for name in dict.fromkeys([denoiser, *params_cls.get_component_slots()]):

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import ComponentArtifact, MaterializeContext
 
@@ -32,15 +32,20 @@ class ComponentLocation:
     variant: str | None = None
 
 
-def open_modular_pipeline(
-    pipeline_cls: type, repo_id: str, revision: str | None
-) -> tuple[ModularPipeline, ComponentsManager]:
+class OpenedModularPipeline(NamedTuple):
+    """What `open_modular_pipeline` returns: the pipeline, and the components manager that places its components."""
+
+    pipe: ModularPipeline
+    manager: ComponentsManager
+
+
+def open_modular_pipeline(pipeline_cls: type, repo_id: str, revision: str | None) -> OpenedModularPipeline:
     """Read the pipeline's blocks and component specs from the repository. No weights load here."""
     from diffusers.modular_pipelines.components_manager import ComponentsManager
 
     manager = ComponentsManager()
     pipe = pipeline_cls.from_pretrained(repo_id, revision=revision, components_manager=manager, local_files_only=True)
-    return pipe, manager
+    return OpenedModularPipeline(pipe, manager)
 
 
 def required_component_names(pipe: ModularPipeline, workflows: Iterable[str] = ()) -> list[str]:

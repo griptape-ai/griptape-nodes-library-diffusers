@@ -394,7 +394,7 @@ def _check_vae_denoiser(
 
 
 def _find_denoiser_slot(pipeline_params_cls: type | None) -> str | None:
-    """Return ``'transformer'`` or ``'unet'`` depending on which the pipeline type declares.
+    """Return ``'transformer'``, ``'transformer_ref'`` or ``'unet'`` depending on which the pipeline type declares.
 
     Reads the declared slots instead of the pipeline's ``__init__`` signature, which would need
     diffusers. `tests/test_component_slots.py` checks the two against each other, but only under
@@ -403,10 +403,9 @@ def _find_denoiser_slot(pipeline_params_cls: type | None) -> str | None:
     if pipeline_params_cls is None:
         return None
     slots = pipeline_params_cls._component_slots  # noqa: SLF001
-    if "transformer" in slots:
-        return "transformer"
-    if "unet" in slots:
-        return "unet"
+    for slot in ("transformer", "transformer_ref", "unet"):
+        if slot in slots:
+            return slot
     return None
 
 

@@ -11,12 +11,15 @@ from typing import Any
 import pytest
 
 
-@pytest.mark.parametrize("family", ["flux3", "h3"])
+@pytest.mark.parametrize("family", ["flux3", "h3", "h3-ref2va"])
 @pytest.mark.parametrize("compatible", [False, True])
 def test_modular_override_compatibility_uses_architecture_metadata(family: str, compatible: bool) -> None:
     from modular_diffusion_nodes_library.component_loading import component_compatibility as module
     from modular_diffusion_nodes_library.standard_parameters.flux3_parameters import Flux3PipelineParameters
     from modular_diffusion_nodes_library.standard_parameters.minimax_h3_parameters import MiniMaxH3PipelineParameters
+    from modular_diffusion_nodes_library.standard_parameters.minimax_h3_ref2va_parameters import (
+        MiniMaxH3Ref2VAPipelineParameters,
+    )
 
     if family == "flux3":
         params_cls = Flux3PipelineParameters
@@ -30,11 +33,15 @@ def test_modular_override_compatibility_uses_architecture_metadata(family: str, 
         }
     else:
         params_cls = MiniMaxH3PipelineParameters
+        denoiser_slot = "transformer"
+        if family == "h3-ref2va":
+            params_cls = MiniMaxH3Ref2VAPipelineParameters
+            denoiser_slot = "transformer_ref"
         audio_channels = 8
         if compatible:
             audio_channels = 16
         configs = {
-            "transformer": {"in_channels": 64, "audio_in_channels": 16, "text_dim": 224},
+            denoiser_slot: {"in_channels": 64, "audio_in_channels": 16, "text_dim": 224},
             "vae": {"latent_channels": 64},
             "audio_vae": {"latent_channels": audio_channels},
             "text_encoder": {"hidden_size": 224},
