@@ -3,10 +3,6 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from modular_diffusion_nodes_library.component_loading.modular_pipeline_loader import (
-    ModularPipelineLoader,
-    ModularPipelineLoadOptions,
-)
 from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (
     ModularDiffusionPipelineTypePipelineParameters,
 )
@@ -16,36 +12,41 @@ if TYPE_CHECKING:
 
 
 class DiffusersModularPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
-    """Integrate repository component loading without changing classic pipeline dispatch."""
+    """A pipeline type whose pipeline class is a Diffusers `ModularPipeline`.
+
+    A subclass loads its components in `_build_modular_pipeline`, with the shared steps in
+    `component_loading/modular_pipeline_loading.py`.
+    """
 
     supported_workflows: ClassVar[tuple[str, ...]] = ()
 
     @classmethod
     def supports_build_from_overrides_only(cls) -> bool:
-        """The loader always starts from the base repository's blocks, so overrides alone cannot build one."""
+        """Loading always starts from the base repository's blocks, so overrides alone cannot build one."""
         return False
 
     @classmethod
+    def build_pipeline_from_build_data(cls, build_data: dict[str, Any]) -> ModularPipeline:
+        # The overrides are passed on as they are. `_build_modular_pipeline` loads them after its own
+        # checks, in the data type the pipeline declares for each component.
+        return cls._build_modular_pipeline(build_data, build_data.get("_component_overrides", {}))
+
+    @classmethod
     @abstractmethod
-    def get_modular_load_options(cls, build_data: dict[str, Any]) -> ModularPipelineLoadOptions:
+    def _build_modular_pipeline(cls, build_data: dict[str, Any], overrides: dict[str, Any]) -> ModularPipeline:
+        """Load the pipeline from the base repository, with `overrides` in place of its own components.
+
+        Unlike `_build_pipeline_from_repo` in a classic pipeline type, which receives loaded
+        overrides, this receives them not yet loaded, as `ComponentArtifact`s. Pass them to
+        `add_overrides`, which loads them.
+        """
         raise NotImplementedError
 
     @classmethod
-    def build_pipeline_from_build_data(cls, build_data: dict[str, Any]) -> ModularPipeline:
-        return cls._load_modular_pipeline(build_data)
-
-    @classmethod
     def _build_pipeline_from_repo(cls, build_data: dict[str, Any], overrides: dict[str, Any]) -> ModularPipeline:
-        return cls._load_modular_pipeline({**build_data, "_component_overrides": overrides})
-
-    @classmethod
-    def _load_modular_pipeline(cls, build_data: dict[str, Any]) -> ModularPipeline:
-        loader = ModularPipelineLoader(
-            pipeline_cls=cls.pipeline_cls(), options=cls.get_modular_load_options(build_data)
+        """Not used: `build_pipeline_from_build_data` calls `_build_modular_pipeline` instead."""
+        msg = (
+            f"Attempted to build {cls.pipeline_name()} with _build_pipeline_from_repo. "
+            "Failed because a modular pipeline type is built with _build_modular_pipeline."
         )
-        return loader.from_pretrained(
-            build_data["base_repo_id"],
-            revision=build_data.get("base_revision") or build_data.get("revision"),
-            overrides=build_data.get("_component_overrides", {}),
-            materialize_context=cls._materialize_context(build_data),
-        )
+        raise NotImplementedError(msg)

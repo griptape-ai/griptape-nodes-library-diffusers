@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from griptape_nodes.exe_types.node_types import BaseNode
 
-from modular_diffusion_nodes_library.component_loading.modular_pipeline_loader import (
-    ComponentLoadContext,
-    ModularPipelineLoadOptions,
+from modular_diffusion_nodes_library.component_loading.modular_pipeline_loading import (
+    add_overrides,
+    finish_modular_pipeline,
+    load_component,
+    open_modular_pipeline,
+    pending_component_locations,
+    register_disk_backed_component,
+    required_component_names,
 )
 from modular_diffusion_nodes_library.parameters.connectable_huggingface_repo_parameter import (
     ConnectableHuggingFaceRepoParameter,
@@ -17,6 +22,11 @@ from modular_diffusion_nodes_library.parameters.diffusers_modular_pipeline_param
     DiffusersModularPipelineParameters,
 )
 from modular_diffusion_nodes_library.utils.torch_utils import get_best_device
+
+if TYPE_CHECKING:
+    from diffusers.modular_pipelines.modular_pipeline import ModularPipeline
+
+    from modular_diffusion_nodes_library.utils.disk_backed_offload import DiskBackedComponent
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
@@ -81,24 +91,54 @@ class MiniMaxH3PipelineParameters(DiffusersModularPipelineParameters):
         return {"base_repo_id": repo_id, "revision": revision}
 
     @classmethod
-    def get_modular_load_options(cls, build_data: dict[str, Any]) -> ModularPipelineLoadOptions:
+    def _build_modular_pipeline(cls, build_data: dict[str, Any], overrides: dict[str, Any]) -> ModularPipeline:
         import torch  # type: ignore[reportMissingImports]
 
-        def load_processor(context: ComponentLoadContext) -> Any:
-            if not isinstance(context.source, str):
-                raise ValueError(
-                    f"Attempted to load the MiniMax processor. Failed with invalid source {context.source!r}."
-                )
-            return cls._load_processor(context.source, context.revision)
+        repo_id = build_data["base_repo_id"]
+        revision = build_data.get("base_revision") or build_data.get("revision")
+        dtype = torch.bfloat16
 
-        return ModularPipelineLoadOptions(
-            workflows=(cls._workflow,),
-            dtype=torch.bfloat16,
-            component_loaders={"processor": load_processor},
+        pipe, manager = open_modular_pipeline(cls.pipeline_cls(), repo_id, revision)
+        required = required_component_names(pipe, (cls._workflow,))
+        pending = pending_component_locations(pipe, required, overrides, base_repo=repo_id, base_revision=revision)
+
+        # Before anything loads weights: registering reads only the component's config, so a missing
+        # text encoder fails here.
+        disk_backed: dict[str, DiskBackedComponent] = {}
+        for name in sorted(cls._disk_backed_component_names):
+            if name not in required:
+                # Without this, a mistyped name would load the component into RAM like any other.
+                raise ValueError(
+                    f"Attempted to build {cls.pipeline_name()}. Failed because disk-backed component "
+                    f"'{name}' is not declared by workflow '{cls._workflow}'."
+                )
+            # An overridden component is not pending, so it stays in RAM like every other override.
+            if name in pending:
+                disk_backed[name] = register_disk_backed_component(pipe, name, pending.pop(name), dtype=dtype)
+
+        add_overrides(pipe, cls.pipeline_cls(), overrides, dtype=dtype, context=cls._materialize_context(build_data))
+        for name, location in pending.items():
+            if name == "processor":
+                # `_load_processor` takes one repository name, while Diffusers types a spec's repository
+                # as a name or a list.
+                if not isinstance(location.repo, str):
+                    raise ValueError(
+                        f"Attempted to load the MiniMax processor. Failed with invalid source {location.repo!r}."
+                    )
+                pipe.update_components(processor=cls._load_processor(location.repo, location.revision))
+            else:
+                load_component(pipe, name, location, dtype=dtype)
+
+        finish_modular_pipeline(
+            pipe,
+            manager,
+            required,
+            repo_id=repo_id,
             device=get_best_device(),
             memory_reserve_margin=AUTO_CPU_OFFLOAD_MEMORY_RESERVE_MARGIN,
-            disk_backed_components=cls._disk_backed_component_names,
+            disk_backed=disk_backed,
         )
+        return pipe
 
     @staticmethod
     def _load_processor(source: str, revision: str | None) -> Any:

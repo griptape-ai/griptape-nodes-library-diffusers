@@ -60,26 +60,22 @@ def isolate_user_config() -> Generator[Path, None, None]:
 
 
 @pytest.fixture
-def loader_environment(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """A `ModularPipelineLoader` factory over `tests/fake_modular_pipeline.py`.
+def modular_pipeline_environment(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """A fake pipeline class, components manager and disk-backed offload over `tests/fake_modular_pipeline.py`.
 
-    The loader's pipeline class returns `env.pipeline`, by default `loader_test_pipeline()`. Replace it,
-    for example with `env.make_pipeline(...)`, before loading to change the components.
+    `env.pipeline_cls.from_pretrained` returns `env.pipeline`, by default `loading_test_pipeline()`. Replace
+    it, for example with `env.make_pipeline(...)`, before loading to change the components.
     """
     pytest.importorskip("diffusers")
-    from modular_diffusion_nodes_library.component_loading.modular_pipeline_loader import (
-        ModularPipelineLoader,
-        ModularPipelineLoadOptions,
-    )
     from tests.fake_modular_pipeline import (
         BASE_REPO,
         FakeComponentsManager,
-        loader_test_pipeline,
+        loading_test_pipeline,
         patch_components_manager,
         record_disk_backed_offload,
     )
 
-    env = SimpleNamespace(pipeline=loader_test_pipeline(), make_pipeline=loader_test_pipeline)
+    env = SimpleNamespace(pipeline=loading_test_pipeline(), make_pipeline=loading_test_pipeline)
 
     class PipelineClass:
         @classmethod
@@ -88,11 +84,7 @@ def loader_environment(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             assert kwargs["local_files_only"] is True
             return env.pipeline
 
-    def make_loader(**options: Any) -> ModularPipelineLoader:
-        return ModularPipelineLoader(pipeline_cls=PipelineClass, options=ModularPipelineLoadOptions(**options))
-
     patch_components_manager(monkeypatch, lambda: FakeComponentsManager(env.pipeline.events))
-    env.make_loader = make_loader
     env.pipeline_cls = PipelineClass
     env.disk_backed_offload = record_disk_backed_offload(monkeypatch, lambda: env.pipeline.events)
     return env

@@ -1,6 +1,6 @@
-"""A stand-in for Diffusers' `ModularPipeline`, shared by the modular loader tests.
+"""A stand-in for Diffusers' `ModularPipeline`, shared by the modular pipeline loading tests.
 
-Each loader test used to carry its own stub, and the stubs drifted from Diffusers in ways that hid
+Each of those tests used to carry its own stub, and the stubs drifted from Diffusers in ways that hid
 bugs: a spec mutated through `get_component_spec` stayed mutated. Where this fake does more than
 record calls, it copies Diffusers 0.42:
 
@@ -77,7 +77,7 @@ class FakeBlocks:
 
 
 class FakeModularPipeline:
-    """Records what the loader registers, in order, in `events`."""
+    """Records what is registered on it, in order, in `events`."""
 
     def __init__(
         self,
@@ -132,8 +132,8 @@ class FakeModularPipeline:
             setattr(self, name, component)
 
 
-def loader_test_pipeline(**specs: ComponentSpec) -> FakeModularPipeline:
-    """The default pipeline for loader tests; pass specs by name to replace or add components.
+def loading_test_pipeline(**specs: ComponentSpec) -> FakeModularPipeline:
+    """The default pipeline for the loading tests; pass specs by name to replace or add components.
 
     Workflow "active" runs the "denoise" and "decode" sub-blocks, so "unused" is never required.
     """
@@ -154,7 +154,7 @@ def loader_test_pipeline(**specs: ComponentSpec) -> FakeModularPipeline:
 
 
 class FakeComponentsManager:
-    """Appends "offload" to the pipeline's events when the loader enables CPU offload."""
+    """Appends "offload" to the pipeline's events when CPU offload is enabled."""
 
     def __init__(self, events: list[str]) -> None:
         self._events = events
@@ -168,7 +168,7 @@ class FakeComponentsManager:
 def patch_components_manager(
     monkeypatch: pytest.MonkeyPatch, make_manager: Callable[[], FakeComponentsManager]
 ) -> None:
-    """Make the loader's `ComponentsManager()` call `make_manager` instead."""
+    """Make the `ComponentsManager()` call in `open_modular_pipeline` call `make_manager` instead."""
     # Diffusers evaluates its `ComponentsManager | None` annotations when this module is first imported,
     # and a function cannot stand in for the class there, so import it before patching.
     import diffusers.modular_pipelines.modular_pipeline  # noqa: F401
@@ -177,7 +177,7 @@ def patch_components_manager(
 
 
 class DiskBackedOffloadRecorder:
-    """Stands in for `utils/disk_backed_offload.py`, so a loader test needs no checkpoint on disk.
+    """Stands in for `utils/disk_backed_offload.py`, so a test needs no checkpoint on disk.
 
     `described` holds what each disk-backed component would be reloaded from, as (repo, subfolder,
     revision, dtype). `enabled` holds the arguments of each `enable_disk_backed_offload` call.
@@ -210,7 +210,7 @@ class DiskBackedOffloadRecorder:
 def record_disk_backed_offload(
     monkeypatch: pytest.MonkeyPatch, events: Callable[[], list[str]]
 ) -> DiskBackedOffloadRecorder:
-    """Replace the three functions the loader calls for a disk-backed component with a recorder."""
+    """Replace the three functions called for a disk-backed component with a recorder."""
     from modular_diffusion_nodes_library.utils import disk_backed_offload
 
     recorder = DiskBackedOffloadRecorder(events)
@@ -220,7 +220,7 @@ def record_disk_backed_offload(
 
 
 def install_components_manager(monkeypatch: pytest.MonkeyPatch, pipeline: FakeModularPipeline) -> FakeComponentsManager:
-    """Make the loader's `ComponentsManager()` return a fake that reports into `pipeline.events`."""
+    """Make `open_modular_pipeline` get a fake manager that reports into `pipeline.events`."""
     manager = FakeComponentsManager(pipeline.events)
     patch_components_manager(monkeypatch, lambda: manager)
     return manager

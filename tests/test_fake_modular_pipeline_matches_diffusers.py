@@ -1,9 +1,9 @@
 """Pin `tests/fake_modular_pipeline.py` to the Diffusers behaviour it stands in for.
 
-The loader tests run against the fake, so they are only as good as its imitation. Each case here runs
+The modular pipeline loading tests run against the fake, so they are only as good as its imitation. Each case here runs
 the same probe on a real Flux3 modular pipeline with no weights and on the fake built with the same
 components, and fails when the two disagree. That happens after an edit to the fake, or after a
-Diffusers bump that changes behaviour the loader relies on.
+Diffusers bump that changes behaviour `component_loading/modular_pipeline_loading.py` relies on.
 
 If Flux3's blocks gain or lose a component, the component probes fail: update the layout below.
 """
@@ -58,7 +58,7 @@ def blocks_is_a_copy(pipeline: Any) -> bool:
 
 
 def registers_a_component_loaded_through_its_spec(pipeline: Any) -> list[Any]:
-    """What the loader does per default component: load the pipeline's own spec from a repo, then register it.
+    """What `load_component` does: load the pipeline's own spec from a repo, then register it.
 
     The spec stores no repo here, so this also covers a component the pipeline's index names no repo for.
     """

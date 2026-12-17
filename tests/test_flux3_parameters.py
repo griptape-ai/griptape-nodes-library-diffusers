@@ -89,10 +89,10 @@ def test_loader_loads_or_omits_prompt_upsampler_and_quantized_transformer(
     overrides: dict[str, Any] = {}
     if override_slot is not None:
         overrides[override_slot] = object()
-    result = Flux3PipelineParameters._build_pipeline_from_repo(build_data, overrides)
+    result = Flux3PipelineParameters._build_modular_pipeline(build_data, overrides)
 
     assert result is pipeline
-    # Components the loader fetched from a repo, as opposed to overrides and the single-file transformer.
+    # Components fetched from a repo, as opposed to overrides and the single-file transformer.
     loaded = {name: c for name, c in pipeline.components.items() if isinstance(c, FakeComponent)}
     assert all(component.load_kwargs["local_files_only"] is True for component in loaded.values())
     with_mistral_fix = [name for name, component in loaded.items() if "fix_mistral_regex" in component.load_kwargs]
@@ -134,6 +134,49 @@ def test_loader_loads_or_omits_prompt_upsampler_and_quantized_transformer(
     assert all(component.source == FLUX3_BASE_REPO for component in base_components)
     assert all(component.load_kwargs["revision"] == "base-revision" for component in base_components)
     assert ("prompt_upsampler" in pipeline.blocks.sub_blocks) is upsampler_selected
+
+
+def test_unsupported_fp8r_fails_before_an_override_or_any_weights_load(
+    monkeypatch: pytest.MonkeyPatch, diffusers_module: Any
+) -> None:
+    from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
+        ComponentSourceType,
+        ModelComponentArtifact,
+    )
+    from modular_diffusion_nodes_library.standard_parameters.flux3_parameters import (
+        PROMPT_UPSAMPLER_COMPONENTS,
+        Flux3PipelineParameters,
+    )
+
+    def reject(device: Any) -> None:
+        raise RuntimeError("unsupported backend")
+
+    pipeline = flux3_pipeline(PROMPT_UPSAMPLER_COMPONENTS)
+    install_components_manager(monkeypatch, pipeline)
+    monkeypatch.setattr(
+        diffusers_module.ModularPipeline, "from_pretrained", classmethod(lambda cls, *args, **kwargs: pipeline)
+    )
+    monkeypatch.setattr(
+        "modular_diffusion_nodes_library.standard_parameters.flux3_parameters.get_best_device", lambda: "cpu"
+    )
+    monkeypatch.setattr(
+        "modular_diffusion_nodes_library.standard_parameters.flux3_parameters.require_fp8r_support", reject
+    )
+    monkeypatch.setattr(ModelComponentArtifact, "materialize", lambda *args, **kwargs: pytest.fail("weights loaded"))
+    override = ModelComponentArtifact(source_type=ComponentSourceType.LOCAL_DIR, component="vae", file_path="/unused")
+    build_data = {
+        "base_repo_id": FLUX3_BASE_REPO,
+        "variant": "fp8r",
+        "variant_weights_path": "/cache/snapshots/base-revision/variants/fp8r/model.safetensors",
+        "revision": "base-revision",
+        "prompt_upsampler_repo_id": None,
+        "prompt_upsampler_revision": None,
+    }
+
+    with pytest.raises(RuntimeError, match="unsupported backend"):
+        Flux3PipelineParameters._build_modular_pipeline(build_data, {"vae": override})
+
+    assert pipeline.events == []
 
 
 def test_prompt_upsampler_picker_offers_none_and_downloadable_repo(

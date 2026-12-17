@@ -101,54 +101,60 @@ Optional overrides on the base class:
 
 For a Diffusers `ModularPipeline`, subclass
 [`DiffusersModularPipelineParameters`](../modular_diffusion_nodes_library/parameters/diffusers_modular_pipeline_parameters.py)
-and implement `get_modular_load_options(build_data)`, returning `ModularPipelineLoadOptions`.
-Keep the classic parameter base unchanged. Declare `_component_slots` for the editor and
-`supported_workflows` for the runtime block graph. Build data must contain `base_repo_id` and
-the selected `revision` or `base_revision`.
+and implement `_build_modular_pipeline(build_data, overrides)`. Unlike in a classic pipeline type,
+the overrides arrive there not yet loaded; `add_overrides` loads them in step 6. Declare
+`_component_slots` for the editor and `supported_workflows` for the runtime block graph. Build data
+must contain `base_repo_id` and the selected `revision` or `base_revision`.
 
-The composed
-[`ModularPipelineLoader`](../modular_diffusion_nodes_library/component_loading/modular_pipeline_loader.py)
-resolves pending components, completes preflight validation before any weights load, registers
-overrides, loads custom components and missing defaults, checks completeness, then applies placement.
-An explicit override skips its default loader and validator.
+`ModularPipeline.from_pretrained` loads no weights and takes no overrides, so
+`_build_modular_pipeline` loads the components itself. The steps every modular pipeline needs are
+functions in
+[`modular_pipeline_loading.py`](../modular_diffusion_nodes_library/component_loading/modular_pipeline_loading.py).
+Call them in this order:
 
-Where a default component loads from:
+1. `open_modular_pipeline` reads the pipeline's blocks and component specs. To adjust optional
+    processing steps, do it right after this call, e.g. Flux3 removes its prompt-expansion step when
+    disabled.
+2. `required_component_names` lists the components of the workflows you select.
+3. `pending_component_locations` rejects an override the workflows do not use, and returns the
+    components that still have to load from a repository, each with a `ComponentLocation` saying
+    where from. An overridden component is not pending, so the steps below never load it from the
+    repository.
+4. Run any check that must fail before weights load, e.g. whether the GPU supports FP8.
+5. `register_disk_backed_component` for each pending component that is kept on disk and reloaded each
+    time it runs instead of being parked in RAM, e.g. MiniMax-H3's 62 GB text encoder. It reads only
+    the component's config, so a missing checkpoint fails here, before any weights load. Take the
+    component out of the pending ones, so step 7 does not load it.
+6. `add_overrides` registers the overrides. Pass `dtypes` when a component needs its own data type,
+    e.g. `{"vae": torch.float32}`, so an override of it loads in that type too.
+7. Loop over the remaining pending components and load each one:
+    - `load_component` for the usual case. Extra keyword arguments go to the component's
+        `from_pretrained(...)`, e.g. `dtype=torch.float32`.
+    - Your own code when `from_pretrained(...)` is not enough, e.g. Flux3's quantised transformer needs
+        `from_single_file(...)`. Register the result with `pipe.update_components(...)`.
+8. `finish_modular_pipeline` checks that every required component loaded and lets the
+    `ComponentsManager` place them.
+
+[`minimax_h3_parameters.py`](../modular_diffusion_nodes_library/standard_parameters/minimax_h3_parameters.py)
+is the shortest example and
+[`flux3_parameters.py`](../modular_diffusion_nodes_library/standard_parameters/flux3_parameters.py)
+the fullest.
+
+Where a pending component loads from:
 
 - If the pipeline's index names no repository for it, it loads from the base repository.
 - A component in the base repository uses the base revision selected on the node.
 - A component in another repository uses the revision from its index entry.
-- The variant from the index entry is kept while the repository is unchanged.
-- If `component_options` points a component at a different repository, the index entry's
-    revision and variant are dropped, because they belong to the old repository. Pass new
-    ones in `component_options` if you need them.
+- The subfolder and variant come from the index entry.
+- To load a component from a different repository, pass `load_component` your own
+    `ComponentLocation`. It replaces the index entry completely: a revision or variant you leave out
+    is not used.
 
-If a default component fails to load, the build stops with the original error.
+If a component fails to load, the build stops with the original error.
 
-Choose these options according to what your model needs:
-
-- `component_options`: kwargs forwarded through `ComponentSpec.load(...)` to the component's
-    `from_pretrained(...)`, e.g. `{"vae": {"dtype": torch.float32}}`. Custom loaders receive them in
-    `context.options` instead. `pretrained_model_name_or_path`, `subfolder`, `revision` and `variant`
-    here replace where the component loads from. An override of the component loads in its `dtype`
-    too; the other options do not apply to an override.
-- `component_validators`: checks before loading weights, e.g. whether the GPU supports FP8.
-- `component_loaders`: custom loading functions when `from_pretrained(...)` is not enough,
-    e.g. Flux3's quantised transformer needs `from_single_file(...)`.
-- `prepare_pipeline`: adjust optional processing steps before choosing components,
-    e.g. remove Flux3's prompt-expansion step when disabled.
-- `disk_backed_components`: components kept on disk and reloaded each time they run instead of
-    being parked in RAM, e.g. MiniMax-H3's 62 GB text encoder. An overridden one stays in RAM.
-
-Validators and loaders receive a `ComponentLoadContext` containing the component's name, source,
-subfolder, revision, variant and loading arguments. `prepare_pipeline` receives the pipeline itself.
-
-Do not put `names`, `workflow`, `components_manager` or `local_files_only` in `component_options`.
-
-Select workflows through `ModularPipelineLoadOptions.workflows`.
-
-The loader sets `_manages_runtime_optimisation = True` so the optimiser does not move models,
-replace CPU offloading or quantise/cast weights again. Attention/VAE slicing, VAE tiling and CUDA
-settings still follow the normal optimisation settings where supported.
+`finish_modular_pipeline` sets `_manages_runtime_optimisation = True` so the optimiser does not move
+models, replace CPU offloading or quantise/cast weights again. Attention/VAE slicing, VAE tiling and
+CUDA settings still follow the normal optimisation settings where supported.
 
 ### Step 3 — Runtime Parameters (UI on the generate node)
 

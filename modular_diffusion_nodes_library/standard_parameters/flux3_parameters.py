@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from griptape_nodes.exe_types.node_types import BaseNode
 
-from modular_diffusion_nodes_library.component_loading.modular_pipeline_loader import (
-    ComponentLoadContext,
-    ModularPipelineLoadOptions,
+from modular_diffusion_nodes_library.component_loading.modular_pipeline_loading import (
+    ComponentLocation,
+    add_overrides,
+    finish_modular_pipeline,
+    load_component,
+    open_modular_pipeline,
+    pending_component_locations,
+    required_component_names,
 )
 from modular_diffusion_nodes_library.misc.bfl_fp8 import require_fp8r_support
 from modular_diffusion_nodes_library.parameters.connectable_huggingface_repo_parameter import (
@@ -18,6 +23,9 @@ from modular_diffusion_nodes_library.parameters.diffusers_modular_pipeline_param
     DiffusersModularPipelineParameters,
 )
 from modular_diffusion_nodes_library.utils.torch_utils import get_best_device
+
+if TYPE_CHECKING:
+    from diffusers.modular_pipelines.modular_pipeline import ModularPipeline
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
 PROMPT_UPSAMPLER_NONE = "Disabled"
@@ -136,66 +144,85 @@ class _Flux3ModularPipelineParameters(DiffusersModularPipelineParameters):
         return not self._model_repo_parameter._has_transformer_override()
 
     @classmethod
-    def get_modular_load_options(cls, build_data: dict[str, Any]) -> ModularPipelineLoadOptions:
+    def _build_modular_pipeline(cls, build_data: dict[str, Any], overrides: dict[str, Any]) -> ModularPipeline:
         import torch  # type: ignore[reportMissingImports]
 
         device = get_best_device()
-        upsampler_selected = build_data.get("prompt_upsampler_repo_id") is not None
-        component_options: dict[str, dict[str, Any]] = {
-            "vae": {"dtype": torch.float32},
-            "tokenizer": {"fix_mistral_regex": True},
-        }
-        if upsampler_selected:
-            for name in PROMPT_UPSAMPLER_COMPONENTS:
-                component_options[name] = {
-                    "pretrained_model_name_or_path": build_data["prompt_upsampler_repo_id"],
-                    "subfolder": "",
-                    "revision": build_data.get("prompt_upsampler_revision"),
-                }
+        repo_id = build_data["base_repo_id"]
+        revision = build_data.get("base_revision") or build_data.get("revision")
+        variant = build_data.get("variant")
+        dtype = torch.bfloat16
+        # One entry covers both the repository's own VAE and an override of it.
+        dtypes = {"vae": torch.float32}
 
-        def prepare(pipe: Any) -> None:
-            if not upsampler_selected:
-                pipe._blocks.sub_blocks.pop("prompt_upsampler", None)
-            else:
-                missing = sorted(set(PROMPT_UPSAMPLER_COMPONENTS) - set(pipe.components))
-                if missing:
-                    raise ValueError(
-                        f"Attempted to load the {cls.pipeline_name()} prompt upsampler. Failed because "
-                        f"the pinned Diffusers component specs do not include {missing}."
-                    )
-
-        def validate_variant(_context: ComponentLoadContext) -> None:
+        pipe, manager = open_modular_pipeline(cls.pipeline_cls(), repo_id, revision)
+        cls._select_prompt_upsampler(pipe, enabled=build_data.get("prompt_upsampler_repo_id") is not None)
+        required = required_component_names(pipe, cls.supported_workflows)
+        pending = pending_component_locations(pipe, required, overrides, base_repo=repo_id, base_revision=revision)
+        if variant == "fp8r" and "transformer" in pending:
+            # Checked here so an unsupported GPU fails before any weights load.
             require_fp8r_support(device)
 
-        def load_variant(context: ComponentLoadContext) -> Any:
-            from diffusers.models.transformers.transformer_flux3 import Flux3Transformer2DModel
-            from diffusers.quantizers.quantization_config import BFLQuantizationConfig
+        add_overrides(
+            pipe,
+            cls.pipeline_cls(),
+            overrides,
+            dtype=dtype,
+            dtypes=dtypes,
+            context=cls._materialize_context(build_data),
+        )
+        for name, location in pending.items():
+            component_dtype = dtypes.get(name, dtype)
+            if name == "transformer" and variant:
+                transformer = cls._load_variant_transformer(
+                    build_data["variant_weights_path"], location, component_dtype
+                )
+                pipe.update_components(transformer=transformer)
+            elif name in PROMPT_UPSAMPLER_COMPONENTS:
+                upsampler_location = ComponentLocation(
+                    repo=build_data["prompt_upsampler_repo_id"],
+                    subfolder="",
+                    revision=build_data.get("prompt_upsampler_revision"),
+                )
+                load_component(pipe, name, upsampler_location, dtype=component_dtype)
+            elif name == "tokenizer":
+                load_component(pipe, name, location, dtype=component_dtype, fix_mistral_regex=True)
+            else:
+                load_component(pipe, name, location, dtype=component_dtype)
 
-            return Flux3Transformer2DModel.from_single_file(
-                build_data["variant_weights_path"],
-                config=context.source,
-                config_revision=context.revision,
-                subfolder=context.subfolder,
-                quantization_config=BFLQuantizationConfig(compute_dtype=context.options["dtype"]),
-                dtype=context.options["dtype"],
-                local_files_only=True,
-            )
+        finish_modular_pipeline(pipe, manager, required, repo_id=repo_id, device=device, memory_reserve_margin="12GB")
+        return pipe
 
-        component_validators = {}
-        if build_data.get("variant") == "fp8r":
-            component_validators["transformer"] = validate_variant
-        component_loaders = {}
-        if build_data.get("variant"):
-            component_loaders["transformer"] = load_variant
-        return ModularPipelineLoadOptions(
-            workflows=cls.supported_workflows,
-            dtype=torch.bfloat16,
-            component_options=component_options,
-            component_validators=component_validators,
-            component_loaders=component_loaders,
-            prepare_pipeline=prepare,
-            device=device,
-            memory_reserve_margin="12GB",
+    @classmethod
+    def _select_prompt_upsampler(cls, pipe: Any, *, enabled: bool) -> None:
+        """Remove the prompt-upsampler step when it is disabled, so its components are not required.
+
+        When it is enabled, raise if the pinned Diffusers does not declare the upsampler's components.
+        """
+        if not enabled:
+            pipe._blocks.sub_blocks.pop("prompt_upsampler", None)
+        else:
+            missing = sorted(set(PROMPT_UPSAMPLER_COMPONENTS) - set(pipe.components))
+            if missing:
+                raise ValueError(
+                    f"Attempted to load the {cls.pipeline_name()} prompt upsampler. Failed because "
+                    f"the pinned Diffusers component specs do not include {missing}."
+                )
+
+    @staticmethod
+    def _load_variant_transformer(weights_path: str, config_location: ComponentLocation, dtype: Any) -> Any:
+        """Load a quantised transformer variant from its single file, with its config from `config_location`."""
+        from diffusers.models.transformers.transformer_flux3 import Flux3Transformer2DModel
+        from diffusers.quantizers.quantization_config import BFLQuantizationConfig
+
+        return Flux3Transformer2DModel.from_single_file(
+            weights_path,
+            config=config_location.repo,
+            config_revision=config_location.revision,
+            subfolder=config_location.subfolder,
+            quantization_config=BFLQuantizationConfig(compute_dtype=dtype),
+            dtype=dtype,
+            local_files_only=True,
         )
 
 

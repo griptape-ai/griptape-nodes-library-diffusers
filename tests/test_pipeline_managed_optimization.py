@@ -1,4 +1,4 @@
-"""Post-load optimization of a pipeline whose loader owns placement and weights."""
+"""Post-load optimization of a pipeline that manages its own placement and weights."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 
 @pytest.mark.parametrize("strategy", ["Manual", "Automatic"])
 @pytest.mark.parametrize("offload", ["None", "Model", "Sequential"])
-def test_loader_owned_placement_preserves_memory_options(
+def test_pipeline_managed_placement_preserves_memory_options(
     monkeypatch: pytest.MonkeyPatch, strategy: str, offload: str
 ) -> None:
     torch = pytest.importorskip("torch")
@@ -19,7 +19,7 @@ def test_loader_owned_placement_preserves_memory_options(
     events: list[str] = []
 
     def forbidden(*args: Any, **kwargs: Any) -> None:
-        pytest.fail("Loader-owned placement or weights were modified")
+        pytest.fail("Placement or weights the pipeline manages were modified")
 
     pipe: Any = SimpleNamespace(
         _manages_runtime_optimisation=True,
@@ -54,9 +54,14 @@ def test_loader_owned_placement_preserves_memory_options(
 
 
 @pytest.fixture
-def flux3_vae_override(loader_environment: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Any:
+def flux3_vae_override(modular_pipeline_environment: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Any:
     torch = pytest.importorskip("torch")
     diffusers = pytest.importorskip("diffusers")
+    from modular_diffusion_nodes_library.component_loading.modular_pipeline_loading import (
+        add_overrides,
+        finish_modular_pipeline,
+        open_modular_pipeline,
+    )
     from modular_diffusion_nodes_library.utils import pipeline_utils
 
     vae = diffusers.AutoencoderKLFlux2(
@@ -67,8 +72,11 @@ def flux3_vae_override(loader_environment: SimpleNamespace, monkeypatch: pytest.
         sample_size=64,
         mid_block_add_attention=False,
     )
-    pipe = loader_environment.make_loader(workflows=("active",), device="cpu").from_pretrained(
-        "org/base", overrides={"transformer": object(), "vae": vae}
+    pipeline_cls = modular_pipeline_environment.pipeline_cls
+    pipe, manager = open_modular_pipeline(pipeline_cls, "org/base", None)
+    add_overrides(pipe, pipeline_cls, {"transformer": object(), "vae": vae}, dtype=torch.bfloat16)
+    finish_modular_pipeline(
+        pipe, manager, ["transformer", "vae"], repo_id="org/base", device="cpu", memory_reserve_margin="12GB"
     )
     assert pipe.vae is vae
     monkeypatch.setattr(pipeline_utils, "get_best_device", lambda: torch.device("cpu"))
