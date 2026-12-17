@@ -1378,6 +1378,7 @@
     "workflows/templates/Minimax-H3-Ref2va.py",
     "workflows/templates/QwenImage21Panorama.py",
     "workflows/templates/WireRemoval-VideoInpainting.py",
-    "workflows/templates/Faceswap-LTX2_5Ripple.py"
+    "workflows/templates/Faceswap-LTX2_5Ripple.py",
+    "workflows/templates/BackgroundEdit-VideoMaskedDenoising-LTX2.py"
   ]
 }
