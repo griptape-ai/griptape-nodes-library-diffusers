@@ -197,7 +197,7 @@ class StableDiffusionXLLatentPipelineDriver(LatentPipelineDriver):
                 noise_artifact.to_torch(),
                 source_shape=latent.source_shape,
                 upstream=latent,
-                meta=noise_artifact.meta,
+                meta=noise_artifact.metadata[self.driver_namespace],
             )
 
         device, dtype = self._get_device_and_type()
