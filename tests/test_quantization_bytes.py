@@ -58,6 +58,23 @@ def test_quantization_estimate_keeps_excluded_proj_out_at_stored_width() -> None
     assert estimated == expected
 
 
+class _LanguageModelHeadModule(torch.nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.linear = torch.nn.Linear(4, 2, bias=True, dtype=torch.bfloat16, device="meta")
+        self.lm_head = torch.nn.Linear(4, 2, bias=False, dtype=torch.bfloat16, device="meta")
+
+
+def test_quantization_estimate_keeps_excluded_lm_head_at_stored_width() -> None:
+    module = _LanguageModelHeadModule()
+
+    total_weight_bytes = sum(parameter.numel() * parameter.element_size() for parameter in module.parameters())
+    estimated = estimate_component_weight_bytes(module, quantization_mode="int8", total_weight_bytes=total_weight_bytes)
+    expected = module.linear.weight.numel() + module.linear.bias.numel() * 2 + module.lm_head.weight.numel() * 2
+
+    assert estimated == expected
+
+
 def test_int4_quantization_resolves_to_half_a_byte() -> None:
     effective = resolve_effective_bytes_per_element(
         2.0,

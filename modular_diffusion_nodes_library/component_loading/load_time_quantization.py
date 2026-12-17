@@ -20,7 +20,7 @@ from typing import Any
 LOAD_TIME_QUANTIZATION_MODES = frozenset({"fp8", "int8", "int4"})
 
 #: Modules left unquantized, matched on the last part of their name.
-_EXCLUDED_MODULES = ["proj_out"]
+_EXCLUDED_MODULES = ["proj_out", "lm_head"]
 
 #: int4 weights are quantized in groups, so a layer whose input width is not a multiple of this stays as it is.
 _INT4_GROUP_SIZE = 128
