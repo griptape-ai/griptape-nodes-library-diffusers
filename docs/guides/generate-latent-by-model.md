@@ -43,7 +43,7 @@ To rework an existing video, turn `add_noise` on and feed an encoded video laten
 
 Each video and each audio clip must be at least 2 seconds long. In the prompt, call images `<Picture 1>`, `<Picture 2>` and so on, videos `<Video 1>` and so on, and audio clips `<Audio 1>` and so on, each numbered from 1. **Retain Audio Track** is off by default on Set Reference Media. Turn it on to keep a video's soundtrack paired with its video reference. The result always gets a new soundtrack.
 
-If the videos add up to more than 15 seconds, they are trimmed from the end. The last video is shortened if it can stay at least 2 seconds long, and otherwise it is dropped. The audio clips get their own 15 seconds and are trimmed the same way. What was cut is shown as a warning on the node (**Reference Video Duration** or **Reference Audio Duration**) and written to the log.
+If the videos add up to more than 15 seconds, they are trimmed from the end. The last video is shortened if it can stay at least 2 seconds long, and otherwise it is dropped. The audio clips get their own 15 seconds and are trimmed the same way. What was cut is shown in the **Reference Duration** warning on the node, which lists video and audio trims separately, and is written to the log.
 
 `reference_image_short_edge` defaults to 2048 and sets the shorter side of the image references in pixels. It does not change the output size. The memory estimate does not count the extra data the reference images add, so it can show less than the real use.
 
