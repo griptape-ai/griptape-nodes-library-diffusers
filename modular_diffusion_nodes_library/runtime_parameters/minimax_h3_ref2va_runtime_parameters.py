@@ -66,7 +66,10 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
                 "keeps a video's soundtrack paired with its video reference. Standalone audio clips remain separate "
                 "references.\n\n"
                 "In your prompt, refer to images as `<Picture i>`, videos as `<Video k>` and audio clips as "
-                "`<Audio j>`."
+                "`<Audio j>`. Audio numbers are shared: each video with **Retain Audio Track** on and a soundtrack "
+                "takes the next `<Audio j>` first, in video order, and standalone clips continue the count. For "
+                "example, Video 1 with Retain Audio Track on plus one audio clip makes Video 1's soundtrack "
+                "`<Audio 1>` and the clip `<Audio 2>`."
             ),
         )
         self._duration_warning = ParameterMessage(
@@ -86,7 +89,8 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
                 type="str",
                 tooltip=(
                     "The prompt to guide generation. Refer to image references as `<Picture i>`, video "
-                    "references as `<Video k>` and audio references as `<Audio j>`."
+                    "references as `<Video k>` and audio references as `<Audio j>`. A video with Retain Audio "
+                    "Track on takes an `<Audio j>` number before standalone audio clips."
                 ),
             )
         )
