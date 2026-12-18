@@ -366,7 +366,7 @@ class _MiniMaxH3CallbackDenoiseStep(MiniMaxH3DenoiseLoopWrapper):
         components.scheduler.set_begin_index(begin)
         components.audio_scheduler.set_begin_index(begin)
 
-        with self.progress_bar(total=len(block_state.timesteps)) as progress_bar:
+        with self.progress_bar(total=len(block_state.timesteps)) as progress_bar:  # pyright: ignore[reportCallIssue]
             for i, t in enumerate(block_state.timesteps):
                 components, block_state = cast(Any, self.loop_step(components, block_state, i=i, t=t))
                 progress_bar.update()
