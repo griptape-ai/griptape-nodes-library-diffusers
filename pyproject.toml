@@ -26,7 +26,7 @@ dependencies = [
 exec = [
     "accelerate>=1.6.0",
     "av>=14.0.0",
-    "diffusers==0.42.0",
+    "diffusers==0.43.0",
     "imageio[ffmpeg]>=2.37.2",
     "numpy>=2.2.4",
     "opencv-python>=4.11.0.86",

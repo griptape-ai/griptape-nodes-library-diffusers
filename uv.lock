@@ -365,7 +365,7 @@ wheels = [
 
 [[package]]
 name = "diffusers"
-version = "0.42.0"
+version = "0.43.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "filelock" },
@@ -377,9 +377,9 @@ dependencies = [
     { name = "requests" },
     { name = "safetensors" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8d/21/b09591f038b86bf1f5147c4cac12cd36052d8055a1c64797bb1760a4a44c/diffusers-0.42.0.tar.gz", hash = "sha256:e29c723d84251465743a515803a5bbd4e760ea9e9c1ebd4315f3b104d0c25bbe", size = 5264326, upload-time = "2026-10-23T15:36:11.037Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/70/73/5c04831659fc448c7cba0cc12b99c1dfed69c3069f93159589c91cee6840/diffusers-0.43.0.tar.gz", hash = "sha256:09b997c0e3ec775caf0604313613f7b64513dae1d54a9a083a4f2112072e539c", size = 5389433, upload-time = "2026-11-12T05:18:33.725Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ac/ac/08dca462b503e8c16099af647401c2548cbe2c4fbafd487ff3265fa57385/diffusers-0.42.0-py3-none-any.whl", hash = "sha256:c409b893156c895dde5b7fe410a014f6b94bf7caa1b96360e43a335c762674f4", size = 6354874, upload-time = "2026-10-23T15:36:08.334Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/11/c07b85f2de44a3b554531e8f6d227082faf4cbd2715b0d35fbe64ae202be/diffusers-0.43.0-py3-none-any.whl", hash = "sha256:8afb8ff1b09d693854de0412d8bdc94fc9e6e6e4efefb2386c616f64a4dc9ac6", size = 6518637, upload-time = "2026-11-12T05:18:31.328Z" },
 ]
 
 [[package]]
@@ -695,7 +695,7 @@ requires-dist = [
     { name = "accelerate", marker = "extra == 'exec'", specifier = ">=1.6.0" },
     { name = "av", marker = "extra == 'exec'", specifier = ">=14.0.0" },
     { name = "bitsandbytes", marker = "(platform_machine != 'x86_64' and extra == 'exec') or (sys_platform != 'darwin' and extra == 'exec')", specifier = ">=0.50.0" },
-    { name = "diffusers", marker = "extra == 'exec'", specifier = "==0.42.0" },
+    { name = "diffusers", marker = "extra == 'exec'", specifier = "==0.43.0" },
     { name = "ftfy", marker = "extra == 'exec'", specifier = ">=6.3.1" },
     { name = "gguf", marker = "extra == 'exec'", specifier = ">=0.10.0" },
     { name = "griptape", extras = ["loaders-image"], specifier = ">=1.9.4" },
