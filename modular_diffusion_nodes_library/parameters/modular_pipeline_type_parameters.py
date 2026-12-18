@@ -20,6 +20,7 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
 from modular_diffusion_nodes_library.component_loading.component_slots import ALLOWED_COMPONENT_SLOTS
 from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
     LOAD_TIME_QUANTIZATION_MODES,
+    QuantizationOptions,
     load_time_device_map,
     load_time_quantization_config,
 )
@@ -74,6 +75,7 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     # is applied only after the pipeline is loaded. Every other component is quantized after the pipeline
     # is loaded. Names are pipeline attributes, which may include components that have no override port.
     _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset()
+    _quantization_options: ClassVar[QuantizationOptions] = QuantizationOptions()
     # Denoiser config key to compare text-conditioning width against (None = skip).
     text_conditioning_target_dim_key: str | None = None
     # Channel multiplier from packing latents into spatial patches (1 = no packing).
@@ -221,6 +223,7 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
             model_types=model_types_for_pipeline(cls.pipeline_name()),
             quantization_mode=build_data.get("_load_time_quantization_mode"),
             quantizable_slots=cls._load_time_quantizable_slots,
+            quantization_options=cls._quantization_options,
         )
         return {
             slot: artifact.materialize(pipeline_cls=pipeline_cls, slot=slot, context=context)
@@ -231,6 +234,11 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
     def get_load_time_quantizable_slots(cls) -> frozenset[str]:
         """Component slots that ``quantization_mode`` quantizes as they load."""
         return cls._load_time_quantizable_slots
+
+    @classmethod
+    def get_quantization_options(cls) -> QuantizationOptions:
+        """This pipeline type's ``quantization_mode`` tuning, for load-time and after-load quantization alike."""
+        return cls._quantization_options
 
     @classmethod
     def handles_quantization_at_load(cls, quantization_mode: str) -> bool:
@@ -257,7 +265,9 @@ class ModularDiffusionPipelineTypePipelineParameters(ABC):
         from diffusers import PipelineQuantizationConfig  # type: ignore[reportMissingImports]
 
         quant_mapping = {
-            slot: load_time_quantization_config(quantization_mode, get_loadable_component_class(pipeline_cls, slot))
+            slot: load_time_quantization_config(
+                quantization_mode, get_loadable_component_class(pipeline_cls, slot), cls._quantization_options
+            )
             for slot in slots
         }
         kwargs: dict[str, Any] = {"quantization_config": PipelineQuantizationConfig(quant_mapping=quant_mapping)}

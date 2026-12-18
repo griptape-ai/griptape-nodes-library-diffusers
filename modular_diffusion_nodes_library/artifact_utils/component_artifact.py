@@ -31,7 +31,10 @@ from modular_diffusion_nodes_library.component_loading.config_resolver import (
     resolve_hf_repo_config_subfolder,
     try_load_json_dict,
 )
-from modular_diffusion_nodes_library.component_loading.load_time_quantization import load_time_quantization_kwargs
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
+    QuantizationOptions,
+    load_time_quantization_kwargs,
+)
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
     get_component_class,
     get_loadable_component_class,
@@ -135,6 +138,8 @@ class MaterializeContext:
     quantization_mode: str | None = None
     #: The slots ``quantization_mode`` covers. A component in any other slot is loaded as it is.
     quantizable_slots: frozenset[str] = frozenset()
+    #: The pipeline type's ``quantization_mode`` tuning.
+    quantization_options: QuantizationOptions = QuantizationOptions()
 
 
 class ComponentSourceType(StrEnum):
@@ -351,7 +356,7 @@ class ModelComponentArtifact(ComponentArtifact):
         """
         if context.quantization_mode is None or slot not in context.quantizable_slots or self.is_quantized:
             return {}
-        return load_time_quantization_kwargs(context.quantization_mode, component_cls)
+        return load_time_quantization_kwargs(context.quantization_mode, component_cls, context.quantization_options)
 
     def _describe_source(self) -> str:
         """Return a human-readable description of this component's source."""

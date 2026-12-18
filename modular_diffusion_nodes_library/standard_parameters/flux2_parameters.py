@@ -6,6 +6,10 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from griptape_nodes.exe_types.node_types import BaseNode
 
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
+    Int4ScaleSearch,
+    QuantizationOptions,
+)
 from modular_diffusion_nodes_library.parameters.connectable_huggingface_repo_parameter import (
     ConnectableHuggingFaceRepoParameter,
 )
@@ -41,6 +45,7 @@ class Flux2PipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         "scheduler",
     ]
     _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset({"transformer", "text_encoder"})
+    _quantization_options: ClassVar[QuantizationOptions] = QuantizationOptions(int4_scale_search=Int4ScaleSearch.HQQ)
     latent_packing_ratio = 4
     text_conditioning_target_dim_key = "joint_attention_dim"
     # Flux.2 conditions on a concat of 3 text-encoder hidden-state layers, so
