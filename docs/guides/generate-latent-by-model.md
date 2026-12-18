@@ -39,11 +39,13 @@ To rework an existing video, turn `add_noise` on and feed an encoded video laten
 
 ## MiniMax-H3 reference-to-video
 
-`MiniMaxH3Ref2VAModularPipeline` replaces `reference_images` with `reference_media`, which takes up to 4 Set Reference Media nodes. Use one image node with up to 9 images, and one video node for each video, up to 3. At least one reference is required.
+`MiniMaxH3Ref2VAModularPipeline` replaces `reference_images` with `reference_media`, which takes up to 5 Set Reference Media nodes or raw image, video and audio artifacts. Use one image node with up to 9 images, one video node for each video, up to 3, and an audio node with up to 3 audio clips, or connect those artifacts directly. Direct audio connections need no frame-index or strength settings. A run takes at most 12 references in total. At least one image or video is required: audio cannot be used on its own.
 
-Each video must be at least 2 seconds long. In the prompt, call images `<Picture 1>`, `<Picture 2>` and so on, and videos `<Video 1>` and so on, each numbered from 1. Audio in the reference videos is dropped, and the result still gets a new soundtrack.
+Each video and each audio clip must be at least 2 seconds long. In the prompt, call images `<Picture 1>`, `<Picture 2>` and so on, videos `<Video 1>` and so on, and audio clips `<Audio 1>` and so on, each numbered from 1. **Retain Audio Track** is off by default on Set Reference Media. Turn it on to keep a video's soundtrack paired with its video reference. The result always gets a new soundtrack.
 
-If the videos add up to more than 15 seconds, they are trimmed from the end. The last video is shortened if it can stay at least 2 seconds long, and otherwise it is dropped. What was cut is shown as a warning on the node and written to the log.
+Audio numbers are shared between soundtracks and audio clips. Each video with **Retain Audio Track** on and a soundtrack takes the next `<Audio j>` first, in video order, and standalone audio clips continue the count. For example, with Retain Audio Track on for Video 1 and one audio clip, Video 1's soundtrack is `<Audio 1>` and the clip is `<Audio 2>`. A video with no soundtrack takes no audio number. The clip numbers in the **Reference Duration** warning count standalone clips only.
+
+If the videos add up to more than 15 seconds, they are trimmed from the end. The last video is shortened if it can stay at least 2 seconds long, and otherwise it is dropped. The audio clips get their own 15 seconds and are trimmed the same way. What was cut is shown in the **Reference Duration** warning on the node, which lists video and audio trims separately, and is written to the log.
 
 `reference_image_short_edge` defaults to 2048 and sets the shorter side of the image references in pixels. It does not change the output size. The memory estimate does not count the extra data the reference images add, so it can show less than the real use.
 
