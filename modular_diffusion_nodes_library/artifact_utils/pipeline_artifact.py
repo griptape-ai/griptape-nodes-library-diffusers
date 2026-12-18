@@ -55,6 +55,8 @@ if TYPE_CHECKING:
     from diffusers.pipelines.pipeline_utils import DiffusionPipeline  # type: ignore[reportMissingImports]
     from griptape_nodes.exe_types.node_types import BaseNode
 
+    from modular_diffusion_nodes_library.component_loading.load_time_quantization import QuantizationOptions
+
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
 DEFAULT_BAKED_DTYPE = "bfloat16"
@@ -650,8 +652,25 @@ class DiffusionPipelineArtifact:
             supports_layerwise_casting=self._supports_layerwise_casting,
             requires_device_map=self._requires_device_map,
             skip_quantization_components=skip_quantization_components,
+            quantization_options=self._quantization_options(),
             is_reuse=is_reuse,
         )
+
+    def _quantization_options(self) -> QuantizationOptions | None:
+        """The builder's tuning for the after-load quantization pass, or None when that pass does not run."""
+        if self._optimization_kwargs.get("quantization_mode", "None") == "None":
+            return None
+        if not self._builder_module or not self._builder_class_name:
+            return None
+        try:
+            builder_class = getattr(import_module(self._builder_module), self._builder_class_name)
+            return builder_class.get_quantization_options()
+        except (ImportError, AttributeError) as e:
+            msg = (
+                f"Attempted to read the quantization options for {self.pipeline_name}. Failed because "
+                f"{self._builder_module}.{self._builder_class_name} could not be used as its pipeline type: {e}"
+            )
+            raise ValueError(msg) from e
 
     def __call__(self, node: BaseNode) -> ModularPipeline | DiffusionPipeline | Any:
         return self.get_or_build_pipeline(node)

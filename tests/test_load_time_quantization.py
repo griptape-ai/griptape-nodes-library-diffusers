@@ -19,6 +19,8 @@ from modular_diffusion_nodes_library.artifact_utils.component_artifact import (
 )
 from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
     LOAD_TIME_QUANTIZATION_MODES,
+    Int4ScaleSearch,
+    QuantizationOptions,
     load_time_device_map,
     load_time_quantization_config,
 )
@@ -28,10 +30,13 @@ from modular_diffusion_nodes_library.nodes.latent_diffusion_pipeline_builder_nod
 from modular_diffusion_nodes_library.parameters.modular_pipeline_type_parameters import (
     ModularDiffusionPipelineTypePipelineParameters,
 )
+from modular_diffusion_nodes_library.standard_parameters.flux2_klein_parameters import Flux2KleinPipelineParameters
+from modular_diffusion_nodes_library.standard_parameters.flux2_parameters import Flux2PipelineParameters
 from modular_diffusion_nodes_library.standard_parameters.ltx2_parameters import LTX2PipelineParameters
 
 MODES = sorted(LOAD_TIME_QUANTIZATION_MODES)
 PREQUANTIZED_FLUX2_REPO = "diffusers/FLUX.2-dev-bnb-4bit"
+HQQ_OPTIONS = QuantizationOptions(int4_scale_search=Int4ScaleSearch.HQQ)
 
 pytestmark = pytest.mark.usefixtures("ampere_gpu")
 
@@ -188,6 +193,25 @@ def test_each_mode_builds_a_config_for_both_libraries(mode: str) -> None:
     assert type(diffusers_config.quant_type).__name__ == expected
 
 
+@pytest.mark.parametrize(("options", "expected"), [(None, "TINYGEMM"), (HQQ_OPTIONS, "HQQ")])
+def test_int4_picks_its_scales_as_the_options_say(options: QuantizationOptions | None, expected: str) -> None:
+    pytest.importorskip("torchao", reason="Builds real quantization configs; run `make test/exec`.")
+    pytest.importorskip("diffusers", reason="Builds real quantization configs; run `make test/exec`.")
+    from diffusers.models.modeling_utils import ModelMixin
+    from transformers import PreTrainedModel
+
+    for component_cls in (PreTrainedModel, ModelMixin):
+        quant_type = load_time_quantization_config("int4", component_cls, options).quant_type
+        assert quant_type.int4_choose_qparams_algorithm.name == expected
+
+
+def test_flux2_dev_int4_searches_for_scales_and_other_pipelines_keep_the_default() -> None:
+    """FLUX.2 [dev]'s weights are small enough that the default scale clamp left a blank, artifacted image."""
+    assert Flux2PipelineParameters.get_quantization_options() == HQQ_OPTIONS
+    assert Flux2KleinPipelineParameters.get_quantization_options() == QuantizationOptions()
+    assert LTX2PipelineParameters.get_quantization_options() == QuantizationOptions()
+
+
 def test_an_unsupported_mode_is_refused() -> None:
     with pytest.raises(ValueError, match="quantization_mode='int2'"):
         load_time_quantization_config("int2", object)
@@ -248,6 +272,18 @@ def test_a_repo_override_in_a_quantizable_slot_is_quantized_as_it_loads(fake_com
     _hf_override("transformer").materialize(pipeline_cls=_FakePipeline, slot="transformer", context=context)
 
     assert type(fake_component.calls[0]["quantization_config"].quant_type).__name__ == "Int4WeightOnlyConfig"
+
+
+def test_a_repo_override_is_quantized_with_the_pipeline_types_options(fake_component: type[_FakeComponent]) -> None:
+    pytest.importorskip("torchao", reason="Builds a real quantization config; run `make test/exec`.")
+    context = MaterializeContext(
+        quantization_mode="int4", quantizable_slots=frozenset({"transformer"}), quantization_options=HQQ_OPTIONS
+    )
+
+    _hf_override("transformer").materialize(pipeline_cls=_FakePipeline, slot="transformer", context=context)
+
+    quant_type = fake_component.calls[0]["quantization_config"].quant_type
+    assert quant_type.int4_choose_qparams_algorithm.name == "HQQ"
 
 
 def test_an_override_outside_the_quantizable_slots_is_loaded_as_it_is(fake_component: type[_FakeComponent]) -> None:
@@ -391,3 +427,22 @@ def test_quantize_loaded_component_quantizes_one_a_load_attached_a_quantizer_to_
     quantize_loaded_component(component, "int8")
 
     assert type(component.proj_in.weight).__name__ == "Int8Tensor"
+
+
+@pytest.mark.parametrize(("quantization_mode", "expected"), [("int4", HQQ_OPTIONS), ("None", None)])
+def test_the_after_load_pass_gets_the_builders_options(
+    quantization_mode: str, expected: QuantizationOptions | None
+) -> None:
+    """A slot quantized after it loads (one the pipeline type does not quantize at load) is tuned the same way."""
+    from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
+
+    artifact = DiffusionPipelineArtifact(
+        pipeline_name=Flux2PipelineParameters.pipeline_name(),
+        builder_module=Flux2PipelineParameters.__module__,
+        builder_class_name=Flux2PipelineParameters.__name__,
+        optimization_kwargs={"quantization_mode": quantization_mode},
+    )
+
+    step = artifact._optimize_step(is_reuse=False)  # noqa: SLF001
+
+    assert step._quantization_options == expected  # noqa: SLF001
