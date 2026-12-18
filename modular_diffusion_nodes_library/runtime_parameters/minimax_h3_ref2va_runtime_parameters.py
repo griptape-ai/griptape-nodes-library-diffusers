@@ -72,21 +72,13 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
         self._duration_warning = ParameterMessage(
             name="ref2va_duration_warning",
             variant="warning",
-            title="Reference Video Duration",
-            value="",
-            hide=True,
-        )
-        self._audio_duration_warning = ParameterMessage(
-            name="ref2va_audio_duration_warning",
-            variant="warning",
-            title="Reference Audio Duration",
+            title="Reference Duration",
             value="",
             hide=True,
         )
 
     def _add_input_parameters(self) -> None:
         self._node.add_node_element(self._duration_warning)
-        self._node.add_node_element(self._audio_duration_warning)
         self._node.add_parameter(
             Parameter(
                 name="prompt",
@@ -123,7 +115,6 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
         self._node.remove_parameter_element_by_name("prompt")
         self._node.remove_parameter_element_by_name("reference_image_short_edge")
         self._node.remove_parameter_element_by_name("ref2va_duration_warning")
-        self._node.remove_parameter_element_by_name("ref2va_audio_duration_warning")
 
     def on_incoming_connection_added(self, param_name: str) -> None:
         self._references_param.on_incoming_connection_added(param_name)
@@ -138,14 +129,13 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
             **self._references_param.get_pipe_kwargs(),
         }
 
-    @staticmethod
-    def _set_duration_warning(warning: ParameterMessage, message: str | None) -> None:
+    def _set_duration_warning(self, message: str | None) -> None:
         if message:
-            warning.value = message
-            warning.hide = False
+            self._duration_warning.value = message
+            self._duration_warning.hide = False
         else:
-            warning.value = ""
-            warning.hide = True
+            self._duration_warning.value = ""
+            self._duration_warning.hide = True
 
     def validate_before_node_run(self) -> list[Exception] | None:
         errors = super().validate_before_node_run() or []
@@ -170,8 +160,7 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
         if conditioning_errors:
             errors.extend(conditioning_errors)
 
-        self._set_duration_warning(self._duration_warning, None)
-        self._set_duration_warning(self._audio_duration_warning, None)
+        self._set_duration_warning(None)
         if errors:
             return errors
 
@@ -258,10 +247,10 @@ class MiniMaxH3Ref2VAPipelineRuntimeParameters(DiffusionPipelineRuntimeParameter
         except ValueError as error:
             return [error]
 
-        self._set_duration_warning(self._duration_warning, video_trim_plan.warning_message)
-        if video_trim_plan.warning_message:
-            logger.warning("%s: %s", self._node.name, video_trim_plan.warning_message)
-        self._set_duration_warning(self._audio_duration_warning, audio_trim_plan.warning_message)
-        if audio_trim_plan.warning_message:
-            logger.warning("%s: %s", self._node.name, audio_trim_plan.warning_message)
+        warning_messages: list[str] = []
+        for trim_plan in (video_trim_plan, audio_trim_plan):
+            if trim_plan.warning_message:
+                logger.warning("%s: %s", self._node.name, trim_plan.warning_message)
+                warning_messages.append(trim_plan.warning_message)
+        self._set_duration_warning("\n\n".join(warning_messages))
         return None

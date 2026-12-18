@@ -39,7 +39,6 @@ class _RuntimeParameters:
         instance._node = cast(Any, type("Node", (), {"name": "Generate Media Latents"})())
         instance._references_param = cast(Any, _ConditioningInput(payloads))
         instance._duration_warning = cast(Any, type("Warning", (), {"value": "", "hide": True})())
-        instance._audio_duration_warning = cast(Any, type("Warning", (), {"value": "", "hide": True})())
         return instance
 
 
@@ -129,7 +128,6 @@ def test_ref2va_validation_rejects_invalid_reference_sets(
     assert errors is not None
     assert error in str(errors[0])
     assert params._duration_warning.hide
-    assert params._audio_duration_warning.hide
 
 
 def test_ref2va_validation_sets_and_clears_duration_warning(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -153,16 +151,28 @@ def test_ref2va_validation_sets_and_clears_audio_duration_warning(monkeypatch: p
     params = _RuntimeParameters([_image_payload(1), _audio_payload(2)])
 
     assert params.validate_in_execution_environment() is None
-    assert not params._audio_duration_warning.hide
-    assert params._audio_duration_warning.value == (
+    assert not params._duration_warning.hide
+    assert params._duration_warning.value == (
         "Total reference audio duration is 20.0 s, over the 15 s limit. Audio 2 trimmed from 10.0 s to 5.0 s."
     )
-    assert params._duration_warning.hide
 
     durations.update({"audio-1.wav": 5.0, "audio-2.wav": 5.0})
     assert params.validate_in_execution_environment() is None
-    assert params._audio_duration_warning.hide
-    assert params._audio_duration_warning.value == ""
+    assert params._duration_warning.hide
+    assert params._duration_warning.value == ""
+
+
+def test_ref2va_duration_warning_combines_video_and_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_duration_lookup(monkeypatch, {"video-1.mp4": 20.0, "audio-1.wav": 10.0, "audio-2.wav": 10.0})
+    params = _RuntimeParameters([_video_payload(1), _audio_payload(2)])
+
+    assert params.validate_in_execution_environment() is None
+    assert not params._duration_warning.hide
+    assert params._duration_warning.value == (
+        "Total reference video duration is 20.0 s, over the 15 s limit. Video 1 trimmed from 20.0 s to 15.0 s."
+        "\n\n"
+        "Total reference audio duration is 20.0 s, over the 15 s limit. Audio 2 trimmed from 10.0 s to 5.0 s."
+    )
 
 
 def test_ref2va_audio_and_video_durations_have_separate_budgets(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -171,7 +181,6 @@ def test_ref2va_audio_and_video_durations_have_separate_budgets(monkeypatch: pyt
 
     assert params.validate_in_execution_environment() is None
     assert params._duration_warning.hide
-    assert params._audio_duration_warning.hide
 
 
 def test_ref2va_runtime_parameters_configures_reference_surface() -> None:
