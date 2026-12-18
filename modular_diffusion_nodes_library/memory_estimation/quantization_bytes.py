@@ -73,7 +73,7 @@ def estimate_component_weight_bytes(
     stored_tensor_bytes = sum(parameter.numel() * parameter.element_size() for parameter in module.parameters())
     stored_tensor_bytes += sum(buffer.numel() * buffer.element_size() for buffer in module.buffers())
     for module_name, child_module in module.named_modules():
-        if fnmatch(module_name, "proj_out"):
+        if fnmatch(module_name, "proj_out") or fnmatch(module_name, "lm_head"):
             continue
         if not isinstance(child_module, torch.nn.Linear):
             continue

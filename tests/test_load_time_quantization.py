@@ -159,6 +159,19 @@ def test_an_empty_slot_list_must_not_become_quantize_everything() -> None:
 
 
 @pytest.mark.parametrize("mode", MODES)
+def test_lm_head_is_left_unquantized_in_both_libraries(mode: str) -> None:
+    """A text encoder that ties `lm_head` to its embeddings compares the two weights while it loads (FLUX.2 dev's
+    Mistral3 does), and an int4 `lm_head` cannot be compared, so the load failed."""
+    pytest.importorskip("torchao", reason="Builds real quantization configs; run `make test/exec`.")
+    pytest.importorskip("diffusers", reason="Builds real quantization configs; run `make test/exec`.")
+    from diffusers.models.modeling_utils import ModelMixin
+    from transformers import PreTrainedModel
+
+    assert "lm_head" in load_time_quantization_config(mode, PreTrainedModel).modules_to_not_convert
+    assert "lm_head" in load_time_quantization_config(mode, ModelMixin).modules_to_not_convert
+
+
+@pytest.mark.parametrize("mode", MODES)
 def test_each_mode_builds_a_config_for_both_libraries(mode: str) -> None:
     pytest.importorskip("torchao", reason="Builds real quantization configs; run `make test/exec`.")
     pytest.importorskip("diffusers", reason="Builds real quantization configs; run `make test/exec`.")
