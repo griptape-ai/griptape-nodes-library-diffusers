@@ -1,0 +1,1 @@
+- Diffusers is updated from 0.42.0 to 0.43.0.
