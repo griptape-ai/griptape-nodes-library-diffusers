@@ -14,7 +14,24 @@ Only `nn.Linear` weights are quantized, so convolution-heavy components (the VAE
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
+
+
+class Int4ScaleSearch(StrEnum):
+    """How int4 picks each group's scale. Values match torchao's `Int4ChooseQParamsAlgorithm` member names."""
+
+    TINYGEMM = "TINYGEMM"  #: Default. It clamps each scale to at least bf16 eps, which can impact models with very small weights.
+    HQQ = "HQQ"  #: The same min/max scale with a far smaller clamp, and a fitted zero point, so small weights stay accurate.
+
+
+@dataclass(frozen=True)
+class QuantizationOptions:
+    """Per-pipeline tuning of `quantization_mode`. A pipeline overrides only the fields it needs."""
+
+    int4_scale_search: Int4ScaleSearch = Int4ScaleSearch.TINYGEMM
+
 
 #: Each mode was checked to load, run, save, and load again.
 LOAD_TIME_QUANTIZATION_MODES = frozenset({"fp8", "int8", "int4"})
@@ -34,8 +51,8 @@ def _is_transformers_class(component_cls: type) -> bool:
     return any(base.__module__.split(".")[0] == "transformers" for base in component_cls.__mro__)
 
 
-def torchao_quant_type(quantization_mode: str) -> Any:
-    """The torchao config that applies `quantization_mode` to a module's weights."""
+def torchao_quant_type(quantization_mode: str, options: QuantizationOptions | None = None) -> Any:
+    """The torchao config that applies `quantization_mode` to a module's weights, tuned by `options`."""
     if quantization_mode not in LOAD_TIME_QUANTIZATION_MODES:
         msg = (
             f"Attempted to build a torchao quantization type. Failed with quantization_mode='{quantization_mode}' "
@@ -48,7 +65,12 @@ def torchao_quant_type(quantization_mode: str) -> Any:
         Int4WeightOnlyConfig,
         Int8WeightOnlyConfig,
     )
-    from torchao.quantization.quantize_.workflows import Int4PackingFormat  # type: ignore[reportMissingImports]
+    from torchao.quantization.quantize_.workflows import (  # type: ignore[reportMissingImports]
+        Int4ChooseQParamsAlgorithm,
+        Int4PackingFormat,
+    )
+
+    options = options or QuantizationOptions()
 
     if quantization_mode == "int8":
         # `version=2` is the tensor type torchao can write as safetensors; version 1 cannot.
@@ -57,7 +79,9 @@ def torchao_quant_type(quantization_mode: str) -> Any:
         quant_type = Float8WeightOnlyConfig()
     else:
         quant_type = Int4WeightOnlyConfig(
-            group_size=_INT4_GROUP_SIZE, int4_packing_format=Int4PackingFormat.TILE_PACKED_TO_4D
+            group_size=_INT4_GROUP_SIZE,
+            int4_packing_format=Int4PackingFormat.TILE_PACKED_TO_4D,
+            int4_choose_qparams_algorithm=Int4ChooseQParamsAlgorithm[options.int4_scale_search.value],
         )
     return quant_type
 
@@ -92,12 +116,14 @@ def load_time_device_map(quantization_mode: str) -> str | None:
     return "cuda"
 
 
-def load_time_quantization_config(quantization_mode: str, component_cls: type) -> Any:
+def load_time_quantization_config(
+    quantization_mode: str, component_cls: type, options: QuantizationOptions | None = None
+) -> Any:
     """The `quantization_config` that applies `quantization_mode` to a `component_cls` as it loads.
 
     A transformers model and a diffusers model take the same torchao config from different libraries.
     """
-    quant_type = torchao_quant_type(quantization_mode)
+    quant_type = torchao_quant_type(quantization_mode, options)
 
     if _is_transformers_class(component_cls):
         from transformers import TorchAoConfig  # type: ignore[reportMissingImports]
@@ -109,9 +135,13 @@ def load_time_quantization_config(quantization_mode: str, component_cls: type) -
     return DiffusersTorchAoConfig(quant_type, modules_to_not_convert=_EXCLUDED_MODULES)
 
 
-def load_time_quantization_kwargs(quantization_mode: str, component_cls: type) -> dict[str, Any]:
+def load_time_quantization_kwargs(
+    quantization_mode: str, component_cls: type, options: QuantizationOptions | None = None
+) -> dict[str, Any]:
     """`from_pretrained` / `from_single_file` kwargs that quantize one `component_cls` as it loads."""
-    kwargs: dict[str, Any] = {"quantization_config": load_time_quantization_config(quantization_mode, component_cls)}
+    kwargs: dict[str, Any] = {
+        "quantization_config": load_time_quantization_config(quantization_mode, component_cls, options)
+    }
     device_map = load_time_device_map(quantization_mode)
     if device_map is not None:
         kwargs["device_map"] = device_map
@@ -122,7 +152,9 @@ def _is_already_quantized(component: Any) -> bool:
     return any(type(parameter).__module__.startswith("torchao") for parameter in component.parameters())
 
 
-def quantize_loaded_component(component: Any, quantization_mode: str) -> None:
+def quantize_loaded_component(
+    component: Any, quantization_mode: str, options: QuantizationOptions | None = None
+) -> None:
     """Quantize `component`'s weights in place, and attach the quantizer a load-time quantization would have.
 
     The attached quantizer and the `quantization_config` in the component's config are what make `save_pretrained`
@@ -136,7 +168,7 @@ def quantize_loaded_component(component: Any, quantization_mode: str) -> None:
     if _is_already_quantized(component):
         return
 
-    quant_type = torchao_quant_type(quantization_mode)
+    quant_type = torchao_quant_type(quantization_mode, options)
     device_map = load_time_device_map(quantization_mode)
     for module_name, module in list(component.named_modules()):
         if not isinstance(module, torch.nn.Linear) or module_name.split(".")[-1] in _EXCLUDED_MODULES:
@@ -151,7 +183,7 @@ def quantize_loaded_component(component: Any, quantization_mode: str) -> None:
     if not any(type(parameter).__module__.startswith("torchao") for parameter in component.parameters()):
         return
 
-    config = load_time_quantization_config(quantization_mode, type(component))
+    config = load_time_quantization_config(quantization_mode, type(component), options)
     if _is_transformers_class(type(component)):
         from transformers.quantizers.auto import AutoHfQuantizer  # type: ignore[reportMissingImports]
 
