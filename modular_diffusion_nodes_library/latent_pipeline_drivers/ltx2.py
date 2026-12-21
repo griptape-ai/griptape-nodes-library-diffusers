@@ -19,6 +19,10 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
     VideoMedia,
     read_driver_meta,
 )
+from modular_diffusion_nodes_library.masked_denoise.driver_integration import (
+    CallbackLatentContext,
+    PreparedCallbackLatent,
+)
 from modular_diffusion_nodes_library.memory_family import MemoryFamily
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_payload import (
     MediaGenConditioningPayload,
@@ -51,6 +55,10 @@ if TYPE_CHECKING:
     )
     from diffusers.pipelines.pipeline_utils import DiffusionPipeline  # type: ignore[reportMissingImports]
     from PIL.Image import Image
+
+    from modular_diffusion_nodes_library.artifact_utils.masked_latent_artifact import MaskedLatentArtifact
+    from modular_diffusion_nodes_library.masked_denoise.driver_integration import PreparedMaskedDenoising
+
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
@@ -323,13 +331,88 @@ class LTX2PipelineDriver(LatentPipelineDriver):
             self.pipe.vae.config.scaling_factor,
         )
 
-    def _prepare_callback_latent(self, latents: torch.Tensor, latents_source_shape: tuple[int, ...]) -> torch.Tensor:
-        """Pass packed callback latents through and pack public source latents."""
-        if latents.ndim == 3:
-            return latents
-        return self.pipe._pack_latents(
-            latents, self.pipe.transformer_spatial_patch_size, self.pipe.transformer_temporal_patch_size
+    @override
+    def _prepare_callback_latent(self, latents: torch.Tensor, context: CallbackLatentContext) -> PreparedCallbackLatent:
+        """Pack public latents; split packed callback latents from the conditioning tokens that follow the video.
+
+        Keyframe and IC-LoRA reference tokens follow the video tokens in packed callback latents, and the mask
+        covers the video tokens only. ``restore`` writes the processed video tokens back in front of them.
+        """
+        if latents.ndim != 3:
+            packed = self.pipe._pack_latents(
+                latents, self.pipe.transformer_spatial_patch_size, self.pipe.transformer_temporal_patch_size
+            )
+            prepared = PreparedCallbackLatent(latents=packed)
+        elif context.mask is None or latents.shape[1] == context.mask.shape[1]:
+            prepared = PreparedCallbackLatent(latents=latents)
+        else:
+            video_token_count = context.mask.shape[1]
+
+            def restore(processed: torch.Tensor) -> torch.Tensor:
+                restored = latents.clone()
+                restored[:, :video_token_count] = processed
+                return restored
+
+            prepared = PreparedCallbackLatent(latents=latents[:, :video_token_count], restore=restore)
+        return prepared
+
+    @override
+    def _prepare_masked_denoising(
+        self,
+        latent: LatentArtifact | InpaintMaskArtifact,
+        masked_latent: MaskedLatentArtifact,
+        num_inference_steps: int,
+        generator_state: GeneratorState,
+        start_step: int,
+        end_step: int,
+        return_fully_denoised: bool,
+        kwargs: dict[str, Any],
+    ) -> PreparedMaskedDenoising:
+        """Prepare masked denoising, never overwriting frames that index-0 conditions hold in place."""
+        prepared_masked_denoising = super()._prepare_masked_denoising(
+            latent=latent,
+            masked_latent=masked_latent,
+            num_inference_steps=num_inference_steps,
+            generator_state=generator_state,
+            start_step=start_step,
+            end_step=end_step,
+            return_fully_denoised=return_fully_denoised,
+            kwargs=kwargs,
         )
+
+        conditions = kwargs.get("conditions")
+        if conditions:
+            source_shape = latent.source_shape
+            video_mask = self._unpack_callback_latents(prepared_masked_denoising.mask, source_shape).clone()
+            held_frame_count = self._conditioned_latent_frame_count(
+                conditions, video_mask.shape[2], self.pipe.vae.temporal_compression_ratio
+            )
+            # A mask of 1.0 keeps the model's own output, so frames the pipeline holds are never overwritten.
+            video_mask[:, :, :held_frame_count] = 1.0
+            prepared_masked_denoising = dataclasses.replace(
+                prepared_masked_denoising,
+                mask=self._prepare_callback_latent(
+                    video_mask, CallbackLatentContext(source_shape=source_shape)
+                ).latents,
+            )
+
+        return prepared_masked_denoising
+
+    @staticmethod
+    def _conditioned_latent_frame_count(
+        conditions: list[LTX2VideoCondition], num_latent_frames: int, temporal_ratio: int
+    ) -> int:
+        """Leading latent frames the pipeline replaces with conditioning at index 0; later conditions ride as extra tokens."""
+        held_frame_count = 0
+        for condition in conditions:
+            if condition.index != 0 or condition.strength <= 0:
+                continue
+            if isinstance(condition.frames, list):
+                condition_latent_frames = (len(condition.frames) - 1) // temporal_ratio + 1
+            else:
+                condition_latent_frames = 1
+            held_frame_count = max(held_frame_count, min(condition_latent_frames, num_latent_frames))
+        return held_frame_count
 
     def _unpack_callback_latents(
         self, packed_latents: torch.Tensor, latents_source_shape: tuple[int, ...]
@@ -584,12 +667,10 @@ class LTX2PipelineDriver(LatentPipelineDriver):
         has_masked_latent = kwargs.get("_masked_latent_artifact") is not None
         if has_masked_latent and self.is_hdr_lora_active:
             raise NotImplementedError("LTX2 HDR IC-LoRA does not support masked denoising yet.")
-        if has_masked_latent and self._PIPELINE_CLASS_META_KEY in kwargs:
-            raise NotImplementedError("LTX2 pipeline-class overrides do not support masked denoising yet.")
-        if has_masked_latent and self._IC_LORA_REFERENCE_KEY in kwargs:
-            raise NotImplementedError("LTX2 IC-LoRA reference conditioning does not support masked denoising yet.")
-        if has_masked_latent and MediaGenConditioningKey.OUTPUT in kwargs:
-            raise NotImplementedError("LTX2 video conditioning does not support masked denoising yet.")
+        if has_masked_latent and (self._IC_LORA_REFERENCE_KEY in kwargs or MediaGenConditioningKey.OUTPUT in kwargs):
+            # The condition pipelines default to noise_scale=1.0, which would replace the prepared masked latents with
+            # fresh noise. The driver has already noised them for the step they resume at.
+            kwargs.setdefault("noise_scale", 0.0)
 
         if self.is_hdr_lora_active:
             return self._denoise_with_hdr_lora(latent, **kwargs)

@@ -19,7 +19,7 @@ def _latent(shape: tuple[int, ...], source_shape: tuple[int, ...]) -> LatentArti
 def _node(latent: LatentArtifact, mask: ImageUrlArtifact | VideoUrlArtifact) -> SetLatentMaskNode:
     node = SetLatentMaskNode.__new__(SetLatentMaskNode)
     node.name = "Set Latent Mask"
-    node.get_parameter_value = Mock(side_effect={"input_latent": latent, "mask_image": mask}.get)
+    node.get_parameter_value = Mock(side_effect={"input_latent": latent, "mask": mask}.get)
     return node
 
 
@@ -60,7 +60,7 @@ def test_video_mask_is_processed_per_frame_and_previews_first_frame(monkeypatch:
     values = {"channel": "red", "invert_mask": False, "grow_shrink": 0, "blur_mask": 0}
     node.get_parameter_value = Mock(
         side_effect=lambda name: values.get(
-            name, {"input_latent": source_latent, "mask_image": VideoUrlArtifact("mask.mp4")}.get(name)
+            name, {"input_latent": source_latent, "mask": VideoUrlArtifact("mask.mp4")}.get(name)
         )
     )
     node.set_parameter_value = Mock()

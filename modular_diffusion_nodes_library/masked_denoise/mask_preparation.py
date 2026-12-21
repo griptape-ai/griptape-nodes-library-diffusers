@@ -13,7 +13,7 @@ def prepare_latent_mask(
     pixel_mask: torch.Tensor,
     latent_shape: tuple[int, ...],
     temporal_compression_ratio: int | None = None,
-    pool_mode: Literal["mean", "max"] = "mean",
+    pool_mode: Literal["mean", "max"] = "max",
 ) -> torch.Tensor:
     """Resize a pixel-space mask to the image or causal video latent grid."""
     import torch.nn.functional as functional  # type: ignore[reportMissingImports]
@@ -33,9 +33,6 @@ def prepare_latent_mask(
             f"Attempted to prepare an image latent mask. Failed with pixel_mask shape={tuple(pixel_mask.shape)} "
             "because a video mask requires a video latent."
         )
-    if len(latent_shape) == 5 and temporal_compression_ratio is None:
-        raise ValueError("Attempted to prepare a video latent mask. Failed because temporal alignment is not provided.")
-
     if len(latent_shape) == 4:
         resized_mask = functional.interpolate(
             pixel_mask,

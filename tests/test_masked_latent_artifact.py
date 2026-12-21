@@ -67,35 +67,29 @@ def test_it_is_truthy_only_with_a_latent() -> None:
     assert MaskedLatentArtifact(mask=_mask(), source_latent=_latent((1, 4, 4, 4)))
 
 
-def test_the_image_mask_tensor_matches_the_latent_shape() -> None:
+def test_the_image_mask_tensor_is_single_channel_pixel_space() -> None:
     torch = pytest.importorskip("torch", reason="Reads real torch tensors; run `make test/exec`.")
     artifact = MaskedLatentArtifact(mask=_mask(), source_latent=_latent((2, 4, 4, 4)))
 
     tensor = artifact.to_mask_tensor()
 
-    assert tuple(tensor.shape) == (2, 4, 4, 4)
+    assert tuple(tensor.shape) == (1, 1, 8, 8)
     assert tensor.dtype == torch.float32
-    # Antialiased bilinear softens the mask's hard edge across the middle columns.
-    assert torch.all(tensor[..., 0] == 0)
-    assert torch.all(tensor[..., -1] == 1)
-    assert torch.all(tensor[..., 1:] >= tensor[..., :-1])
-    assert torch.all(tensor[..., 1] > 0)
-    assert torch.all(tensor[..., 2] < 1)
+    assert torch.all(tensor[..., :4] == 0)
+    assert torch.all(tensor[..., 4:] == 1)
 
 
-def test_the_video_mask_tensor_repeats_over_frames() -> None:
+def test_the_video_image_mask_stays_a_single_image() -> None:
     torch = pytest.importorskip("torch", reason="Reads real torch tensors; run `make test/exec`.")
     artifact = MaskedLatentArtifact(mask=_mask(), source_latent=_latent((1, 4, 3, 4, 4)))
 
     tensor = artifact.to_mask_tensor()
 
-    assert tuple(tensor.shape) == (1, 4, 3, 4, 4)
-    assert torch.equal(tensor[:, :, 0], tensor[:, :, 2])
+    assert tuple(tensor.shape) == (1, 1, 8, 8)
     assert torch.all(tensor[..., -1] == 1)
-    assert torch.all(tensor[..., 2] > 0.5)
 
 
-def test_video_mask_frames_resample_across_latent_time_including_endpoints() -> None:
+def test_video_mask_frames_keep_their_pixel_frame_count() -> None:
     torch = pytest.importorskip("torch", reason="Reads real torch tensors; run `make test/exec`.")
     black = PILImage.new("L", (8, 8), 0)
     middle = PILImage.new("L", (8, 8), 128)
@@ -107,9 +101,8 @@ def test_video_mask_frames_resample_across_latent_time_including_endpoints() -> 
 
     tensor = artifact.to_mask_tensor()
 
-    assert tuple(tensor.shape) == (1, 2, 5, 4, 4)
-    assert torch.allclose(tensor[0, 0, :, 0, 0], torch.tensor([0.0, 0.25, 0.5, 0.75, 1.0]), atol=0.01)
-    assert torch.equal(tensor[0, 0], tensor[0, 1])
+    assert tuple(tensor.shape) == (1, 1, 3, 8, 8)
+    assert torch.allclose(tensor[0, 0, :, 0, 0], torch.tensor([0.0, 128 / 255, 1.0]))
 
 
 def test_video_mask_frames_are_not_serialized() -> None:

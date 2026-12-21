@@ -36,6 +36,10 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
     ImageMedia,
     VideoMedia,
 )
+from modular_diffusion_nodes_library.masked_denoise.driver_integration import (
+    CallbackLatentContext,
+    PreparedCallbackLatent,
+)
 from modular_diffusion_nodes_library.memory_family import MemoryFamily
 from modular_diffusion_nodes_library.misc.schedule_utils import preserved_scheduler_state
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_payload import normalize_to_payloads
@@ -176,6 +180,15 @@ class QwenImage21LatentPipelineDriver(LatentPipelineDriver):
     @override
     def _prepare_input_latent(self, latents: torch.Tensor, latents_source_shape: tuple[int, ...]) -> torch.Tensor:
         return pack_latents(latents.unsqueeze(2))
+
+    @override
+    def _prepare_callback_latent(self, latents: torch.Tensor, context: CallbackLatentContext) -> PreparedCallbackLatent:
+        """Pass packed callback latents through and pack public source latents and masks."""
+        if latents.ndim == 3:
+            prepared = PreparedCallbackLatent(latents=latents)
+        else:
+            prepared = super()._prepare_callback_latent(latents, context)
+        return prepared
 
     def _validate_sigma_grid_matches_steps(self, num_inference_steps: int) -> None:
         sample_sigmas = getattr(self.pipe.config, "sample_sigmas", None)

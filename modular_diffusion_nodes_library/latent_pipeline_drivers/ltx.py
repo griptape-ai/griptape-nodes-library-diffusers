@@ -25,6 +25,10 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
     PipelineOutput,
     VideoMedia,
 )
+from modular_diffusion_nodes_library.masked_denoise.driver_integration import (
+    CallbackLatentContext,
+    PreparedCallbackLatent,
+)
 from modular_diffusion_nodes_library.memory_family import MemoryFamily
 from modular_diffusion_nodes_library.misc.schedule_utils import strength_for_step_index
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_payload import (
@@ -260,11 +264,15 @@ class LTXLatentPipelineDriver(LatentPipelineDriver):
         return self._pack_latents(latents)
 
     @override
-    def _prepare_callback_latent(self, latents: torch.Tensor, latents_source_shape: tuple[int, ...]) -> torch.Tensor:
+    def _prepare_callback_latent(  # noqa: ARG002
+        self, latents: torch.Tensor, context: CallbackLatentContext
+    ) -> PreparedCallbackLatent:
         """Pass packed callback latents through and pack public source latents and masks."""
         if latents.ndim == 3:
-            return latents
-        return self._pack_latents(latents)
+            prepared = PreparedCallbackLatent(latents=latents)
+        else:
+            prepared = PreparedCallbackLatent(latents=self._pack_latents(latents))
+        return prepared
 
     @override
     def _extract_latents_from_output(self, pipe_output: Any) -> PipelineOutput:

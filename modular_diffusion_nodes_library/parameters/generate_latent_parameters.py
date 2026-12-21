@@ -262,9 +262,6 @@ class DiffusionPipelineGenerateLatentParameters:
         if input_latent_artifact is None:
             raise RuntimeError("Input latent is missing.")
         source_shape = input_latent_artifact.source_shape
-        masked_denoising_generator_state = None
-        if isinstance(input_latent_artifact, MaskedLatentArtifact):
-            masked_denoising_generator_state = self._resolve_generator_state(input_latent_artifact)
 
         def callback_on_step_end(
             pipe: DiffusionPipeline,
@@ -307,7 +304,6 @@ class DiffusionPipelineGenerateLatentParameters:
             pipe_kwargs = self.update_kwargs(pipe_kwargs)
             if isinstance(input_latent_artifact, MaskedLatentArtifact):
                 pipe_kwargs["_masked_latent_artifact"] = input_latent_artifact
-                pipe_kwargs["_masked_denoising_generator_state"] = masked_denoising_generator_state
             output_latent_artifact = latent_pipeline_driver.denoise_latent(
                 input_latent_for_denoise,
                 num_inference_steps,

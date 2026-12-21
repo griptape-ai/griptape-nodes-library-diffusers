@@ -39,6 +39,25 @@ type StepEndCallback = Callable[[DiffusionPipeline, int, torch.Tensor, dict[str,
 
 
 @dataclass(frozen=True)
+class CallbackLatentContext:
+    """What a driver needs, besides the latents, to put them in the layout `callback_on_step_end` receives."""
+
+    #: Shape of the public latent the run started from.
+    source_shape: tuple[int, ...]
+    #: What will be applied to the latents, already in the callback layout. ``None`` when preparing the mask or a source.
+    mask: torch.Tensor | None = None
+
+
+@dataclass(frozen=True)
+class PreparedCallbackLatent:
+    """Latents in the layout a mask or source uses, and how to return them to the layout the pipeline expects."""
+
+    latents: torch.Tensor
+    #: Maps the processed ``latents`` back to the pipeline's callback layout. ``None`` when that layout is the same.
+    restore: Callable[[torch.Tensor], torch.Tensor] | None = None
+
+
+@dataclass(frozen=True)
 class PreparedMaskedDenoising:
     """Inputs prepared by a driver for the shared denoising call."""
 
@@ -90,7 +109,7 @@ def make_masked_denoising_callback(
     start_step: int,
     num_inference_steps: int,
     callback: StepEndCallback | None,
-    prepare_callback_latents: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    prepare_callback_latents: Callable[[torch.Tensor], PreparedCallbackLatent] | None = None,
 ) -> StepEndCallback:
     """Build a step-end callback that applies the masked denoising update.
 
@@ -104,7 +123,8 @@ def make_masked_denoising_callback(
         start_step: Absolute index of callback step zero.
         num_inference_steps: Full schedule length.
         callback: Optional callback invoked after blending.
-        prepare_callback_latents: Converts callback latents into the layout used by source latents and masks.
+        prepare_callback_latents: Converts callback latents into the layout used by source latents and masks,
+            and supplies the function that returns the blended latents to the callback layout.
 
     Returns:
         A pipeline-compatible step-end callback.
@@ -141,9 +161,10 @@ def make_masked_denoising_callback(
                 f"of type '{type(latents).__name__}' because it must be a torch.Tensor."
             )
 
-        public_latents = latents
+        prepared = PreparedCallbackLatent(latents=latents)
         if prepare_callback_latents is not None:
-            public_latents = prepare_callback_latents(public_latents)
+            prepared = prepare_callback_latents(latents)
+        public_latents = prepared.latents
 
         if is_final_step:
             blended_latents = public_latents
@@ -156,14 +177,18 @@ def make_masked_denoising_callback(
                 num_inference_steps=num_inference_steps,
             )
 
+        returned_latents = blended_latents
+        if prepared.restore is not None:
+            returned_latents = prepared.restore(blended_latents)
+
         updated_kwargs = dict(callback_kwargs)
-        updated_kwargs["latents"] = blended_latents
+        updated_kwargs["latents"] = returned_latents
         result = {}
         if callback is not None:
             callback_outputs = callback(pipe, step_index, timestep, updated_kwargs)
             if callback_outputs is not None:
                 result = dict(callback_outputs)
-        result.setdefault("latents", blended_latents)
+        result.setdefault("latents", returned_latents)
         return result
 
     return masked_denoising_callback

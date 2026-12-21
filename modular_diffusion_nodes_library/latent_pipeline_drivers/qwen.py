@@ -36,6 +36,10 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
     ImageMedia,
     VideoMedia,
 )
+from modular_diffusion_nodes_library.masked_denoise.driver_integration import (
+    CallbackLatentContext,
+    PreparedCallbackLatent,
+)
 from modular_diffusion_nodes_library.memory_family import MemoryFamily
 from modular_diffusion_nodes_library.misc.schedule_utils import strength_for_step_index
 from modular_diffusion_nodes_library.parameters.controlnet_node_parameter_types import (
@@ -128,6 +132,15 @@ class QwenLatentPipelineDriver(LatentPipelineDriver):
         """Return latents ready to be passed into the pipeline, which may involve packing or other preprocessing."""
         packed_latents = self.modular_pipe.pachifier.pack_latents(latents)
         return packed_latents
+
+    @override
+    def _prepare_callback_latent(self, latents: torch.Tensor, context: CallbackLatentContext) -> PreparedCallbackLatent:
+        """Pass packed callback latents through and pack public source latents and masks."""
+        if latents.ndim == 3:
+            prepared = PreparedCallbackLatent(latents=latents)
+        else:
+            prepared = super()._prepare_callback_latent(latents, context)
+        return prepared
 
     @override
     def prepare_output_latent(

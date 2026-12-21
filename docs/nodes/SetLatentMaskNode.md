@@ -21,7 +21,7 @@ Paint Mask ───────────┘
 
 - A 4-D image latent or a 5-D video latent from [Encode Media](VaeEncodeNode.md). A video mask requires a 5-D video latent.
 - A mask image or video. An image mask repeats on every frame; a video mask changes over time. Video-mask frames are resized to the video, then matched to the shorter video timeline the model uses. The first mask frame stays with the first video frame; later groups of mask frames are averaged together. If the mask is too long, extra frames at the end are dropped; if it is too short, its last frame is repeated.
-- A pipeline that supports masked denoising: Flux.1 (including Kontext), Flux2, Flux3, Qwen-Image, Qwen-Image-Edit, Stable Diffusion 3, SDXL, Z-Image, LTX, LTX2, and WAN Text-to-Video. Flux Fill, Hunyuan Video, MiniMax-H3, WAN Image-to-Video, WAN Animate, WAN Animate 2 and WAN VACE do not support this masked-denoising path. The image/video media conditions of LTX and LTX2, and LTX2’s IC-LoRA variants, cannot be combined with masked denoising.
+- A pipeline that supports masked denoising: Flux.1 (including Kontext), Flux2, Flux3, Qwen-Image, Qwen-Image-Edit, Stable Diffusion 3, SDXL, Z-Image, LTX, LTX2, and WAN Text-to-Video. Flux Fill, Hunyuan Video, MiniMax-H3, WAN Image-to-Video, WAN Animate, WAN Animate 2 and WAN VACE do not support this masked-denoising path. LTX2’s image/video media conditions and IC-LoRA variants can be combined with masked denoising, but its HDR LoRA cannot. The image/video media conditions of LTX cannot.
 - A scheduler of order 1 on the pipeline. Other schedulers stop the run with a message.
 - The latent connected to Generate Latent must have the same size as the one you gave this node.
 

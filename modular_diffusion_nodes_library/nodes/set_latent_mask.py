@@ -134,7 +134,7 @@ class SetLatentMaskNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             if len(latent_shape) != 5 or len(source_shape) != 5:
                 return [
                     ValueError(
-                        f"Attempted to validate 'mask_image' on '{self.name}'. Failed with video mask and latent "
+                        f"Attempted to validate 'mask' on '{self.name}'. Failed with video mask and latent "
                         f"shape={latent_shape}, source_shape={source_shape} because a video mask requires an "
                         "unpacked 5-D video latent [B, C, T_lat, H, W] and a 5-D video source shape."
                     )
@@ -197,9 +197,7 @@ class SetLatentMaskNode(SuccessFailureExecutionMixin, SuccessFailureNode):
     def _get_mask_artifact(self) -> ImageUrlArtifact | VideoUrlArtifact:
         artifact = self.get_parameter_value("mask")
         if artifact is None:
-            msg = (
-                f"Attempted to read 'mask' on '{self.name}'. Failed because no mask image or video is connected."
-            )
+            msg = f"Attempted to read 'mask' on '{self.name}'. Failed because no mask image or video is connected."
             raise ValueError(msg)
         if not isinstance(artifact, (ImageUrlArtifact, VideoUrlArtifact)):
             msg = (

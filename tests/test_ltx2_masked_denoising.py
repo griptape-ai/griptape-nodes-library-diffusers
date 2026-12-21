@@ -8,6 +8,7 @@ def test_ltx2_callback_latents_round_trip_public_layout() -> None:
     pytest.importorskip("diffusers", reason="Reads real diffusers classes; run `make test/exec`.")
 
     from modular_diffusion_nodes_library.latent_pipeline_drivers.ltx2 import LTX2PipelineDriver
+    from modular_diffusion_nodes_library.masked_denoise.driver_integration import CallbackLatentContext
 
     class Vae:
         latents_mean = torch.tensor([2.0, -1.0])
@@ -49,10 +50,10 @@ def test_ltx2_callback_latents_round_trip_public_layout() -> None:
         Pipe._normalize_latents(public, Vae.latents_mean, Vae.latents_std, 0.5), 1, 1
     )
 
-    source_shape = (1, 3, 2, 2, 2)
-    callback_latents = driver._prepare_callback_latent(packed_normalized, source_shape)
-    source_callback_layout = driver._prepare_callback_latent(public, source_shape)
-    mask_callback_layout = driver._prepare_callback_latent(torch.ones_like(public), source_shape)
+    context = CallbackLatentContext(source_shape=(1, 3, 2, 2, 2))
+    callback_latents = driver._prepare_callback_latent(packed_normalized, context).latents
+    source_callback_layout = driver._prepare_callback_latent(public, context).latents
+    mask_callback_layout = driver._prepare_callback_latent(torch.ones_like(public), context).latents
     unpacked_source = Pipe._unpack_latents(source_callback_layout, 2, 2, 2, 1, 1)
     unpacked_mask = Pipe._unpack_latents(mask_callback_layout, 2, 2, 2, 1, 1)
 

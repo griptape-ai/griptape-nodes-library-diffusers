@@ -420,7 +420,7 @@ class LoadPipelineNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         if resolved_path.is_dir():
             raise ValueError(
                 f"Pipeline source must point to a .yaml file, not a directory. "
-                f"Select the manifest at {resolved_path / BAKED_CONFIG_FILENAME}."
+                f"Select the manifest at {(resolved_path / BAKED_CONFIG_FILENAME).as_posix()}."
             )
 
         if resolved_path.suffix.lower() != ".yaml":

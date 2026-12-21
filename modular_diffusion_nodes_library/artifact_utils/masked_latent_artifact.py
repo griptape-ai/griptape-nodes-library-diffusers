@@ -35,10 +35,7 @@ class MaskedLatentArtifact(BlobArtifact):
         if meta is not None:
             artifact_meta.update(meta)
         super().__init__(value=b"", meta=artifact_meta)
-        if isinstance(mask, tuple):
-            self._mask = tuple(mask)
-        else:
-            self._mask = mask
+        self._mask = mask
         self._source_latent = source_latent
 
     @property
@@ -73,7 +70,11 @@ class MaskedLatentArtifact(BlobArtifact):
         return self._source_latent.to_torch(device=device, dtype=dtype)
 
     def to_mask_tensor(self, device: str | torch.device | None = None) -> torch.Tensor:
-        """Convert the stored image or video mask to a raw single-channel pixel-space tensor."""
+        """Convert the stored image or video mask to a raw single-channel pixel-space tensor.
+
+        Returns [1, 1, H, W] for an image mask and [1, 1, T, H, W] for video mask frames. Fitting it to the latent
+        grid needs the VAE's temporal alignment, which only the latent driver knows (see ``prepare_latent_mask``).
+        """
         import numpy as np
         import torch  # type: ignore[reportMissingImports]
 
@@ -96,11 +97,17 @@ class MaskedLatentArtifact(BlobArtifact):
                 )
             if not self._mask:
                 raise ValueError("Attempted to convert video mask frames because the mask contains no frames.")
-            mask_arrays = [np.array(frame.convert("L"), dtype=np.float32) / 255.0 for frame in self._mask]
-            return torch.from_numpy(np.stack(mask_arrays))[None, None].to(device=device)
+            mask_frames = self._mask
+        else:
+            mask_frames = (self._mask,)
 
-        mask_array = np.array(self._mask.convert("L"), dtype=np.float32) / 255.0
-        return torch.from_numpy(mask_array)[None, None].to(device=device)
+        mask_arrays = [np.array(frame.convert("L"), dtype=np.float32) / 255.0 for frame in mask_frames]
+        mask_tensor = torch.from_numpy(np.stack(mask_arrays))[None, None]
+        if not isinstance(self._mask, tuple):
+            # A single image mask has no frame axis: [1, 1, 1, H, W] -> [1, 1, H, W].
+            mask_tensor = mask_tensor[:, :, 0]
+
+        return mask_tensor.to(device=device)
 
     def to_state(self) -> dict[str, Any]:
         if self._source_latent is not None:
