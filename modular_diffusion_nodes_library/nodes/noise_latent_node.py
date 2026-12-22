@@ -17,6 +17,7 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
 from modular_diffusion_nodes_library.mixins.parameter_connection_preservation_mixin import (
     ParameterConnectionPreservationMixin,
 )
+from modular_diffusion_nodes_library.mixins.runtime_message_mixin import RuntimeMessageMixin
 from modular_diffusion_nodes_library.parameters.generate_latent_parameters import (
     DiffusionPipelineGenerateLatentParameters,
 )
@@ -30,7 +31,7 @@ from modular_diffusion_nodes_library.utils.pipeline_utils import cleanup_memory_
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
 
-class NoiseLatentNode(ParameterConnectionPreservationMixin, ControlNode):
+class NoiseLatentNode(RuntimeMessageMixin, ParameterConnectionPreservationMixin, ControlNode):
     def __init__(self, **kwargs) -> None:
         self._initializing = True
         super().__init__(**kwargs)
@@ -65,14 +66,14 @@ class NoiseLatentNode(ParameterConnectionPreservationMixin, ControlNode):
             )
         )
 
-        self._dimensionality_warning = ParameterMessage(
+        self._runtime_message = ParameterMessage(
             name="dimensionality_warning",
             variant="warning",
             title="Dimensionality Warnings",
             value="",
             hide=True,
         )
-        self.add_node_element(self._dimensionality_warning)
+        self.add_node_element(self._runtime_message)
         self.latent_parameter = DiffusionPipelineGenerateLatentParameters(self)  # type: ignore[reportOptionalMemberAccess]
         self.latent_parameter.add_output_parameters()
         self._reorder_trailing_parameters()
@@ -176,6 +177,7 @@ class NoiseLatentNode(ParameterConnectionPreservationMixin, ControlNode):
         auto-resize is on, the node adjusts at run time instead of refusing here.
         """
         dimension_result = self._update_compatibility_message(build_if_needed=True)
+        self._report_runtime_message()
         auto_resize = get_config_value("modular_diffusion_library.enable_auto_resize")
         if (
             dimension_result is not None
@@ -246,12 +248,7 @@ class NoiseLatentNode(ParameterConnectionPreservationMixin, ControlNode):
         return f"{', '.join(invalid)} is invalid: must be a positive integer (greater than 0)."
 
     def _set_compatibility_message(self, message_str: str | None) -> None:
-        if message_str:
-            self._dimensionality_warning.value = message_str
-            self._dimensionality_warning.hide = False
-        else:
-            self._dimensionality_warning.value = ""
-            self._dimensionality_warning.hide = True
+        self._set_runtime_message(message_str)
 
     def preprocess(self) -> None:
         if self._seed_parameter is not None:
