@@ -145,11 +145,11 @@ class LoadComponent(SuccessFailureExecutionMixin, SuccessFailureNode):
             message=(
                 "**What is `config.json`?** \nIt is a small json file that tells Griptape how to read the weights "
                 "in your single file. It is not the model itself.\n\n"
-                "**Using a single file?** \nOn **Build Pipeline**, the Transformer, Transformer 2, UNet and "
-                "VAE ports each have a badge with a link to their config file. Open the badge on the port this node "
-                "connects to, follow the link, then click **Download** on that page. This downloads only the config "
-                "file, not the full model. Back here, click **Config** and select the downloaded file. "
-                "The config must come from the same model as your single file.\n\n"
+                "**Using a single file?** \nOn **Build Pipeline**, the Transformer, Transformer 2, Reference "
+                "Transformer, UNet and VAE ports each have a badge with a link to their config file. Open the badge "
+                "on the port this node connects to, follow the link, then click **Download** on that page. This "
+                "downloads only the config file, not the full model. Back here, click **Config** and select the "
+                "downloaded file. The config must come from the same model as your single file.\n\n"
                 "Leave **Config** empty if the matching config is already in the local "
                 "Hugging Face cache."
             ),
