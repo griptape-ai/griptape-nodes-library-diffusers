@@ -8,6 +8,7 @@ from griptape_nodes.exe_types.param_components.log_parameter import LogParameter
 
 from modular_diffusion_nodes_library.artifact_utils.component_artifact import HFRepoRef, base_repo_ref
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import (
+    DEFAULT_BAKED_DTYPE,
     BasePipelineIdentity,
     DiffusionPipelineArtifact,
     normalize_diffusion_pipeline_value,
@@ -123,7 +124,7 @@ class LatentDiffusionPipelineBuilderNode(
             config_kwargs=self.params.get_config_kwargs(),
             loras=self.loras_params.get_loras(),
             optimization_kwargs=self.huggingface_pipeline_params.get_hf_pipeline_parameters(),
-            torch_dtype="bfloat16",  # Currently hardcoded
+            torch_dtype=DEFAULT_BAKED_DTYPE,
         )
         return identity.cache_key()
 
@@ -145,6 +146,7 @@ class LatentDiffusionPipelineBuilderNode(
         component_overrides = self.params.component_override_params.get_component_overrides()
         override_is_quantized = self.params.component_override_params.has_quantized_overrides
         build_from_overrides_only = self._build_pipeline_from_component_overrides_only()
+        quantize_at_load = False
 
         build_data_error: str | None = None
         if build_from_overrides_only:
@@ -168,12 +170,26 @@ class LatentDiffusionPipelineBuilderNode(
             if component_overrides:
                 build_data["_component_overrides"] = component_overrides
 
+        # Automatic memory optimization ignores quantization_mode, so only Manual asks for it at load.
+        optimization_kwargs = self.optimization_kwargs
+        quantization_mode = optimization_kwargs.get("quantization_mode", "None")
+        if (
+            not build_from_overrides_only
+            and not pipeline_params.is_prequantized_build_data(build_data)
+            and optimization_kwargs["memory_optimization_strategy"] == "Manual"
+            and pipeline_params.handles_quantization_at_load(quantization_mode)
+        ):
+            quantize_at_load = True
+            build_data["_load_time_quantization_mode"] = quantization_mode
+
         if build_from_overrides_only:
-            is_prequantized = override_is_quantized
+            is_prequantized = False
             supports_layerwise_casting = not override_is_quantized
         else:
-            is_prequantized = pipeline_params.is_prequantized() or override_is_quantized
-            supports_layerwise_casting = pipeline_params.supports_layerwise_casting() and not override_is_quantized
+            is_prequantized = pipeline_params.is_prequantized()
+            supports_layerwise_casting = (
+                pipeline_params.supports_layerwise_casting() and not override_is_quantized and not quantize_at_load
+            )
 
         return DiffusionPipelineArtifact(
             pipeline_name=pipeline_params.pipeline_name(),
@@ -186,7 +202,10 @@ class LatentDiffusionPipelineBuilderNode(
             optimization_kwargs=self.optimization_kwargs,
             is_prequantized=is_prequantized,
             supports_layerwise_casting=supports_layerwise_casting,
-            requires_device_map=pipeline_params.requires_device_map(),
+            requires_device_map=pipeline_params.uses_device_map(
+                quantization_mode=build_data.get("_load_time_quantization_mode"),
+                overridden_slots=component_overrides.keys(),
+            ),
         )
 
     def build_pipeline_artifact(self) -> DiffusionPipelineArtifact | None:

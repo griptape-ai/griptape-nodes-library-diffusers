@@ -16,9 +16,10 @@ logger = logging.getLogger("diffusers_nodes_library")
 class MediaGenConditioningNode(SuccessFailureExecutionMixin, SuccessFailureNode):
     """Conditioning node for media generation pipelines.
 
-    Supports two modes:
+    Supports three modes:
     - image: one or more conditioning images, each with a strength value.
     - video: a single conditioning video with a strength value.
+    - audio: one to three audio clips; a connected video contributes only its soundtrack.
 
     Optionally accepts a `pipeline` input. When a pipeline is connected, the
     conditioning surface swaps to the configuration tailored to that pipeline

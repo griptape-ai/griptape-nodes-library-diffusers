@@ -173,6 +173,9 @@ class LayoutComposer:
         if conditioning_input.kind == "video":
             self._add_video_input(conditioning_input)
             return
+        if conditioning_input.kind == "audio":
+            self._add_audio_input(conditioning_input)
+            return
         self._add_image_input(conditioning_input)
 
     def _add_image_input(self, conditioning_input: ConditioningInput) -> None:
@@ -264,6 +267,21 @@ class LayoutComposer:
                 )
             )
         if (
+            conditioning_input.expose_retain_audio_track
+            and self._node.get_parameter_by_name(conditioning_input.retain_audio_track_param) is None
+        ):
+            self._node.add_parameter(
+                Parameter(
+                    name=conditioning_input.retain_audio_track_param,
+                    default_value=False,
+                    type="bool",
+                    tooltip=conditioning_input.retain_audio_track_tooltip,
+                    allowed_modes={ParameterMode.INPUT, ParameterMode.PROPERTY},
+                    ui_options={"display_name": "Retain Audio Track"},
+                    user_defined=True,
+                )
+            )
+        if (
             conditioning_input.expose_strength
             and self._node.get_parameter_by_name(conditioning_input.strength_param) is None
         ):
@@ -283,11 +301,28 @@ class LayoutComposer:
                 )
             )
 
+    def _add_audio_input(self, conditioning_input: ConditioningInput) -> None:
+        # A video is accepted too: only its soundtrack is used downstream.
+        if self._node.get_parameter_by_name(conditioning_input.media_param) is None:
+            self._node.add_parameter(
+                Parameter(
+                    name=conditioning_input.media_param,
+                    input_types=["AudioUrlArtifact", "VideoUrlArtifact"],
+                    type="AudioUrlArtifact",
+                    tooltip=conditioning_input.image_tooltip,
+                    allowed_modes={ParameterMode.INPUT},
+                    ui_options={"display_name": conditioning_input.label, "hide_property": True},
+                    user_defined=True,
+                )
+            )
+
     def _remove_input(self, conditioning_input: ConditioningInput) -> None:
         # Remove children before the group.
         remove_dynamic_param(self._node, conditioning_input.media_param)
         remove_dynamic_param(self._node, conditioning_input.frame_index_param)
         remove_dynamic_param(self._node, conditioning_input.strength_param)
+        if conditioning_input.expose_retain_audio_track:
+            remove_dynamic_param(self._node, conditioning_input.retain_audio_track_param)
         if conditioning_input.group_param is not None:
             self._node.remove_parameter_element_by_name(conditioning_input.group_param)
 

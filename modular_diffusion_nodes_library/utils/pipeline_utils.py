@@ -3,8 +3,19 @@ from __future__ import annotations
 import contextlib
 import gc
 import logging
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
+    QuantizationOptions,
+    quantize_loaded_component,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.baked_file_overrides import (
+    is_gguf_quantizer_component,
+    iter_pipe_components,
+    quantization_method,
+)
 from modular_diffusion_nodes_library.utils.torch_utils import (
     get_best_device,
     get_free_cuda_memory,
@@ -58,6 +69,53 @@ def detect_offload_method(pipe: DiffusionPipeline, components: dict[str, Any] | 
     return None
 
 
+def move_components_to_mapped_devices(pipe: Any, component_names: list[str]) -> None:
+    """Move passed-in components to the device the pipeline's device_map assigned them.
+
+    `from_pretrained(device_map="balanced")` assigns a passed-in component a device in
+    `hf_device_map` but leaves it on the device it was loaded on.
+    """
+    import torch  # type: ignore[reportMissingImports]
+
+    device_map = getattr(pipe, "hf_device_map", None)
+    if not isinstance(device_map, dict):
+        return
+    # `optimize_diffusion_pipeline` resets this map and places the pipeline itself.
+    if device_map_left_components_on_cpu(pipe):
+        return
+
+    for name in component_names:
+        component = getattr(pipe, name, None)
+        device = device_map.get(name)
+        if device is None or not isinstance(component, torch.nn.Module):
+            continue
+        component.to(device)
+
+
+def device_map_left_components_on_cpu(pipe: Any) -> bool:
+    """Return True if a device_map pipeline has components the map kept off the accelerator.
+
+    `device_map="balanced"` assigns a component the CPU when the GPU has no room for it, and a
+    pipeline built from component overrides alone has no device map, so its components stay
+    where they were loaded. Either way the weights sit on the CPU while the inputs go to the GPU.
+    A pipeline without `enable_model_cpu_offload` (a ModularPipeline) has no other placement to
+    fall back to, so it never counts.
+    """
+    if not hasattr(pipe, "enable_model_cpu_offload"):
+        return False
+
+    device_map = getattr(pipe, "hf_device_map", None)
+    if not isinstance(device_map, dict):
+        return True
+
+    return any(str(device) in ("cpu", "disk") for device in device_map.values())
+
+
+def has_bitsandbytes_component(pipe: Any) -> bool:
+    """Return True if any component of `pipe` holds bitsandbytes-quantized weights."""
+    return any(quantization_method(component) == "bitsandbytes" for _, component in iter_pipe_components(pipe))
+
+
 def apply_vae_memory_options(vae: Any | None, *, slicing: bool, tiling: bool) -> None:
     if vae is None:
         return
@@ -109,6 +167,108 @@ def _create_quantized_pipe_variant(
     return new_pipe
 
 
+def _apply_cpu_offload(pipe: DiffusionPipeline, offload_method: str | None, offload_device: Any = None) -> None:
+    if offload_method is None:
+        return
+    offload_kwargs = {"device": offload_device} if offload_device is not None else {}
+    if offload_method == "sequential" and hasattr(pipe, "enable_sequential_cpu_offload"):
+        pipe.enable_sequential_cpu_offload(**offload_kwargs)
+    elif offload_method == "model" and hasattr(pipe, "enable_model_cpu_offload"):
+        pipe.enable_model_cpu_offload(**offload_kwargs)
+
+
+@contextmanager
+def suspend_cpu_offload(pipe: DiffusionPipeline) -> Iterator[None]:
+    """Remove CPU offload hooks for the body, then re-apply the same offload.
+
+    Layers added while sequential offload is active (LoRA) are created on meta with no storage.
+    """
+    offload_method = detect_offload_method(pipe)
+    if offload_method is None:
+        yield
+        return
+
+    offload_device = getattr(pipe, "_offload_device", None)
+    if not hasattr(pipe, "remove_all_hooks"):
+        msg = (
+            "Attempted to suspend CPU offload. "
+            f"Failed because offload is active ({offload_method}) and the pipeline has no remove_all_hooks."
+        )
+        raise ValueError(msg)
+
+    pipe.remove_all_hooks()
+    try:
+        yield
+    finally:
+        _apply_cpu_offload(pipe, offload_method, offload_device)
+
+
+def find_meta_weight_slots(pipe: DiffusionPipeline) -> list[str]:
+    """Move each component to CPU and return the slots whose weights are still on meta."""
+    meta_slots: list[str] = []
+    for name, component in iter_pipe_components(pipe):
+        if component is None or not hasattr(component, "to"):
+            continue
+        try:
+            component.to("cpu")
+        except NotImplementedError as exc:
+            if "meta tensor" in str(exc).lower():
+                meta_slots.append(name)
+                continue
+            raise
+        if any(param.device.type == "meta" for param in component.parameters()):
+            meta_slots.append(name)
+    return meta_slots
+
+
+@contextmanager
+def prepare_pipeline_for_baked_save(pipe: DiffusionPipeline) -> Iterator[None]:
+    """Temporarily materialize weights for ``save_pretrained``, then restore CPU offload.
+
+    Sequential offload stores real weights on the hook and leaves parameters on ``meta``.
+    ``remove_all_hooks`` copies them back. Only sequential/model offload is touched.
+
+    A failed restore is logged, not raised, so a completed bake is still installed. The caller
+    owns the cached pipeline and can tell by comparing ``detect_offload_method`` before and after.
+    """
+    offload_method = detect_offload_method(pipe)
+    if offload_method is None:
+        yield
+        return
+
+    offload_device = getattr(pipe, "_offload_device", None)
+    if not hasattr(pipe, "remove_all_hooks"):
+        msg = (
+            "Attempted Full Pipeline save. Failed because CPU offload is active "
+            f"({offload_method}) and the pipeline has no remove_all_hooks."
+        )
+        raise ValueError(msg)
+
+    try:
+        logger.info("Preparing pipeline for bake: removing %s CPU offload hooks", offload_method)
+        # Layerwise casting is installed before CPU offload in optimize_diffusion_pipeline,
+        # so the saved forward is the layerwise wrapper and this does not remove it.
+        pipe.remove_all_hooks()
+
+        meta_slots = find_meta_weight_slots(pipe)
+        if meta_slots:
+            slots = ", ".join(sorted(meta_slots))
+            msg = (
+                "Attempted Full Pipeline save. Failed because pipeline slots still have meta weights "
+                f"({slots}). Sequential or model CPU offload can leave weights unmaterialized. "
+                "Set CPU offload to None and rebuild the pipeline, or use Config Only."
+            )
+            raise ValueError(msg)
+        yield
+    finally:
+        logger.info("Restoring %s CPU offload after bake", offload_method)
+        try:
+            _apply_cpu_offload(pipe, offload_method, offload_device)
+        except Exception:
+            # Weights are back on the module, but the offload hook is gone.
+            logger.exception("Failed to restore %s CPU offload after bake.", offload_method)
+
+
 def create_pipe_variant(
     source_pipe: DiffusionPipeline,
     target_class: type[DiffusionPipeline],
@@ -131,13 +291,7 @@ def create_pipe_variant(
         new_pipe = _create_quantized_pipe_variant(source_pipe, target_class)
     else:
         new_pipe = target_class.from_pipe(source_pipe, torch_dtype=torch_dtype)
-
-    offload_kwargs = {"device": offload_device} if offload_device is not None else {}
-    if offload_method == "sequential":
-        new_pipe.enable_sequential_cpu_offload(**offload_kwargs)
-    elif offload_method == "model":
-        new_pipe.enable_model_cpu_offload(**offload_kwargs)
-
+    _apply_cpu_offload(new_pipe, offload_method, offload_device)
     return new_pipe
 
 
@@ -210,24 +364,25 @@ def _quantize_diffusion_pipeline(
     pipe: DiffusionPipeline,
     quantization_mode: str,
     device: torch.device,
+    skip_components: Collection[str] = (),
+    quantization_options: QuantizationOptions | None = None,
 ) -> None:
-    """Uses optimum.quanto to quantize the pipeline components."""
-    from optimum.quanto import freeze, qfloat8, qint4, qint8, quantize  # type: ignore[reportMissingImports]
-
+    """Uses torchao to quantize the pipeline components, except those in `skip_components`."""
     logger.info("Applying quantization: %s", quantization_mode)
     _log_memory_info(pipe, device)
-    quant_map = {"fp8": qfloat8, "int8": qint8, "int4": qint4}
-    quant_type = quant_map[quantization_mode]
 
     component_names = get_pipeline_component_names(pipe)
     logger.debug("Quantizing components: %s", component_names)
     for name in component_names:
+        if name in skip_components:
+            logger.info(
+                "Component %s is excluded from quantization (already quantized on disk or at load); skipping", name
+            )
+            continue
         component = getattr(pipe, name, None)
         if component is not None:
             logger.debug("Quantizing %s with %s", name, quantization_mode)
-            quantize(component, weights=quant_type, exclude=["proj_out"])
-            logger.debug("Freezing %s", name)
-            freeze(component)
+            quantize_loaded_component(component, quantization_mode, quantization_options)
             logger.debug("Quantizing completed for %s.", name)
     logger.info("Quantization complete.")
 
@@ -299,6 +454,7 @@ def _automatic_optimize_diffusion_pipeline(  # noqa: C901 PLR0911 PLR0912 PLR091
                 logger.info("Sufficient memory after model cpu offload")
                 return
         elif hasattr(pipe, "enable_sequential_cpu_offload"):
+            _raise_if_gguf_with_sequential_offload(pipe)
             logger.info("Enabling sequential cpu offload")
             pipe.enable_sequential_cpu_offload()
             _log_memory_info(pipe, device)
@@ -339,6 +495,24 @@ def _automatic_optimize_diffusion_pipeline(  # noqa: C901 PLR0911 PLR0912 PLR091
     return
 
 
+def _raise_if_gguf_with_sequential_offload(pipe: DiffusionPipeline) -> None:
+    """Sequential offload cannot move GGUF-quantized modules, so refuse before its hooks are installed."""
+    gguf_slots = sorted(
+        name for name, component in iter_pipe_components(pipe) if is_gguf_quantizer_component(component)
+    )
+    if not gguf_slots:
+        return
+
+    slots = ", ".join(gguf_slots)
+    msg = (
+        "Attempted to enable Sequential CPU offload. "
+        f"Failed because GGUF weights are loaded in ({slots}) and sequential offload cannot move "
+        "GGUF-quantized modules. Set CPU Offload to 'Model' or 'None' instead, or load those "
+        "components as unquantized weights."
+    )
+    raise ValueError(msg)
+
+
 def _manual_optimize_diffusion_pipeline(  # noqa: C901 PLR0912 PLR0913
     pipe: DiffusionPipeline,
     device: torch.device,
@@ -352,6 +526,8 @@ def _manual_optimize_diffusion_pipeline(  # noqa: C901 PLR0912 PLR0913
     is_prequantized: bool = False,
     supports_layerwise_casting: bool = True,
     requires_device_map: bool = False,
+    skip_quantization_components: Collection[str] = (),
+    quantization_options: QuantizationOptions | None = None,
 ) -> None:
     import torch  # type: ignore[reportMissingImports]
 
@@ -359,7 +535,9 @@ def _manual_optimize_diffusion_pipeline(  # noqa: C901 PLR0912 PLR0913
         if is_prequantized:
             logger.info("Pipeline is pre-quantized; skipping quantization step")
         else:
-            _quantize_diffusion_pipeline(pipe, quantization_mode, device)
+            _quantize_diffusion_pipeline(
+                pipe, quantization_mode, device, skip_quantization_components, quantization_options
+            )
     if attention_slicing and hasattr(pipe, "enable_attention_slicing"):
         logger.info("Enabling attention slicing")
         pipe.enable_attention_slicing()
@@ -382,8 +560,14 @@ def _manual_optimize_diffusion_pipeline(  # noqa: C901 PLR0912 PLR0913
         logger.info("Pipeline loaded with device_map, skipping device placement optimizations")
         return
 
+    if cpu_offload_strategy == "Sequential" and has_bitsandbytes_component(pipe):
+        # bitsandbytes weights can't be moved by accelerate's sequential hooks, fallback to model offloading
+        logger.warning("Pipeline has bitsandbytes weights, which can't use sequential cpu offload; using model offload")
+        cpu_offload_strategy = "Model"
+
     if cpu_offload_strategy == "Sequential":
         if hasattr(pipe, "enable_sequential_cpu_offload"):
+            _raise_if_gguf_with_sequential_offload(pipe)
             logger.info("Enabling sequential cpu offload")
             pipe.enable_sequential_cpu_offload()
         else:
@@ -411,11 +595,20 @@ def optimize_diffusion_pipeline(  # noqa: PLR0913
     is_prequantized: bool = False,
     supports_layerwise_casting: bool = True,
     requires_device_map: bool = False,
+    skip_quantization_components: Collection[str] = (),
+    quantization_options: QuantizationOptions | None = None,
 ) -> None:
     """Optimize pipeline performance and memory."""
     import torch  # type: ignore[reportMissingImports]
 
     device = get_best_device()
+
+    if requires_device_map and device.type != "cpu" and device_map_left_components_on_cpu(pipe):
+        pipe.reset_device_map()  # type: ignore[reportAttributeAccessIssue]
+        requires_device_map = False
+        # The map only uses the CPU when the GPU can't hold every component, so `.to(device)` would OOM.
+        if cpu_offload_strategy == "None":
+            cpu_offload_strategy = "Model"
 
     if memory_optimization_strategy == "Automatic":
         _automatic_optimize_diffusion_pipeline(
@@ -438,6 +631,8 @@ def optimize_diffusion_pipeline(  # noqa: PLR0913
             is_prequantized=is_prequantized,
             supports_layerwise_casting=supports_layerwise_casting,
             requires_device_map=requires_device_map,
+            skip_quantization_components=skip_quantization_components,
+            quantization_options=quantization_options,
         )
 
     try:

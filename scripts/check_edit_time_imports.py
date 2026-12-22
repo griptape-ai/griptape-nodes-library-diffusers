@@ -63,6 +63,7 @@ HEAVY = frozenset(
         "supervision",
         "tokenizers",
         "torch",
+        "torchao",
         "torchaudio",
         "torchvision",
         "transformers",

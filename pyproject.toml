@@ -1,6 +1,6 @@
 [project]
 name = "griptape-nodes-library-diffusion"
-version = "0.10.0"
+version = "0.11.0"
 description = "Diffusion nodes for Griptape Nodes."
 authors = [
     {name = "Griptape, Inc."}
@@ -16,6 +16,7 @@ dependencies = [
     # questions about a component without diffusers. Declared because the orchestrator imports it: the
     # host engine happens to provide it today, and that is not a guarantee this library can rely on.
     "huggingface-hub>=1.5.0,<2.0",
+    "pyyaml>=6.0.2",
 ]
 
 [project.optional-dependencies]
@@ -25,21 +26,21 @@ dependencies = [
 exec = [
     "accelerate>=1.6.0",
     "av>=14.0.0",
-    "diffusers==0.42.0",
+    "diffusers==0.43.0",
     "imageio[ffmpeg]>=2.37.2",
     "numpy>=2.2.4",
     "opencv-python>=4.11.0.86",
     "peft>=0.17.0",
     "pillow>=11.2.1",
     "sentencepiece>=0.2.0",
-    "torch==2.7.0",
-    "triton-windows>=3.3,<3.4; sys_platform == 'win32'",
-    "torchvision==0.22.0",
+    "torch==2.10.0",
+    "triton-windows>=3.6,<3.7; sys_platform == 'win32'",
+    "torchvision==0.25.0",
     "safetensors>=0.8.0rc0",
     "scipy>=1.10.0",
     "transformers==5.17.0",
     "tokenizers>=0.23.1,<0.24.0",
-    "optimum-quanto>=0.2.7",
+    "torchao>=0.16.0,<0.17",
     "protobuf>=6.31.0",
     "bitsandbytes>=0.50.0; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "ftfy>=6.3.1",

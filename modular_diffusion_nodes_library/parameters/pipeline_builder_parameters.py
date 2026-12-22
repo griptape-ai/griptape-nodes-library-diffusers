@@ -10,6 +10,7 @@ from modular_diffusion_nodes_library.parameters.component_override_parameters im
 from modular_diffusion_nodes_library.parameters.pipelinetype_parameters import (
     MODULAR_PIPELINE_TYPE_PROVIDER_MAP,
     LatentPipelineTypeParameters,
+    find_pipeline_type_for_model,
     find_provider_for_pipeline_type,
 )
 
@@ -105,6 +106,31 @@ class LatentDiffusionPipelineBuilderParameters:
 
         self._node.set_parameter_value("provider", provider, initial_setup=initial_setup)
 
+    def sync_pipeline_type_for_model(self, parameter: Parameter, model: Any, *, initial_setup: bool = False) -> None:
+        """Move to the pipeline type that offers `model`, and its provider, when the current one does not.
+
+        A worker replays a node's values in the order the orchestrator holds them, which can set `model`
+        before `pipeline_type`. The dropdown then lists only the provider's default pipeline type's repos,
+        and its Options converter would replace the saved model with the first of them.
+
+        A model the dropdown lists is left alone: that is how a pipeline type's own picker sets its default
+        while the type is being built, before it is installed here.
+        """
+        if not isinstance(model, str):
+            return
+        options = parameter.find_elements_by_type(Options)
+        if options and model in options[0].choices:
+            return
+        if self.pipeline_type_parameters.pipeline_type_pipeline_params.offers_model(model):
+            return
+        location = find_pipeline_type_for_model(model)
+        if location is None:
+            return
+
+        if location.provider != self._node.get_parameter_value("provider"):
+            self._node.set_parameter_value("provider", location.provider, initial_setup=initial_setup)
+        self._node.set_parameter_value("pipeline_type", location.pipeline_type, initial_setup=initial_setup)
+
     def before_value_set(self, parameter: Parameter, value: Any, *, initial_setup: bool = False) -> None:
         if parameter.name == "provider":
             current_provider = self._node.get_parameter_value("provider")
@@ -112,6 +138,9 @@ class LatentDiffusionPipelineBuilderParameters:
         if parameter.name == "pipeline_type":
             # Runs before the base setter, whose Options converter would snap the value.
             self.sync_provider_for_pipeline_type(value, initial_setup=initial_setup)
+        if parameter.name == "model":
+            # Same reason: the converter snaps a model the current pipeline type's dropdown does not list.
+            self.sync_pipeline_type_for_model(parameter, value, initial_setup=initial_setup)
         self.pipeline_type_parameters.before_value_set(parameter, value)
 
     def after_value_set(self, parameter: Parameter, value: Any, *, initial_setup: bool = False) -> None:

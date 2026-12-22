@@ -57,7 +57,7 @@ The checkpoint, chosen from the models downloaded for this pipeline type. A stan
 
 ### quantization_mode
 
-`None` (default), `fp8`, `int8` or `int4`. Shrinks the model weights. Each step saves more memory and costs more quality and speed. Models that already ship quantized weights skip it.
+`None` (default), `fp8`, `int8` or `int4`. Shrinks the model weights. Each step saves more memory and costs more quality and speed. Models that already ship quantized weights skip it. Most models shrink the transformer as they load, so they need less memory to build. The VAE barely shrinks, so most of the saving comes from the transformer. `int4` needs a CUDA graphics card; `int8` and `fp8` do not. With `int4`, the weights are placed on the graphics card before they are shrunk, so the card needs room for the parts being built at once. A part you swap in through [component overrides](#component_overrides) is shrunk too, unless it is already compressed, like a GGUF transformer, which is left as it is. A Full Pipeline save keeps the quantized weights.
 
 ### loras
 

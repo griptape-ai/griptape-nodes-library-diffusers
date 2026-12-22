@@ -58,4 +58,6 @@ The first Generate Latent run compiles the transformer, a one-time setup that ma
 
 LTX2 makes video. The `LTX2Pipeline` type lists the LTX-2.3, LTX-2.3 Distilled and LTX-2 checkpoints in `model`. `LTX-2.5 Distilled` and `LTX-2.5 Full (SFT)` are separate pipeline types in the Build Pipeline list, both built from the one `Lightricks/LTX-2.5-Diffusers` repo. They differ only in the transformer: distilled, or full. The VAE used to decode the video is the same for all of them.
 
+
+
 For the settings every model shares, see [Build Pipeline](../nodes/LatentDiffusionPipelineBuilderNode.md) and [How pipelines work](how-pipelines-work.md).

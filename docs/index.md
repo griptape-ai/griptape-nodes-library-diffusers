@@ -28,12 +28,14 @@ Try a workflow:
 - [Image2Image](workflows/Image2Image.md) repaints an image you already have to match a prompt.
 - [Inpainting](workflows/Inpainting.md) repaints only the area you mask.
 - [FirstAndLastFrameImage2Video](workflows/FirstAndLastFrameImage2Video.md) fills in the motion from a first frame to a last frame.
+- [Faceswap-LTX2.5Ripple](workflows/Faceswap-LTX2_5Ripple.md) replaces a character's head in video with a reference face, preserving all original motion and body dynamics.
 
 Learn the main nodes:
 
 - [Build Pipeline](nodes/LatentDiffusionPipelineBuilderNode.md) loads the model. [Generate Latent](nodes/DiffusionPipelineGenerateLatentNode.md) runs the diffusion. [Decode Media](nodes/VaeDecodeNode.md) turns the result into an image or video.
 - [Load ControlNet](nodes/ControlNetNode.md) and [Apply ControlNet](nodes/ControlNetDiffusionPipelineBuilderNode.md) steer a result with edges, depth or a pose.
 - [Load LoRA](nodes/LoadLora.md) adds a LoRA, a small add-on file that gives the model a particular style or subject.
+- [Save Pipeline](nodes/SavePipelineNode.md) writes a built pipeline to disk and [Load Pipeline](nodes/LoadPipelineNode.md) loads it again.
 
 Check memory:
 

@@ -54,7 +54,20 @@ class TextEncoderComponentArtifact(ModelComponentArtifact):
             "local_files_only": True,
             "torch_dtype": getattr(torch, self.torch_dtype),
         }
-        if component_cls.__name__ == "Gemma3ForConditionalGeneration":
+        if self.config_source:
+            from transformers import AutoConfig
+
+            try:
+                config = AutoConfig.from_pretrained(self.config_source, local_files_only=True)
+            except (OSError, ValueError) as config_exc:
+                msg = (
+                    f"Attempted to materialize {self.component} as {component_cls.__name__} from '{file_path}'. "
+                    f"Failed because config source '{self.config_source}' could not be loaded."
+                )
+                raise ValueError(msg) from config_exc
+            # With gguf_file set, Transformers treats a string config path as a GGUF checkpoint.
+            kwargs["config"] = config
+        elif component_cls.__name__ == "Gemma3ForConditionalGeneration":
             from transformers import Gemma3Config, Gemma3TextConfig  # type: ignore[reportMissingImports]
 
             text_config = Gemma3TextConfig.from_pretrained(

@@ -18,6 +18,7 @@ from modular_diffusion_nodes_library.artifact_utils.inpaint_mask_artifact import
 from modular_diffusion_nodes_library.artifact_utils.pipeline_artifact import DiffusionPipelineArtifact
 from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_factory import create_driver, get_driver_spec
 from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import GeneratorState, ImageMedia, MaskMedia
+from modular_diffusion_nodes_library.mixins.runtime_message_mixin import RuntimeMessageMixin
 from modular_diffusion_nodes_library.mixins.success_failure_execution_mixin import SuccessFailureExecutionMixin
 from modular_diffusion_nodes_library.parameters.pipeline_parameters import ModularDiffusionPipelineParameters
 from modular_diffusion_nodes_library.utils.config_utils import get_config_value
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("modular_diffusers_nodes_library")
 
 
-class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
+class VaeMaskEncodeNode(RuntimeMessageMixin, SuccessFailureExecutionMixin, SuccessFailureNode):
     """Encode a masked image into an InpaintMaskArtifact (mask + masked_latent)."""
 
     def __init__(self, **kwargs) -> None:
@@ -101,14 +102,14 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
             ),
         )
         self.add_parameter(latents_param)
-        self._dimensionality_warning = ParameterMessage(
+        self._runtime_message = ParameterMessage(
             name="dimensionality_warning",
             variant="warning",
             title="Dimensionality Warnings",
             value="",
             hide=True,
         )
-        self.add_node_element(self._dimensionality_warning)
+        self.add_node_element(self._runtime_message)
         self._initializing = False
         self._create_status_parameters()
 
@@ -151,6 +152,7 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         auto-resize is on, the node adjusts at run time instead of refusing here.
         """
         dimension_result = self._update_compatibility_message(build_if_needed=True)
+        self._report_runtime_message()
         auto_resize = get_config_value("modular_diffusion_library.enable_auto_resize")
         if (
             dimension_result is not None
@@ -286,9 +288,4 @@ class VaeMaskEncodeNode(SuccessFailureExecutionMixin, SuccessFailureNode):
         return result
 
     def _set_compatibility_message(self, message_str: str | None) -> None:
-        if message_str:
-            self._dimensionality_warning.value = message_str
-            self._dimensionality_warning.hide = False
-        else:
-            self._dimensionality_warning.value = ""
-            self._dimensionality_warning.hide = True
+        self._set_runtime_message(message_str)

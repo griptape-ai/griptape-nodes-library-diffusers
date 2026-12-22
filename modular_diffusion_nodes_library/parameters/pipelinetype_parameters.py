@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from griptape_nodes.exe_types.core_types import Parameter, ParameterMode
 from griptape_nodes.traits.options import Options
@@ -484,4 +484,17 @@ def find_provider_for_pipeline_type(pipeline_type: str) -> str | None:
     for provider, params_cls in MODULAR_PIPELINE_TYPE_PROVIDER_MAP.items():
         if pipeline_type in params_cls.get_pipeline_type_dict():
             return provider
+    return None
+
+
+class PipelineTypeLocation(NamedTuple):
+    provider: str
+    pipeline_type: str
+
+
+def find_pipeline_type_for_model(model: str) -> PipelineTypeLocation | None:
+    for provider, params_cls in MODULAR_PIPELINE_TYPE_PROVIDER_MAP.items():
+        for pipeline_type, pipeline_params_cls in params_cls.get_pipeline_type_dict().items():
+            if pipeline_params_cls.offers_model(model):
+                return PipelineTypeLocation(provider, pipeline_type)
     return None

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 from griptape.artifacts import ImageUrlArtifact
+from griptape.artifacts.audio_url_artifact import AudioUrlArtifact
 from griptape.artifacts.video_url_artifact import VideoUrlArtifact
 from griptape_nodes.exe_types.core_types import Parameter, ParameterMode
 from griptape_nodes.exe_types.node_types import BaseNode
@@ -36,6 +37,7 @@ class MediaGenConditioningRuntimeParameter:
     _MODE_TO_URL_TYPE: ClassVar[dict[ConditioningMode, str]] = {
         ConditioningMode.IMAGE: "ImageUrlArtifact",
         ConditioningMode.VIDEO: "VideoUrlArtifact",
+        ConditioningMode.AUDIO: "AudioUrlArtifact",
     }
 
     def __init__(
@@ -204,6 +206,9 @@ class MediaGenConditioningRuntimeParameter:
             if isinstance(item, VideoUrlArtifact) and ConditioningMode.VIDEO in self._accepted_modes:
                 payloads.append(self._payload_from_video_url(item))
                 continue
+            if isinstance(item, AudioUrlArtifact) and ConditioningMode.AUDIO in self._accepted_modes:
+                payloads.append(self._payload_from_audio_url(item))
+                continue
             normalized = normalize_to_payloads(item)
             if normalized is None:
                 continue
@@ -234,6 +239,20 @@ class MediaGenConditioningRuntimeParameter:
                     frame_index=0,
                     strength=1.0,
                     kind="video",
+                ),
+            ),
+        )
+
+    @staticmethod
+    def _payload_from_audio_url(audio: AudioUrlArtifact) -> MediaGenConditioningPayload:
+        return MediaGenConditioningPayload(
+            mode=ConditioningMode.AUDIO,
+            entries=(
+                ConditioningInputValue(
+                    artifact=audio,
+                    frame_index=0,
+                    strength=1.0,
+                    kind="audio",
                 ),
             ),
         )

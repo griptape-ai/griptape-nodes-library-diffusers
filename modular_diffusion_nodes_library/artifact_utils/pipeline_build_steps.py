@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from diffusers.modular_pipelines.modular_pipeline import ModularPipeline  # type: ignore[reportMissingImports]
     from diffusers.pipelines.pipeline_utils import DiffusionPipeline  # type: ignore[reportMissingImports]
 
+    from modular_diffusion_nodes_library.component_loading.load_time_quantization import QuantizationOptions
+
 # `type` rather than a plain assignment: the right-hand side is evaluated only when something
 # introspects the alias, so naming a pipe does not import diffusers.
 type Pipe = ModularPipeline | DiffusionPipeline | Any
@@ -158,9 +160,13 @@ class ApplyOptimizationStep:
         is_prequantized: bool,
         supports_layerwise_casting: bool,
         requires_device_map: bool,
+        skip_quantization_components: list[str] | None = None,
+        quantization_options: QuantizationOptions | None = None,
         is_reuse: bool = False,
     ) -> None:
         self._optimization_kwargs = dict(optimization_kwargs)
+        self._quantization_options = quantization_options
+        self._skip_quantization_components = list(skip_quantization_components or [])
         # Reused pipelines are treated as prequantized to skip re-quantization.
         self._is_prequantized = is_prequantized or is_reuse
         self._supports_layerwise_casting = supports_layerwise_casting
@@ -176,6 +182,8 @@ class ApplyOptimizationStep:
                 is_prequantized=self._is_prequantized,
                 supports_layerwise_casting=self._supports_layerwise_casting,
                 requires_device_map=self._requires_device_map,
+                skip_quantization_components=self._skip_quantization_components,
+                quantization_options=self._quantization_options,
                 **self._optimization_kwargs,
             )
         msg = "Pipeline reuse complete.\n" if self._is_reuse else "Pipeline creation complete.\n"

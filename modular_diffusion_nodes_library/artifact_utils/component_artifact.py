@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import functools
+import hashlib
+import json
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, fields
@@ -29,6 +31,10 @@ from modular_diffusion_nodes_library.component_loading.config_resolver import (
     resolve_hf_repo_config_subfolder,
     try_load_json_dict,
 )
+from modular_diffusion_nodes_library.component_loading.load_time_quantization import (
+    QuantizationOptions,
+    load_time_quantization_kwargs,
+)
 from modular_diffusion_nodes_library.component_loading.pipeline_type_registry import (
     get_component_class,
     get_loadable_component_class,
@@ -36,6 +42,13 @@ from modular_diffusion_nodes_library.component_loading.pipeline_type_registry im
 from modular_diffusion_nodes_library.misc.single_file_key_fixes import (
     adjust_single_file_config_model_type,
     single_file_converter_fixes,
+)
+from modular_diffusion_nodes_library.pipeline_persistence.recipe_codec import (
+    COMPONENT_DESERIALIZERS,
+    optional_string,
+    recipe_safe,
+    require,
+    resolve_recipe_value,
 )
 
 logger = logging.getLogger("modular_diffusers_nodes_library")
@@ -83,6 +96,25 @@ class HFRepoRef:
     revision: str | None = None
     subfolder: str | None = None
 
+    def to_recipe_dict(self) -> dict[str, str]:
+        recipe = {"repo_id": self.repo_id}
+        if self.revision is not None:
+            recipe["revision"] = self.revision
+        if self.subfolder is not None:
+            recipe["subfolder"] = self.subfolder
+        return recipe
+
+    @classmethod
+    def from_recipe_dict(cls, value: Any) -> HFRepoRef | None:
+        if value is None:
+            return None
+        data = require(value, dict, "Component override repository reference")
+        return cls(
+            repo_id=require(data.get("repo_id"), str, "Component override repository ID"),
+            revision=optional_string(data.get("revision"), "Component override repository revision"),
+            subfolder=optional_string(data.get("subfolder"), "Component override repository subfolder"),
+        )
+
 
 def base_repo_ref(build_data: dict[str, Any]) -> HFRepoRef | None:
     """The repo a pipeline is built from, or ``None``. The one reader of it in ``build_data``."""
@@ -102,6 +134,12 @@ class MaterializeContext:
     config_repos: tuple[str, ...] = ()
     #: The ``model_type`` strings this pipeline type registers, default variant first.
     model_types: tuple[str, ...] = ()
+    #: The ``quantization_mode`` to apply while a component loads, or None for none.
+    quantization_mode: str | None = None
+    #: The slots ``quantization_mode`` covers. A component in any other slot is loaded as it is.
+    quantizable_slots: frozenset[str] = frozenset()
+    #: The pipeline type's ``quantization_mode`` tuning.
+    quantization_options: QuantizationOptions = QuantizationOptions()
 
 
 class ComponentSourceType(StrEnum):
@@ -122,7 +160,6 @@ class ComponentArtifact(ABC):
     text encoder, ...).
     """
 
-    load_id: str
     source_type: ComponentSourceType
     component: str  # slot name, e.g. "transformer", "vae", "tokenizer"
     torch_dtype: str = "bfloat16"
@@ -130,6 +167,7 @@ class ComponentArtifact(ABC):
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         _COMPONENT_CLASSES[cls.__name__] = cls
+        COMPONENT_DESERIALIZERS[cls.__name__] = cls._from_recipe_dict
 
     def _cattrs_unstructure(self) -> dict[str, Any]:
         """The wire form: the concrete subclass's name plus every field it declares.
@@ -149,11 +187,56 @@ class ComponentArtifact(ABC):
         """True if the underlying weights use an embedded quantization format."""
         return False
 
+    @property
+    def load_id(self) -> str:
+        """Stable identity for pipeline cache invalidation."""
+        payload = json.dumps(self._identity_payload(), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+    def _identity_payload(self) -> dict[str, Any]:
+        return {
+            "artifact_type": type(self).__name__,
+            "source_type": self.source_type.value,
+            "component": self.component,
+            "torch_dtype": self.torch_dtype,
+        }
+
     @abstractmethod
     def materialize(
         self, *, pipeline_cls: type, slot: str | None = None, context: MaterializeContext | None = None
     ) -> Any:
         raise NotImplementedError
+
+    @abstractmethod
+    def to_recipe_dict(self) -> dict[str, Any]:
+        """Render this component override as a recipe-safe dict."""
+        raise NotImplementedError
+
+    @classmethod
+    def from_recipe_dict(cls, data: dict[str, Any]) -> ComponentArtifact:
+        """Reconstruct a component override, dispatching on its recorded type."""
+        return resolve_recipe_value(data)
+
+    @classmethod
+    def _from_recipe_dict(cls, data: dict[str, Any]) -> ComponentArtifact:
+        raise NotImplementedError
+
+    def _base_recipe_dict(self) -> dict[str, Any]:
+        return {
+            "type": "component_override",
+            "artifact_type": type(self).__name__,
+            "source_type": self.source_type.value,
+            "component": self.component,
+            "torch_dtype": self.torch_dtype,
+        }
+
+    @classmethod
+    def _common_kwargs(cls, data: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "source_type": ComponentSourceType(require(data.get("source_type"), str, "Component override source type")),
+            "component": require(data.get("component"), str, "Component override component"),
+            "torch_dtype": require(data.get("torch_dtype"), str, "Component override torch dtype"),
+        }
 
 
 @dataclass(frozen=True)
@@ -166,6 +249,46 @@ class ModelComponentArtifact(ComponentArtifact):
     # SINGLE_FILE / LOCAL_DIR
     file_path: str | None = None
     config_source: str | None = None  # local path OR HF repo_id
+
+    def to_recipe_dict(self) -> dict[str, Any]:
+        recipe = self._base_recipe_dict()
+        if self.repo_ref is not None:
+            recipe["repo_ref"] = self.repo_ref.to_recipe_dict()
+        if self.file_path is not None:
+            recipe["file_path"] = recipe_safe(self.file_path)
+        config_source = self._config_source_for_recipe()
+        if config_source is not None:
+            recipe["config_source"] = recipe_safe(config_source)
+        return recipe
+
+    @override
+    def _identity_payload(self) -> dict[str, Any]:
+        return {
+            **super()._identity_payload(),
+            "repo_ref": self.repo_ref.to_recipe_dict() if self.repo_ref else None,
+            "file_path": self.file_path,
+            "config_source": self._config_source_for_recipe(),
+        }
+
+    def _config_source_for_recipe(self) -> str | None:
+        if self.config_source is None:
+            return None
+        config_path = Path(self.config_source)
+        if not config_path.is_dir():
+            return self.config_source
+        config_file = config_path / component_config_filename(self.component)
+        return str(config_file) if config_file.is_file() else self.config_source
+
+    @classmethod
+    def _from_recipe_dict(cls, data: dict[str, Any]) -> ModelComponentArtifact:
+        return cls(
+            **cls._common_kwargs(data),
+            repo_ref=HFRepoRef.from_recipe_dict(data.get("repo_ref")),
+            file_path=optional_string(resolve_recipe_value(data.get("file_path")), "Component override file path"),
+            config_source=optional_string(
+                resolve_recipe_value(data.get("config_source")), "Component override config source"
+            ),
+        )
 
     @property
     @override
@@ -196,13 +319,17 @@ class ModelComponentArtifact(ComponentArtifact):
         component_cls = get_loadable_component_class(pipeline_cls, effective_slot)
         try:
             if self.source_type == ComponentSourceType.HF_REPO:
-                return self._materialize_hf_repo(pipeline_cls=pipeline_cls, effective_slot=effective_slot)
+                return self._materialize_hf_repo(
+                    pipeline_cls=pipeline_cls, effective_slot=effective_slot, context=context
+                )
             if self.source_type == ComponentSourceType.SINGLE_FILE:
                 return self._materialize_single_file(
                     pipeline_cls=pipeline_cls, effective_slot=effective_slot, context=context
                 )
             if self.source_type == ComponentSourceType.LOCAL_DIR:
-                return self._materialize_local_dir(pipeline_cls=pipeline_cls, effective_slot=effective_slot)
+                return self._materialize_local_dir(
+                    pipeline_cls=pipeline_cls, effective_slot=effective_slot, context=context
+                )
 
             msg = (
                 f"Attempted to materialize {self.component}. "
@@ -218,6 +345,18 @@ class ModelComponentArtifact(ComponentArtifact):
                 f"Failed to load {self.component} as {component_cls.__name__} from {source_info}. Original error: {e!s}"
             )
             raise RuntimeError(msg) from e
+
+    def _load_time_quantization_kwargs(
+        self, context: MaterializeContext, slot: str, component_cls: type
+    ) -> dict[str, Any]:
+        """`quantization_config` for the loader, or `{}` when this component is not quantized as it loads.
+
+        A component whose weights are already quantized (GGUF) is left alone, as is any slot the pipeline
+        type does not declare quantizable.
+        """
+        if context.quantization_mode is None or slot not in context.quantizable_slots or self.is_quantized:
+            return {}
+        return load_time_quantization_kwargs(context.quantization_mode, component_cls, context.quantization_options)
 
     def _describe_source(self) -> str:
         """Return a human-readable description of this component's source."""
@@ -324,7 +463,7 @@ class ModelComponentArtifact(ComponentArtifact):
             return try_load_json_dict(config_path / config_name)
         return None
 
-    def _materialize_hf_repo(self, *, pipeline_cls: type, effective_slot: str) -> Any:
+    def _materialize_hf_repo(self, *, pipeline_cls: type, effective_slot: str, context: MaterializeContext) -> Any:
         import torch  # type: ignore[reportMissingImports]
 
         if not self.repo_ref:
@@ -357,6 +496,7 @@ class ModelComponentArtifact(ComponentArtifact):
         if subfolder:
             kwargs["subfolder"] = subfolder
         kwargs["torch_dtype"] = getattr(torch, self.torch_dtype)
+        kwargs.update(self._load_time_quantization_kwargs(context, effective_slot, component_cls))
 
         logger.info(
             "Materializing %s (%s) from HF_REPO repo='%s' subfolder='%s' revision='%s'.",
@@ -422,8 +562,18 @@ class ModelComponentArtifact(ComponentArtifact):
             "torch_dtype": getattr(torch, self.torch_dtype),
             "local_files_only": True,
         }
+        quantization_kwargs = self._load_time_quantization_kwargs(context, effective_slot, component_cls)
         if self.is_quantized:
             kwargs["quantization_config"] = GGUFQuantizationConfig(compute_dtype=getattr(torch, self.torch_dtype))
+        elif quantization_kwargs and hasattr(component_cls, "from_single_file"):
+            kwargs.update(quantization_kwargs)
+        elif quantization_kwargs:
+            logger.warning(
+                "%s: %s has no from_single_file, so it is loaded without quantization at load; "
+                "the post-load pass quantizes it instead.",
+                self.component,
+                component_cls.__name__,
+            )
 
         config = resolve_config_path(
             model_type,
@@ -590,7 +740,7 @@ class ModelComponentArtifact(ComponentArtifact):
         )
         return KeyFit(missing=len(missing), unused=len(unused))
 
-    def _materialize_local_dir(self, *, pipeline_cls: type, effective_slot: str) -> Any:
+    def _materialize_local_dir(self, *, pipeline_cls: type, effective_slot: str, context: MaterializeContext) -> Any:
         import torch  # type: ignore[reportMissingImports]
 
         if not self.file_path:
@@ -624,8 +774,6 @@ class ModelComponentArtifact(ComponentArtifact):
             component_cls.__name__,
             self.file_path,
         )
-        return component_cls.from_pretrained(
-            self.file_path,
-            torch_dtype=getattr(torch, self.torch_dtype),
-            local_files_only=True,
-        )
+        kwargs: dict[str, Any] = {"torch_dtype": getattr(torch, self.torch_dtype), "local_files_only": True}
+        kwargs.update(self._load_time_quantization_kwargs(context, effective_slot, component_cls))
+        return component_cls.from_pretrained(self.file_path, **kwargs)

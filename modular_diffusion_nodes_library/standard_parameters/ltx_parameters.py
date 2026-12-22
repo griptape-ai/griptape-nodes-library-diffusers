@@ -36,6 +36,7 @@ class LTXPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         "tokenizer",
         "scheduler",
     ]
+    _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset({"transformer", "text_encoder"})
 
     def __init__(self, node: BaseNode, *, list_all_models: bool = False):
         super().__init__(node)
@@ -68,11 +69,13 @@ class LTXPipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
     def _build_pipeline_from_repo(cls, build_data: dict[str, Any], overrides: dict[str, Any]) -> diffusers.LTXPipeline:  # type: ignore[reportAttributeAccessIssue]
         import torch  # type: ignore[reportMissingImports]
 
-        pipeline = cls.pipeline_cls().from_pretrained(  # type: ignore[reportAttributeAccessIssue]
+        pipeline_cls = cls.pipeline_cls()
+        pipeline = pipeline_cls.from_pretrained(  # type: ignore[reportAttributeAccessIssue]
             build_data["base_repo_id"],
             revision=build_data["base_revision"],
             torch_dtype=torch.bfloat16,
             **overrides,
+            **cls._load_time_quantization_kwargs(build_data, overrides, pipeline_cls=pipeline_cls),
         )
         pipeline.vae.use_framewise_decoding = True
         return pipeline  # type: ignore[reportReturnType]

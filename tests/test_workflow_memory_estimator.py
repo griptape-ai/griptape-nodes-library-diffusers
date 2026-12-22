@@ -872,7 +872,7 @@ def test_lora_from_a_node_the_reader_cannot_read_is_reported(tmp_path: Path) -> 
         _extract(tmp_path, *statements)
 
 
-def test_quantized_override_marks_the_pipeline_prequantized(tmp_path: Path) -> None:
+def test_quantized_override_does_not_mark_the_pipeline_prequantized(tmp_path: Path) -> None:
     statements = [
         *_flux_builder("builder"),
         _node("load_transformer", "LoadComponent"),
@@ -887,7 +887,27 @@ def test_quantized_override_marks_the_pipeline_prequantized(tmp_path: Path) -> N
 
     artifact = _extract(tmp_path, *statements).targets[0].artifact
 
-    assert artifact.is_prequantized is True
+    assert artifact.is_prequantized is False
+    assert artifact.supports_layerwise_casting is False
+    assert artifact.gguf_override_slots() == ["transformer"]
+    assert pipeline_memory_estimator._slot_quantization_mode(artifact, "transformer", "int4") == "None"
+    assert pipeline_memory_estimator._slot_quantization_mode(artifact, "text_encoder", "int4") == "int4"
+
+
+def test_workflow_builder_records_load_time_quantization(tmp_path: Path) -> None:
+    statements = [
+        *_flux_builder("builder"),
+        _value("builder", "quantization_mode", "int4"),
+        _value("builder", "transformer_layerwise_casting", True),
+        *_noise("noise"),
+        _connection("builder", "pipeline", "noise", "pipeline"),
+        *_generation("noise"),
+    ]
+
+    artifact = _extract(tmp_path, *statements).targets[0].artifact
+
+    assert artifact.build_data["_load_time_quantization_mode"] == "int4"
+    assert artifact.quantized_at_load is True
     assert artifact.supports_layerwise_casting is False
 
 

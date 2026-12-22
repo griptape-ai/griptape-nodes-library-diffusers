@@ -35,7 +35,7 @@
   "metadata": {
     "author": "Griptape, Inc.",
     "description": "Griptape Diffusion Library: diffusion nodes for Griptape Nodes.",
-    "library_version": "0.10.0",
+    "library_version": "0.11.0",
     "engine_version": "0.108.0",
     "tags": [
       "Griptape",
@@ -44,7 +44,8 @@
     "dependencies": {
       "pip_dependencies": [
         "griptape[loaders-image]>=1.9.4",
-        "huggingface-hub>=1.5.0,<2.0"
+        "huggingface-hub>=1.5.0,<2.0",
+        "pyyaml>=6.0.2"
       ],
       "pip_install_flags": [
         "--preview",
@@ -53,23 +54,24 @@
       "pip_dependencies_exec": [
         "griptape[loaders-image]>=1.9.4",
         "huggingface-hub>=1.5.0,<2.0",
+        "pyyaml>=6.0.2",
         "accelerate>=1.6.0",
         "av>=14.0.0",
-        "diffusers==0.42.0",
+        "diffusers==0.43.0",
         "imageio[ffmpeg]>=2.37.2",
         "numpy>=2.2.4",
         "opencv-python>=4.11.0.86",
         "peft>=0.17.0",
         "pillow>=11.2.1",
         "sentencepiece>=0.2.0",
-        "torch==2.7.0",
-        "triton-windows>=3.3,<3.4; sys_platform == 'win32'",
-        "torchvision==0.22.0",
+        "torch==2.10.0",
+        "triton-windows>=3.6,<3.7; sys_platform == 'win32'",
+        "torchvision==0.25.0",
         "safetensors>=0.8.0rc0",
         "scipy>=1.10.0",
         "transformers==5.17.0",
         "tokenizers>=0.23.1,<0.24.0",
-        "optimum-quanto>=0.2.7",
+        "torchao>=0.16.0,<0.17",
         "protobuf>=6.31.0",
         "bitsandbytes>=0.50.0; sys_platform != 'darwin' or platform_machine != 'x86_64'",
         "ftfy>=6.3.1",
@@ -821,6 +823,26 @@
       }
     },
     {
+      "class_name": "SavePipelineNode",
+      "file_path": "./modular_diffusion_nodes_library/nodes/save_pipeline_node.py",
+      "metadata": {
+        "category": "Diffusion/Pipeline",
+        "description": "Save a pipeline as a YAML recipe, or as a folder with the built weights.",
+        "display_name": "Save Pipeline",
+        "group": "diffusion"
+      }
+    },
+    {
+      "class_name": "LoadPipelineNode",
+      "file_path": "./modular_diffusion_nodes_library/nodes/load_pipeline_node.py",
+      "metadata": {
+        "category": "Diffusion/Pipeline",
+        "description": "Load a pipeline from a saved YAML recipe or Full Pipeline folder.",
+        "display_name": "Load Pipeline",
+        "group": "diffusion"
+      }
+    },
+    {
       "class_name": "DiffusionPipelineGenerateLatentNode",
       "file_path": "./modular_diffusion_nodes_library/nodes/diffusion_pipeline_generate_latent_node.py",
       "metadata": {
@@ -1123,7 +1145,7 @@
       "file_path": "./modular_diffusion_nodes_library/nodes/media_gen_conditioning_node.py",
       "metadata": {
         "category": "Diffusion/Conditioning",
-        "description": "Conditioning node for media generation pipelines. Supports image or video conditioning inputs with configurable strength. Connect `output_reference_media` to the matching input on Generate Latent, which appears once the same pipeline is connected there (`reference_images` for models that take images only, `reference_media` for models that also take video, `source_media` for the WAN VACE source video).",
+        "description": "Conditioning node for media generation pipelines. Supports image, video and audio conditioning. MiniMax-H3 ref2va video mode also lets you keep or strip a video's soundtrack. Connect `output_reference_media` to the matching input on Generate Latent, which appears once the same pipeline is connected there (`reference_images` for models that take images only, `reference_media` for models that also take video, `source_media` for the WAN VACE source video).",
         "display_name": "Set Reference Media",
         "group": "diffusion",
         "tags": [
@@ -1334,8 +1356,8 @@
     "workflows/templates/ControlnetText2Image.py",
     "workflows/templates/LoRAText2Image.py",
     "workflows/templates/FirstAndLastFrameImage2Video.py",
-    "workflows/templates/LTX23-HDR-Text2Video-Upsample-Two-Stage.py",
-    "workflows/templates/LTX23-IC-LoRA.py",
+    "workflows/templates/LTX2-HDR-Text2Video-Upsample-Two-Stage.py",
+    "workflows/templates/LTX2-IC-LoRA.py",
     "workflows/templates/Inpainting.py",
     "workflows/templates/Flux2KleinGuidedInpainting.py",
     "workflows/templates/ControlnetInpainting.py",
@@ -1348,12 +1370,14 @@
     "workflows/templates/Multi-ViewPromptBatcher.py",
     "workflows/templates/CustomPipelineText2Image.py",
     "workflows/templates/Flux3LayoutControlText2Image.py",
+    "workflows/templates/SavePipelineConfig.py",
     "workflows/templates/Flux3LayoutControlImageBasedEditing.py",
     "workflows/templates/WanAnimate2.py",
     "workflows/templates/LatentCompositionWithMaskedDenoising.py",
     "workflows/templates/CleanPlateInpainting.py",
     "workflows/templates/Minimax-H3-Ref2va.py",
     "workflows/templates/QwenImage21Panorama.py",
-    "workflows/templates/WireRemoval-VideoInpainting.py"
+    "workflows/templates/WireRemoval-VideoInpainting.py",
+    "workflows/templates/Faceswap-LTX2_5Ripple.py"
   ]
 }

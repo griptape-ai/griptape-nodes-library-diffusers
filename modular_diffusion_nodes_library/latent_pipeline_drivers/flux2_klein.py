@@ -18,7 +18,7 @@ from modular_diffusion_nodes_library.utils.conditioning_utils import (
     MediaGenConditioningKey,
     resolve_conditioning_image,
 )
-from modular_diffusion_nodes_library.utils.torch_utils import inference_mode
+from modular_diffusion_nodes_library.utils.torch_utils import no_grad
 
 if TYPE_CHECKING:
     import torch  # type: ignore[reportMissingImports]
@@ -82,7 +82,7 @@ class Flux2KleinLatentPipelineDriver(Flux2BaseLatentPipelineDriver):
         patchified = Flux2VaeEncoderStep._patchify_latents(latents_from_pipe)
         return self._normalize_latent(patchified)
 
-    @inference_mode
+    @no_grad
     @override
     def denoise_latent(
         self,

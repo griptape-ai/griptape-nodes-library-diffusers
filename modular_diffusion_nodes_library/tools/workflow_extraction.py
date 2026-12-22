@@ -1315,50 +1315,6 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
     return None
 
 
-def _model_component_load_id(
-    source_type: str,
-    slot: str,
-    *,
-    path: str = "",
-    config_source: str = "",
-    repo_id: str = "",
-    revision: str = "",
-    subfolder: str = "",
-) -> str:
-    """The ID Load Component gives this component, computed by the node's own function."""
-    return load_component_node._compute_load_id(
-        source_type=source_type,
-        component=slot,
-        path=path,
-        config_source=config_source,
-        repo_id=repo_id,
-        revision=revision,
-        subfolder=subfolder,
-    )
-
-
-def _scheduler_load_id(
-    source_type: str,
-    scheduler_class: str,
-    *,
-    config_source: str = "",
-    repo_id: str = "",
-    revision: str = "",
-    subfolder: str = "",
-    text_config: str = "",
-) -> str:
-    """The ID Load Scheduler gives this scheduler, computed by the node's own function."""
-    return load_scheduler_component_node._compute_load_id(
-        source_type=source_type,
-        scheduler_class=scheduler_class,
-        config_source=config_source,
-        repo_id=repo_id,
-        revision=revision,
-        subfolder=subfolder,
-        text_config=text_config,
-    )
-
-
 def _expand_component_path(value: str) -> str:
     if "{" not in value:
         return value
@@ -1473,16 +1429,18 @@ def _build_artifact(
         "cpu_offload_strategy": values.get("cpu_offload_strategy", "None"),
         "quantization_mode": values.get("quantization_mode", "None"),
     }
-    # A quantized override (GGUF) marks the whole pipeline pre-quantized and rules out layerwise
-    # casting, exactly as the builder node decides it.
-    override_is_quantized = any(artifact.is_quantized for artifact in component_overrides.values())
+    pipeline_name = parameters_class.pipeline_name()
 
     if model is None:
         # As in the builder node: the selected model stays in the identity even though it is not loaded.
         config_kwargs: dict[str, Any] = parameters_class.config_kwargs(values.get("model"))
         build_data: dict[str, Any] = {"_component_overrides": component_overrides, "_all_overrides": True}
-        is_prequantized = override_is_quantized
+        is_prequantized = False
+        override_is_quantized = any(artifact.is_quantized for artifact in component_overrides.values())
         supports_layerwise_casting = not override_is_quantized
+        requires_device_map = parameters_class.uses_device_map(
+            quantization_mode=None, overridden_slots=component_overrides.keys()
+        )
     else:
         selection = _parse_model_selection(model)
         revision = selection.revision or _cached_revision(selection.repo_id) or "main"
@@ -1490,8 +1448,25 @@ def _build_artifact(
         build_data = parameters_class.build_data(selection.repo_id, revision)
         if component_overrides:
             build_data = {**build_data, "_component_overrides": component_overrides}
-        is_prequantized = parameters_class.is_prequantized_repo(selection.repo_id) or override_is_quantized
-        supports_layerwise_casting = parameters_class.supports_layerwise_casting() and not override_is_quantized
+
+        is_prequantized = parameters_class.is_prequantized_repo(selection.repo_id)
+        override_is_quantized = any(artifact.is_quantized for artifact in component_overrides.values())
+        quantization_mode = optimization_kwargs["quantization_mode"]
+        quantize_at_load = (
+            not is_prequantized
+            and optimization_kwargs["memory_optimization_strategy"] == "Manual"
+            and parameters_class.handles_quantization_at_load(quantization_mode)
+        )
+        if quantize_at_load:
+            build_data = {**build_data, "_load_time_quantization_mode": quantization_mode}
+        supports_layerwise_casting = (
+            parameters_class.supports_layerwise_casting() and not override_is_quantized and not quantize_at_load
+        )
+        requires_device_map = parameters_class.uses_device_map(
+            quantization_mode=build_data.get("_load_time_quantization_mode"),
+            overridden_slots=component_overrides.keys(),
+        )
+
     config_kwargs["provider"] = provider
     for slot, artifact in component_overrides.items():
         config_kwargs[f"component_override_{slot}"] = artifact.load_id
@@ -1514,7 +1489,7 @@ def _build_artifact(
         optimization_kwargs=optimization_kwargs,
         is_prequantized=is_prequantized,
         supports_layerwise_casting=supports_layerwise_casting,
-        requires_device_map=parameters_class.requires_device_map(),
+        requires_device_map=requires_device_map,
     )
 
 

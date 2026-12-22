@@ -1,0 +1,1 @@
+- `Set Reference Media` offers **Retain Audio Track** for MiniMax-H3 ref2va video references. It is off by default. Turn it on to keep the video's soundtrack paired with the video reference. Existing workflows keep their current behavior.

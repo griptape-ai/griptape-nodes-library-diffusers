@@ -32,6 +32,7 @@ class ZImagePipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         "tokenizer",
         "scheduler",
     ]
+    _load_time_quantizable_slots: ClassVar[frozenset[str]] = frozenset({"transformer", "text_encoder"})
 
     def __init__(self, node: BaseNode, *, list_all_models: bool = False):
         super().__init__(node)
@@ -67,13 +68,20 @@ class ZImagePipelineParameters(ModularDiffusionPipelineTypePipelineParameters):
         import diffusers  # type: ignore[reportMissingImports]
         import torch  # type: ignore[reportMissingImports]
 
-        return diffusers.ZImagePipeline.from_pretrained(  # type: ignore[reportAttributeAccessIssue]
+        pipeline_cls = diffusers.ZImagePipeline  # type: ignore[reportPrivateImportUsage]
+        quantization_kwargs = cls._load_time_quantization_kwargs(build_data, overrides, pipeline_cls=pipeline_cls)
+        load_kwargs: dict[str, Any] = {}
+        if not quantization_kwargs:
+            # diffusers refuses `low_cpu_mem_usage=False` alongside a quantization_config.
+            load_kwargs["low_cpu_mem_usage"] = False
+        return pipeline_cls.from_pretrained(  # type: ignore[reportAttributeAccessIssue]
             pretrained_model_name_or_path=build_data["base_repo_id"],
             revision=build_data["base_revision"],
             torch_dtype=torch.bfloat16,
-            low_cpu_mem_usage=False,
             local_files_only=True,
+            **load_kwargs,
             **overrides,
+            **quantization_kwargs,
         )
 
     @classmethod
