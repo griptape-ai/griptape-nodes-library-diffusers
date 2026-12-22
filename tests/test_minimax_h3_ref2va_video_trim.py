@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from modular_diffusion_nodes_library.utils.minimax_h3_ref2va_utils import plan_reference_video_trim
+from modular_diffusion_nodes_library.utils.minimax_h3_ref2va_utils import (
+    plan_reference_audio_trim,
+    plan_reference_video_trim,
+)
 
 
 @pytest.mark.parametrize(
@@ -39,3 +42,18 @@ def test_reference_video_trim_warning_describes_the_trim() -> None:
 def test_video_shorter_than_two_seconds_is_rejected_before_trimming() -> None:
     with pytest.raises(ValueError, match="Video 1 is 1.5 s"):
         plan_reference_video_trim([1.5, 20.0])
+
+
+def test_reference_audio_trim_names_audio_clips() -> None:
+    plan = plan_reference_audio_trim([10.0, 10.0, 5.0])
+
+    assert plan.kept_seconds == (10.0, 5.0, None)
+    assert plan.warning_message == (
+        "Total reference audio duration is 25.0 s, over the 15 s limit. Audio 3 (5.0 s) dropped. "
+        "Audio 2 trimmed from 10.0 s to 5.0 s."
+    )
+
+
+def test_audio_shorter_than_two_seconds_is_rejected() -> None:
+    with pytest.raises(ValueError, match="Audio 2 is 1.0 s; each reference audio must be at least 2.0 s"):
+        plan_reference_audio_trim([5.0, 1.0])

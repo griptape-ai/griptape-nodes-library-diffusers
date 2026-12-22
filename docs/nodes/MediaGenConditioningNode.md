@@ -1,5 +1,5 @@
 ---
-description: Bundles reference images or a video, with a frame position and strength for each, so the model can use them as guidance.
+description: Bundles reference images, a video or audio clips, with a frame position and strength for each image or video, so the model can use them as guidance.
 when_to_use: Use it when a generation should start from, end on, or be guided by existing frames, such as a plate's first and last frame or a set of reference stills.
 ---
 
@@ -30,20 +30,24 @@ Load Image (last)  ───┴→ [Set Reference Media] ───┘
 
 | Pipeline | Layout |
 |----------|--------|
-| None connected | Image or video. Image presets: Custom (default), First + Middle + Last, First + Last, First frame. |
+| None connected | Image, video or audio. Image presets: Custom (default), First + Middle + Last, First + Last, First frame. Audio takes 1 to 3 clips, with no strength or frame position. |
 | LTX, LTX2 | Same as none connected, but First + Middle + Last is the default preset. |
 | WAN Image-to-Video | Images only. Presets: First + Last (default), First frame. No strength. |
 | WAN VACE | Image or video, image by default. The same presets as LTX, with no strength. Custom allows up to 8 images with no strength. Video has a frame index and no strength. |
 | WAN Animate | Video only, with no strength or frame index. |
 | MiniMax-H3 | Images only. Presets: First + Last (default), First frame. No strength. |
-| MiniMax-H3 ref2va | Image or video, image by default. Up to 9 images, with no strength or frame position. |
+| MiniMax-H3 ref2va | Image, video or audio, image by default. Up to 9 images, with no strength or frame position. Audio takes 1 to 3 clips. |
 | Flux2 Klein, Flux2 Dev | Images only, 1 to 8 images, with no strength or frame position. |
 | Flux3, Flux3 Distilled | Images only, 1 to 10 images, with no strength or frame position. |
 | Qwen Edit | Images only, 1 to 8 images, with no strength or frame position. |
 | Qwen Image 2.1 | Images only, 0 to 10 images, with no strength or frame position. |
 | HunyuanVideo 1.5 Image-to-Video | First frame only, with no strength. |
 
-For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `reference_media`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. Video audio is dropped.
+For MiniMax-H3 ref2va, a video node holds one video. Use one node per video, up to three, and connect them all to `reference_media`. Each video must be at least 2 seconds, or the run stops with a message. All videos together should stay within 15 seconds: when they run longer, the last video is shortened, or dropped if it cannot stay at 2 seconds, and a warning is shown. **Retain Audio Track** is off by default. Turn it on to keep the video's soundtrack paired with its video reference. The soundtrack then takes an `<Audio j>` number in the prompt before any standalone audio clip: with it on for Video 1 and one audio clip, the soundtrack is `<Audio 1>` and the clip is `<Audio 2>`.
+
+For MiniMax-H3 ref2va audio, use a separate node in audio mode and connect it to `reference_media` as well. To use only a soundtrack, connect an audio file, or a video in audio mode; only its soundtrack is used. Audio needs at least one image or video alongside it, and the run allows at most 12 references in total. Each audio clip must be at least 2 seconds. All audio clips together should stay within 15 seconds, trimmed from the end like videos. Audio and video each have their own 15 seconds.
+
+Audio works only with MiniMax-H3 ref2va. With no pipeline connected, audio is offered too, but Generate Latent stops the run with a message if its pipeline does not accept audio.
 
 A pipeline that does not support conditioning stops the run with a message.
 
@@ -51,11 +55,11 @@ A pipeline that does not support conditioning stops the run with a message.
 
 ### pipeline
 
-Optional. Connecting a pipeline swaps the inputs to that model's layout. When the layout changes, connections to image and video inputs that exist in the new layout, and to `output_reference_media`, are reconnected. Disconnecting the pipeline leaves the current layout as it is.
+Optional. Connecting a pipeline swaps the inputs to that model's layout. When the layout changes, connections to image, video and audio inputs that exist in the new layout, and to `output_reference_media`, are reconnected. Disconnecting the pipeline leaves the current layout as it is.
 
 ### conditioning_type
 
-Shown as **Conditioning Type**. Choose `image` or `video`. When the pipeline supports only one, only that choice is listed. Changing it rebuilds the inputs, so any images or video already connected to them are removed and the inputs start empty.
+Shown as **Conditioning Type**. Choose `image`, `video` or `audio`. Only the choices the pipeline supports are listed. Changing it rebuilds the inputs, so any images, video or audio already connected to them are removed and the inputs start empty.
 
 ### image_preset
 
@@ -89,9 +93,21 @@ Shown as **Video Frame Index**. In video mode, the frame of the output where the
 
 In video mode, how strongly the video guides the result. A value from 0.0 to 1.0, default 1.0.
 
+### video_retain_audio_track
+
+Shown as **Retain Audio Track** only for MiniMax-H3 ref2va videos. Off by default. Turn it on to keep the soundtrack paired with the video reference. A video with a soundtrack and this on takes the next `<Audio j>` number, in video order, before standalone audio clips, so the clips' numbers move up by one for each such video.
+
+### number_of_audio_clips
+
+Shown as **Number of Audio Clips**. In audio mode, how many audio inputs to show, from 1 to 3. The default is 1. Changing it rebuilds all audio inputs, so set it before you connect audio.
+
+### audio_0
+
+Shown as **Audio 1**. Present for every audio slot as `audio_N`, counting from 0, and shown as **Audio N+1**. Connect an audio file, for example from Load Audio, or a video. For a video, only its soundtrack is used. It is required: the run stops with a message if any shown audio input is empty.
+
 ### output_reference_media
 
-Shown as **Reference Media Output**. The package of images or video with their frame positions and strengths. Connect it to the matching input on Generate Latent.
+Shown as **Reference Media Output**. The package of images or video with their frame positions and strengths, or of audio clips. Connect it to the matching input on Generate Latent.
 
 ## Tips
 
