@@ -18,6 +18,7 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
     VideoMedia,
 )
 from modular_diffusion_nodes_library.mixins.parameter_removal_mixin import ParameterRemovalMixin
+from modular_diffusion_nodes_library.mixins.runtime_message_mixin import RuntimeMessageMixin
 from modular_diffusion_nodes_library.mixins.success_failure_execution_mixin import SuccessFailureExecutionMixin
 from modular_diffusion_nodes_library.parameters.pipeline_parameters import ModularDiffusionPipelineParameters
 from modular_diffusion_nodes_library.utils.config_utils import get_config_value
@@ -36,7 +37,7 @@ _INPUT_TYPE_BY_PARAMETER = {"input_image": "image", "input_video": "video"}
 _STALE_INPUT_BY_ADDED_PARAMETER = {"input_image": "input_video", "input_video": "input_image"}
 
 
-class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, SuccessFailureNode):
+class VaeEncodeNode(RuntimeMessageMixin, ParameterRemovalMixin, SuccessFailureExecutionMixin, SuccessFailureNode):
     def __init__(self, **kwargs) -> None:
         self._initializing = True
         self._current_input_type = "image"
@@ -64,14 +65,14 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
                 serializable=False,
             )
         )
-        self._dimensionality_warning = ParameterMessage(
+        self._runtime_message = ParameterMessage(
             name="dimensionality_warning",
             variant="warning",
             title="Dimensionality Warnings",
             value="",
             hide=True,
         )
-        self.add_node_element(self._dimensionality_warning)
+        self.add_node_element(self._runtime_message)
         self._initializing = False
         self._create_status_parameters()
 
@@ -230,6 +231,7 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
             return None
 
         dimension_result = self._update_compatibility_message(build_if_needed=True)
+        self._report_runtime_message()
         auto_resize = get_config_value("modular_diffusion_library.enable_auto_resize")
         if (
             dimension_result is not None
@@ -402,9 +404,4 @@ class VaeEncodeNode(ParameterRemovalMixin, SuccessFailureExecutionMixin, Success
         return result
 
     def _set_compatibility_message(self, message_str: str | None) -> None:
-        if message_str:
-            self._dimensionality_warning.value = message_str
-            self._dimensionality_warning.hide = False
-        else:
-            self._dimensionality_warning.value = ""
-            self._dimensionality_warning.hide = True
+        self._set_runtime_message(message_str)
