@@ -25,11 +25,11 @@ WAN Animate 2 does not support Add Noise and stops with a message. A model that 
 
 ## Masked denoising
 
-Masked denoising repaints only part of an image, like using a matte to limit a change. [Set Latent Mask](../nodes/SetLatentMaskNode.md) bundles your encoded image with a mask. The mask is applied at every step. White is repainted and black is kept. Gray is repainted partly: the lighter the gray, the more the area changes.
+Masked denoising repaints only part of an image or video, like using a matte to limit a change. [Set Latent Mask](../nodes/SetLatentMaskNode.md) bundles your encoded image or video with a mask. The mask is applied at every step. White is repainted and black is kept. Gray is repainted partly: the lighter the gray, the more the area changes.
 
 Connect the result to Generate Latent. Set Add Noise to on, or denoising starts from the clean source image. Use Start Step to choose how much of the original stays. Set it to 0 to redo the white areas fully.
 
-Masked denoising works on image models. Flux Fill and all video models stop the run with a message. Set Latent Mask must be given an encoded latent.
+Masked denoising works on supported image models and on LTX, LTX2 and WAN Text-to-Video. A video mask changes over time; a single image mask repeats on every frame. Video-mask frames are resized to the source video's pixel dimensions, then mapped onto the latent's time axis. The first frame keeps its own latent frame, and each following group of frames is averaged into one latent frame. Extra trailing frames are dropped, and a short mask is padded with its last frame. Set Latent Mask must be given an encoded latent. LTX2’s image/video media conditions and IC-LoRA variants can be combined with masked denoising, but its HDR LoRA cannot. The image/video media conditions of LTX cannot. Flux Fill, Hunyuan Video, MiniMax-H3, WAN Image-to-Video, WAN Animate, WAN Animate 2 and WAN VACE do not support this masked-denoising path.
 
 Use a standard scheduler. A few unusual schedulers are refused, and the error names the one that caused it.
 

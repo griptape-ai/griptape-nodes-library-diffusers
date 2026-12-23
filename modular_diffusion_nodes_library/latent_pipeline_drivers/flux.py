@@ -25,6 +25,10 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
     ImageMedia,
     VideoMedia,
 )
+from modular_diffusion_nodes_library.masked_denoise.driver_integration import (
+    CallbackLatentContext,
+    PreparedCallbackLatent,
+)
 from modular_diffusion_nodes_library.memory_family import MemoryFamily
 from modular_diffusion_nodes_library.misc.schedule_utils import strength_for_step_index
 from modular_diffusion_nodes_library.utils.torch_utils import no_grad
@@ -150,6 +154,15 @@ class FluxLatentPipelineDriver(LatentPipelineDriver):
         """Return latents ready to be passed into the pipeline, which may involve packing or other preprocessing."""
         packed_latents = self.pack_latents(latents, height=latents_source_shape[-2], width=latents_source_shape[-1])
         return packed_latents
+
+    @override
+    def _prepare_callback_latent(self, latents: torch.Tensor, context: CallbackLatentContext) -> PreparedCallbackLatent:
+        """Pass packed callback latents through and pack public source latents and masks."""
+        if latents.ndim == 3:
+            prepared = PreparedCallbackLatent(latents=latents)
+        else:
+            prepared = super()._prepare_callback_latent(latents, context)
+        return prepared
 
     @override
     def prepare_output_latent(

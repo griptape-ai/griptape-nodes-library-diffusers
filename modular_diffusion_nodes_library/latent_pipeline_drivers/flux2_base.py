@@ -14,6 +14,10 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
     MaskMedia,
     VideoMedia,
 )
+from modular_diffusion_nodes_library.masked_denoise.driver_integration import (
+    CallbackLatentContext,
+    PreparedCallbackLatent,
+)
 from modular_diffusion_nodes_library.memory_family import MemoryFamily
 from modular_diffusion_nodes_library.utils.dimension_alignment import DimensionAlignmentResult
 
@@ -33,10 +37,18 @@ class Flux2BaseLatentPipelineDriver(LatentPipelineDriver):
         super().__init__(pipe)
 
     @override
-    def _prepare_callback_latent(self, latents: torch.Tensor, latents_source_shape: tuple[int, ...]) -> torch.Tensor:
+    def _prepare_callback_latent(  # noqa: ARG002
+        self, latents: torch.Tensor, context: CallbackLatentContext
+    ) -> PreparedCallbackLatent:
         """Pack ``[B, C, H, W]`` to the ``[B, H*W, C]`` tokens the pipeline passes to its step callback."""
-        batch_size, num_channels, height, width = latents.shape
-        return latents.reshape(batch_size, num_channels, height * width).permute(0, 2, 1)
+        if latents.ndim == 3:
+            prepared = PreparedCallbackLatent(latents=latents)
+        else:
+            batch_size, num_channels, height, width = latents.shape
+            prepared = PreparedCallbackLatent(
+                latents=latents.reshape(batch_size, num_channels, height * width).permute(0, 2, 1)
+            )
+        return prepared
 
     @override
     def _get_spatial_alignment(self) -> int:

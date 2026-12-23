@@ -16,7 +16,11 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
     VideoMedia,
     read_driver_meta,
 )
-from modular_diffusion_nodes_library.masked_denoise.driver_integration import make_masked_denoise_block
+from modular_diffusion_nodes_library.masked_denoise.driver_integration import (
+    CallbackLatentContext,
+    PreparedCallbackLatent,
+    make_masked_denoise_block,
+)
 from modular_diffusion_nodes_library.memory_family import MemoryFamily
 from modular_diffusion_nodes_library.parameters.media_gen_conditioning.conditioning_payload import (
     MediaGenConditioningPayload,
@@ -212,9 +216,9 @@ class Flux3LatentPipelineDriver(LatentPipelineDriver):
         return _patchify_latents(latents)
 
     @override
-    def _prepare_callback_latent(self, latents: torch.Tensor, latents_source_shape: tuple[int, ...]) -> torch.Tensor:
-        patchified_latents = self._prepare_input_latent(latents, latents_source_shape)
-        return patchified_latents.flatten(2).transpose(1, 2)
+    def _prepare_callback_latent(self, latents: torch.Tensor, context: CallbackLatentContext) -> PreparedCallbackLatent:
+        patchified_latents = self._prepare_input_latent(latents, context.source_shape)
+        return PreparedCallbackLatent(latents=patchified_latents.flatten(2).transpose(1, 2))
 
     @override
     def prepare_output_latent(

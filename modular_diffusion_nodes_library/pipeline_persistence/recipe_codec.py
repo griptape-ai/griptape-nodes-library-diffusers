@@ -11,7 +11,7 @@ module, to keep the dependency graph acyclic.
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Protocol, runtime_checkable
 
 from modular_diffusion_nodes_library.utils.path_macros import expand_path_macros, resolve_path_to_macro
@@ -39,7 +39,7 @@ def recipe_safe(value: Any) -> Any:
     if isinstance(value, RecipeSerializable):
         return value.to_recipe_dict()
     if value is None or isinstance(value, str | int | float | bool):
-        if isinstance(value, str) and Path(value).is_absolute():
+        if isinstance(value, str) and (Path(value).is_absolute() or PurePosixPath(value).is_absolute()):
             return resolve_path_to_macro(value)
         return value
     if isinstance(value, Path):

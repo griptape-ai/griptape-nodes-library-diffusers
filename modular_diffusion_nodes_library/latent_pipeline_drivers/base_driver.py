@@ -27,10 +27,13 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import
     VideoMedia,
 )
 from modular_diffusion_nodes_library.masked_denoise.driver_integration import (
+    CallbackLatentContext,
+    PreparedCallbackLatent,
     PreparedMaskedDenoising,
     make_masked_denoising_callback,
     validate_masked_denoising_inputs,
 )
+from modular_diffusion_nodes_library.masked_denoise.mask_preparation import prepare_latent_mask
 from modular_diffusion_nodes_library.memory_family import MemoryFamily
 from modular_diffusion_nodes_library.misc.masked_denoising import validate_schedule_length
 from modular_diffusion_nodes_library.misc.partial_denoise import (
@@ -335,9 +338,9 @@ class LatentPipelineDriver(ABC):
         """Return latents ready to be passed into the pipeline, which may involve packing or other preprocessing."""
         return latents
 
-    def _prepare_callback_latent(self, latents: torch.Tensor, latents_source_shape: tuple[int, ...]) -> torch.Tensor:
+    def _prepare_callback_latent(self, latents: torch.Tensor, context: CallbackLatentContext) -> PreparedCallbackLatent:
         """Return latents in the layout `callback_on_step_end` receives, which can differ from the pipeline input."""
-        return self._prepare_input_latent(latents, latents_source_shape)
+        return PreparedCallbackLatent(latents=self._prepare_input_latent(latents, context.source_shape))
 
     def prepare_output_latent(
         self, latents_from_pipe: torch.Tensor, latents_source_shape: tuple[int, ...]
@@ -496,31 +499,42 @@ class LatentPipelineDriver(ABC):
                 "must match."
             )
 
+        mask_tensor = prepare_latent_mask(
+            masked_latent.to_mask_tensor(device=device),
+            tuple(clean_source.shape),
+            self._get_temporal_alignment() if len(clean_source.shape) == 5 else None,
+        )
+
+        source_generator_state = generator_state
+        pipeline_generator_state = GeneratorState.from_artifact(latent) or generator_state
+
         active_end_step = end_step
         if end_step == -1:
             active_end_step = num_inference_steps
         noised_sources: dict[int, torch.Tensor] = {}
         # Noising each step's source runs the pipeline's timestep blocks, which leave the scheduler mutated.
+        # Each call starts from the same generator state to reproduce the exact same epsilon tensor.
         with preserved_scheduler_state(self.pipe.scheduler):
             # Nothing is overwritten after the final step, so it needs no source.
             for absolute_step in range(start_step, min(active_end_step, num_inference_steps - 1)):
                 if return_fully_denoised and absolute_step == active_end_step - 1:
-                    noised_sources[absolute_step] = self._prepare_callback_latent(clean_source, source_shape)
-                    continue
-                source_at_next_step = self.add_noise_to_latent(
-                    source_latent,
-                    generator_state,
-                    num_inference_steps,
-                    absolute_step + 1,
-                ).to_torch(device="cpu", dtype=clean_source.dtype)
-                noised_sources[absolute_step] = self._prepare_callback_latent(source_at_next_step, source_shape)
+                    noised_source = clean_source
+                else:
+                    noised_source = self.add_noise_to_latent(
+                        source_latent,
+                        source_generator_state,
+                        num_inference_steps,
+                        absolute_step + 1,
+                    ).to_torch(device="cpu", dtype=clean_source.dtype)
+                noised_sources[absolute_step] = self._prepare_callback_latent(
+                    noised_source, CallbackLatentContext(source_shape=source_shape)
+                ).latents
 
         return PreparedMaskedDenoising(
             latents=self._prepare_input_latent(initial_latents, source_shape),
-            mask=self._prepare_callback_latent(masked_latent.to_mask_tensor(device=device), source_shape),
+            mask=self._prepare_callback_latent(mask_tensor, CallbackLatentContext(source_shape=source_shape)).latents,
             noised_sources=noised_sources,
-            # Prefer the generator state the input latent carries so a chained run continues its random stream.
-            generator_state=GeneratorState.from_artifact(latent) or generator_state,
+            generator_state=pipeline_generator_state,
         )
 
     def denoise_latent(
@@ -583,6 +597,10 @@ class LatentPipelineDriver(ABC):
                 start_step=start_step,
                 num_inference_steps=num_inference_steps,
                 callback=callback,
+                prepare_callback_latents=lambda callback_latents: self._prepare_callback_latent(
+                    callback_latents,
+                    CallbackLatentContext(source_shape=source_shape, mask=prepared_masked_denoising.mask),
+                ),
             )
         elif isinstance(latent, InpaintMaskArtifact):
             pipe = self._get_inpaint_pipe()

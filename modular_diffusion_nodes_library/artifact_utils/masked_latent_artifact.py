@@ -15,16 +15,16 @@ if TYPE_CHECKING:
 
 @register_value_codec
 class MaskedLatentArtifact(BlobArtifact):
-    """In-process bundle of an encoded source latent and its mask image.
+    """In-process bundle of an encoded source latent and its mask.
 
-    Carries a latent and mask between nodes within a single process. This type is
-    deliberately unserializable — any Parameter holding a MaskedLatentArtifact
-    must be marked serializable=False.
+    Carries a latent and either a single image mask or video mask frames between nodes
+    within a single process. Only the empty setup placeholder is serializable; the
+    engine's output parameter must be marked serializable=False.
     """
 
     def __init__(
         self,
-        mask_image: Image | None = None,
+        mask: Image | tuple[Image, ...] | None = None,
         source_latent: LatentArtifact | None = None,
         meta: dict[str, Any] | None = None,
     ) -> None:
@@ -35,7 +35,7 @@ class MaskedLatentArtifact(BlobArtifact):
         if meta is not None:
             artifact_meta.update(meta)
         super().__init__(value=b"", meta=artifact_meta)
-        self._mask_image = mask_image
+        self._mask = mask
         self._source_latent = source_latent
 
     @property
@@ -43,8 +43,8 @@ class MaskedLatentArtifact(BlobArtifact):
         return "application/octet-stream"
 
     @property
-    def mask_image(self) -> Image | None:
-        return self._mask_image
+    def mask(self) -> Image | tuple[Image, ...] | None:
+        return self._mask
 
     @property
     def source_latent(self) -> LatentArtifact | None:
@@ -70,31 +70,44 @@ class MaskedLatentArtifact(BlobArtifact):
         return self._source_latent.to_torch(device=device, dtype=dtype)
 
     def to_mask_tensor(self, device: str | torch.device | None = None) -> torch.Tensor:
-        """Return the grayscale mask resized and expanded to the encoded source latent shape."""
+        """Convert the stored image or video mask to a raw single-channel pixel-space tensor.
+
+        Returns [1, 1, H, W] for an image mask and [1, 1, T, H, W] for video mask frames. Fitting it to the latent
+        grid needs the VAE's temporal alignment, which only the latent driver knows (see ``prepare_latent_mask``).
+        """
         import numpy as np
         import torch  # type: ignore[reportMissingImports]
-        import torch.nn.functional as functional  # type: ignore[reportMissingImports]
 
         if self._source_latent is None:
             raise ValueError("MaskedLatentArtifact has no source_latent to shape its mask tensor.")
-        if self._mask_image is None:
-            raise ValueError("MaskedLatentArtifact has no mask image to convert to a tensor.")
+        if self._mask is None:
+            raise ValueError("MaskedLatentArtifact has no mask to convert to a tensor.")
 
-        # The shape is read from the artifact's metadata so the latent itself is never moved to `device`.
         latent_shape = self._source_latent.shape
         if len(latent_shape) not in (4, 5):
             raise ValueError(
                 f"MaskedLatentArtifact source latent must be a 4-D image or 5-D video tensor, got shape {latent_shape}."
             )
 
-        mask_array = np.array(self._mask_image.convert("L"), dtype=np.float32) / 255.0
-        mask_tensor = torch.from_numpy(mask_array)[None, None].to(device=device)
-        mask_tensor = functional.interpolate(
-            mask_tensor, size=latent_shape[-2:], mode="bilinear", align_corners=False, antialias=True
-        )
-        if len(latent_shape) == 5:
-            return mask_tensor.unsqueeze(2).expand(latent_shape[0], latent_shape[1], latent_shape[2], -1, -1)
-        return mask_tensor.expand(latent_shape[0], latent_shape[1], -1, -1)
+        if isinstance(self._mask, tuple):
+            if len(latent_shape) != 5:
+                raise ValueError(
+                    f"Attempted to convert video mask frames for a latent with shape {latent_shape} because video masks "
+                    "require a 5-D video latent."
+                )
+            if not self._mask:
+                raise ValueError("Attempted to convert video mask frames because the mask contains no frames.")
+            mask_frames = self._mask
+        else:
+            mask_frames = (self._mask,)
+
+        mask_arrays = [np.array(frame.convert("L"), dtype=np.float32) / 255.0 for frame in mask_frames]
+        mask_tensor = torch.from_numpy(np.stack(mask_arrays))[None, None]
+        if not isinstance(self._mask, tuple):
+            # A single image mask has no frame axis: [1, 1, 1, H, W] -> [1, 1, H, W].
+            mask_tensor = mask_tensor[:, :, 0]
+
+        return mask_tensor.to(device=device)
 
     def to_state(self) -> dict[str, Any]:
         if self._source_latent is not None:
@@ -103,31 +116,18 @@ class MaskedLatentArtifact(BlobArtifact):
                 "the process that encoded it and cannot be sent as data."
             )
             raise ValueEncodeError(msg)
+        if self._mask is not None:
+            msg = (
+                f"Attempted to send {self!r} to another process. Failed because its mask is held in "
+                "the process that processed it and cannot be sent as data."
+            )
+            raise ValueEncodeError(msg)
 
-        mask_state = None
-        if self._mask_image is not None:
-            mask_state = {
-                "mode": self._mask_image.mode,
-                "size": list(self._mask_image.size),
-                "bytes": self._mask_image.tobytes(),
-            }
-        return {
-            "mask": mask_state,
-            "meta": self.meta,
-        }
+        return {"meta": self.meta}
 
     @classmethod
     def from_state(cls, state: dict[str, Any]) -> MaskedLatentArtifact:
-        mask_state = state["mask"]
-        mask_image = None
-        if mask_state is not None:
-            from PIL import Image as PILImage
-
-            mask_image = PILImage.frombytes(mask_state["mode"], tuple(mask_state["size"]), mask_state["bytes"])
-        return cls(
-            mask_image=mask_image,
-            meta=state["meta"],
-        )
+        return cls(meta=state["meta"])
 
     def __bool__(self) -> bool:
         # The blob value is always empty, so truthiness follows the source latent like LatentArtifact does.
@@ -138,8 +138,10 @@ class MaskedLatentArtifact(BlobArtifact):
 
     def __repr__(self) -> str:
         mask_size = None
-        if self._mask_image is not None:
-            mask_size = self._mask_image.size
+        if isinstance(self._mask, tuple):
+            mask_size = [frame.size for frame in self._mask]
+        elif self._mask is not None:
+            mask_size = self._mask.size
         latent_shape = None
         if self._source_latent is not None:
             latent_shape = self._source_latent.shape
