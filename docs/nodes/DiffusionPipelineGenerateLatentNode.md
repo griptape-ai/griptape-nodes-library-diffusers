@@ -39,7 +39,7 @@ The starting latent. What you connect sets the mode:
 - An empty latent from [Create Empty Latent](EmptyLatentNode.md): text-to-image or text-to-video. This is the usual starting point. Keep `add_noise` on.
 - A noise latent from [Create Noise Latent](NoiseLatentNode.md): the same, but the noise already exists, so turn `add_noise` off. Use it to fix the seed on the latent.
 - An encoded image or a previous Generate Latent output: image-to-image or refinement. Keep `add_noise` on to blend noise into it.
-- The output of [Encode Masked Media](VaeMaskEncodeNode.md): inpainting. The node switches to the inpaint pipeline, uses the strength from that node and hides `add_noise`. Pipelines without an inpaint variant, such as the video pipelines, `Flux2Pipeline` and Flux3, stop the run with a message.
+- The output of [Encode Masked Media](VaeMaskEncodeNode.md): inpainting. The node switches to the inpaint pipeline, uses the strength from that node and hides `add_noise` and `ignore_input_seed`. Pipelines without an inpaint variant, such as the video pipelines, `Flux2Pipeline` and Flux3, stop the run with a message.
 - The output of [Set Latent Mask](SetLatentMaskNode.md): masked denoising. See [Masked denoising](../guides/rework-an-existing-image-or-video.md#masked-denoising).
 
 ### controlnet_parameters
@@ -68,11 +68,19 @@ The length of the denoising schedule. It defaults to 20 unless the model sets it
 
 ### seed
 
-The same seed with the same settings gives the same result. The default is 42. This seed is used when the input latent carries no random state of its own. A latent from Create Empty Latent carries none, so the seed set here decides the noise. A latent from Create Noise Latent usually does carry one, so the seed set there applies instead.
+The same seed with the same settings gives the same result. The default is 42. This seed is used when the input latent carries no random state of its own. A latent from Create Empty Latent carries none, so the seed set here decides the noise. A latent from Create Noise Latent or from another Generate Latent usually does carry one, so the seed set there applies instead. To use this seed anyway, turn on `ignore_input_seed` and keep `add_noise` on.
 
 ### randomize_seed
 
-Off by default. When on, a new random seed is chosen at the start of each run and written to `seed`.
+Off by default. When on, a new random seed is chosen at the start of each run and written to `seed`. It has no effect when the input latent carries its own random state, unless `ignore_input_seed` is on.
+
+### ignore_input_seed
+
+Off by default. When off, a Generate Latent that follows another one continues its random sequence, so the whole chain repeats from the first seed. When on, this node starts from its own `seed` instead. Use it to keep the first pass and try different noise in the second.
+
+Keep `add_noise` on with it. With `add_noise` off, most models draw no new noise, so changing the seed has no effect.
+
+Give this node a different seed from the first one. With the same seed and size, it adds the same noise the first pass started from. Hidden for inpainting, which always uses the seed on this node.
 
 ### add_noise
 
@@ -106,6 +114,7 @@ Timing for each step.
 
 ## Tips
 
+- To get variations of one image, run steps 0 to 10 with `return_fully_denoised` on, then feed the result into a second Generate Latent with `add_noise` on, `start_step` at 10 and `ignore_input_seed` on. Change the seed on the second node for each variation. A lower `start_step` changes more of the image.
 - Cancel stops the run after the current step.
 
 ## See also

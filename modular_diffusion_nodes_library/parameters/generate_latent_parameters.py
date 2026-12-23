@@ -28,6 +28,7 @@ from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_factory impo
 from modular_diffusion_nodes_library.latent_pipeline_drivers.driver_types import (
     DecodeResult,
     GeneratorState,
+    without_generator_state,
 )
 from modular_diffusion_nodes_library.utils.config_utils import get_config_value
 from modular_diffusion_nodes_library.utils.directory_utils import get_intermediates_directory_path
@@ -122,6 +123,19 @@ class DiffusionPipelineGenerateLatentParameters:
             ),
         )
         self._node.add_parameter(add_noise_param)
+        self._node.add_parameter(
+            Parameter(
+                name="ignore_input_seed",
+                default_value=False,
+                type="bool",
+                tooltip=(
+                    "Use the seed on this node even when the input latent carries its own random state, such as the "
+                    "output of another Generate Latent. Off by default, so chained nodes continue the random "
+                    "sequence of the first one and the seed here has no effect. Needs add_noise on for most models."
+                ),
+                allowed_modes={ParameterMode.PROPERTY},
+            )
+        )
         start_step_param = Parameter(
             name="start_step",
             default_value=0,
@@ -195,12 +209,14 @@ class DiffusionPipelineGenerateLatentParameters:
         return isinstance(pipeline_value, ControlNetDiffusionPipelineArtifact)
 
     def after_value_set(self, parameter: Parameter, value: Any) -> None:
-        """Hide ``add_noise`` when the input is an InpaintMaskArtifact; Inpaint flows manage noise internally."""
+        """Hide the noise settings when the input is an InpaintMaskArtifact; Inpaint flows manage noise internally."""
         if parameter.name == "input_latent":
             if isinstance(value, InpaintMaskArtifact):
                 self._node.hide_parameter_by_name("add_noise")
+                self._node.hide_parameter_by_name("ignore_input_seed")
             else:
                 self._node.show_parameter_by_name("add_noise")
+                self._node.show_parameter_by_name("ignore_input_seed")
 
     def add_or_remove_control_net_parameter(self, current_pipeline: Any, new_pipeline: Any) -> None:
         if self._is_control_net_pipeline(current_pipeline) and not self._is_control_net_pipeline(new_pipeline):
@@ -336,6 +352,8 @@ class DiffusionPipelineGenerateLatentParameters:
             prepared_input_latent_artifact = input_latent_artifact.source_latent
         else:
             prepared_input_latent_artifact = input_latent_artifact
+        if self.ignore_input_seed():
+            prepared_input_latent_artifact = without_generator_state(prepared_input_latent_artifact)
         if not self.add_noise():
             return prepared_input_latent_artifact
 
@@ -379,6 +397,9 @@ class DiffusionPipelineGenerateLatentParameters:
 
     def add_noise(self) -> bool:
         return bool(self._node.get_parameter_value("add_noise"))
+
+    def ignore_input_seed(self) -> bool:
+        return bool(self._node.get_parameter_value("ignore_input_seed"))
 
     def get_seed(self) -> int:
         return int(self._node.get_parameter_value("seed"))
