@@ -102,6 +102,22 @@ TEMPLATE_ROWS: dict[str, TemplateRow] = {
             ),
         ),
     ),
+    "Faceswap-LTX2_5Ripple": TemplateRow(
+        targets=(
+            EstimateTarget(
+                "LTX2Pipeline",
+                "Lightricks/LTX-2.5-Diffusers",
+                1024,
+                576,
+                57,
+                overrides=("transformer",),
+                runtime_lora_steps=(1,),
+                memory_optimization_strategy="Manual",
+                cpu_offload_strategy="Model",
+                quantization_mode="int4",
+            ),
+        ),
+    ),
     "FirstAndLastFrameImage2Video": TemplateRow(
         targets=(EstimateTarget("WanImageToVideoPipeline", "Wan-AI/Wan2.2-I2V-A14B-Diffusers", 1280, 720, 81),),
     ),
@@ -134,13 +150,13 @@ TEMPLATE_ROWS: dict[str, TemplateRow] = {
     "FluxKontextInpainting": TemplateRow(),
     "Image2Image": TemplateRow(),
     "Inpainting": TemplateRow(),
-    "LTX23-HDR-Text2Video-Upsample-Two-Stage": TemplateRow(
+    "LTX2-HDR-Text2Video-Upsample-Two-Stage": TemplateRow(
         targets=(
             EstimateTarget("LTX2Pipeline", LTX_DISTILLED, 768, 512, 121),
             EstimateTarget("LTX2Pipeline", LTX_DISTILLED, 1536, 1024, 121, runtime_lora_steps=(1,)),
         ),
     ),
-    "LTX23-IC-LoRA": TemplateRow(
+    "LTX2-IC-LoRA": TemplateRow(
         targets=(EstimateTarget("LTX2Pipeline", LTX_DISTILLED, 1536, 1024, 121, runtime_lora_steps=(1,)),),
     ),
     "LatentCompositionWithMaskedDenoising": TemplateRow(),
@@ -166,6 +182,9 @@ TEMPLATE_ROWS: dict[str, TemplateRow] = {
     "MultistageText2Image": TemplateRow(targets=(Z_IMAGE,)),
     "QwenImage21Panorama": TemplateRow(
         targets=(EstimateTarget("QwenImage21Pipeline", "Qwen/Qwen-Image-2.1", 3072, 1536, 41),),
+    ),
+    "SavePipelineConfig": TemplateRow(
+        error="its pipeline passes through node 'Load Pipeline' of unsupported type 'LoadPipelineNode'"
     ),
     "SuccessFailure": TemplateRow(
         targets=(

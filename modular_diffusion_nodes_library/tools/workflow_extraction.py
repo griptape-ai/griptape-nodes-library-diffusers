@@ -1190,7 +1190,6 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
             return None
         folder_path = str(Path(_expand_component_path(folder_path)).absolute())
         return artifact_class(
-            load_id=_model_component_load_id(load_component_node._SOURCE_LOCAL_FOLDER, slot, path=folder_path),
             source_type=ComponentSourceType.LOCAL_DIR,
             component=slot,
             file_path=folder_path,
@@ -1208,9 +1207,6 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         revision = revision.strip()
         subfolder = subfolder.strip()
         return artifact_class(
-            load_id=_model_component_load_id(
-                load_component_node._SOURCE_HF_REPO, slot, repo_id=repo_id, revision=revision, subfolder=subfolder
-            ),
             source_type=ComponentSourceType.HF_REPO,
             component=slot,
             repo_ref=HFRepoRef(repo_id=repo_id, revision=revision, subfolder=subfolder),
@@ -1227,9 +1223,6 @@ def _model_component_from_values(values: dict[str, Any]) -> ModelComponentArtifa
         if config_source is not None:
             config_source = _expand_component_path(config_source)
         return artifact_class(
-            load_id=_model_component_load_id(
-                load_component_node._SOURCE_SINGLE_FILE, slot, path=file_path, config_source=config_source or ""
-            ),
             source_type=ComponentSourceType.SINGLE_FILE,
             component=slot,
             file_path=file_path,
@@ -1259,14 +1252,10 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
             if not isinstance(config, dict):
                 msg = f"Attempted to read {node}. Failed because its scheduler_config is not a JSON object."
                 raise WorkflowExtractionError(msg)
-        # As in the node: an empty config is hashed as `{}` and stored as no config.
-        text_config = json.dumps(config or {}, sort_keys=True)
+        # As in the node: an empty config is stored as no config.
         if not config:
             config = None
         return SchedulerComponentArtifact(
-            load_id=_scheduler_load_id(
-                load_scheduler_component_node._SOURCE_TEXT_CONFIG, scheduler_class, text_config=text_config
-            ),
             source_type=ComponentSourceType.RAW_CONFIG,
             component="scheduler",
             scheduler_class=scheduler_class,
@@ -1285,13 +1274,6 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
         revision = revision.strip()
         subfolder = subfolder.strip()
         return SchedulerComponentArtifact(
-            load_id=_scheduler_load_id(
-                load_scheduler_component_node._SOURCE_HF_REPO,
-                scheduler_class,
-                repo_id=repo_id,
-                revision=revision,
-                subfolder=subfolder,
-            ),
             source_type=ComponentSourceType.HF_REPO,
             component="scheduler",
             scheduler_class=scheduler_class,
@@ -1304,9 +1286,6 @@ def _scheduler_component_from_values(values: dict[str, Any], node: str) -> Sched
             return None
         config_path = str(Path(_expand_component_path(config_path)).absolute())
         return SchedulerComponentArtifact(
-            load_id=_scheduler_load_id(
-                load_scheduler_component_node._SOURCE_LOCAL_PATH, scheduler_class, config_source=config_path
-            ),
             source_type=ComponentSourceType.LOCAL_DIR,
             component="scheduler",
             scheduler_class=scheduler_class,
@@ -1429,7 +1408,6 @@ def _build_artifact(
         "cpu_offload_strategy": values.get("cpu_offload_strategy", "None"),
         "quantization_mode": values.get("quantization_mode", "None"),
     }
-    pipeline_name = parameters_class.pipeline_name()
 
     if model is None:
         # As in the builder node: the selected model stays in the identity even though it is not loaded.
