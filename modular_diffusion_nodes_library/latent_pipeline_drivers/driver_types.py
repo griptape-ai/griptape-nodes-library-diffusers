@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from modular_diffusion_nodes_library.artifact_utils.latent_artifact import LatentArtifact
+
 if TYPE_CHECKING:
     import numpy as np
     import torch  # type: ignore[reportMissingImports]
@@ -134,3 +136,14 @@ class GeneratorState:
 
     def as_meta(self) -> dict[str, Any]:
         return {GENERATOR_STATE_META_KEY: self}
+
+
+def without_generator_state(latent: LatentArtifact) -> LatentArtifact:
+    """Return ``latent`` with the same tensor and metadata, minus any stamped :class:`GeneratorState`."""
+    if GeneratorState.from_artifact(latent) is None:
+        return latent
+
+    meta = latent.metadata
+    driver_name = meta[META_DRIVER_KEY]
+    meta[driver_name] = {key: value for key, value in meta[driver_name].items() if key != GENERATOR_STATE_META_KEY}
+    return LatentArtifact.from_torch(latent.to_torch(), source_shape=latent.source_shape, meta=meta)
